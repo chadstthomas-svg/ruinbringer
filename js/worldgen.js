@@ -6,6 +6,7 @@ import { merge, CARS, carBody, busGeo, truckGeo, treeGeo, lampGeo, signalGeo, hy
 import { BIOMES } from './worlds.js';
 import { World, Volume, CX, CY, CZ } from './destruct.js';
 import { KIT } from './real.js';
+import { roofs, sandstone, scatter, place } from './detail.js';
 
 const vol = (x, z, w, d, h, st, r, y = 0) => new Volume(x, y, z, Math.max(1, Math.round(w / CX)), Math.max(1, Math.round(h / CY)), Math.max(1, Math.round(d / CZ)), st, clamp(r(), .01, .99), y === 0);
 function roofKit(v, r) { // plant rooms, ducts, tanks, masts
@@ -15,11 +16,12 @@ function roofKit(v, r) { // plant rooms, ducts, tanks, masts
 // ---------- facades: ledges, piers, fins, balconies, awnings, fire escapes ----------
 const _e = new THREE.Euler(), FACE = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 function dress(v, r, g = {}) {
-  const { W, H, D, nx, ny, nz, trim } = v, st = v.style, kt = v.seed * 7.7 % 1, stone = st === S.BRICK ? .12 : v.seed; if (st > S.METAL || H < 6) return;
+  const { W, H, D, nx, ny, nz, trim } = v, st = v.style, kt = v.seed * 7.7 % 1, stone = st === S.BRICK ? .12 : v.seed; if ((st > S.METAL && st !== S.SAND) || H < 6) return;
   // a box on a face: u along it, y up, w wide, h high, d deep, out from the wall
   const on = (f, u, y, w, h, d, out) => FACE[f][0] ? [FACE[f][0] * (W / 2 + out), y, u, d, h, w] : [u, y, FACE[f][1] * (D / 2 + out), w, h, d], len = f => FACE[f][0] ? D : W;
   const cell = (f, u, j) => { const i = clamp(Math.floor((u + len(f) / 2) / 5), 0, (FACE[f][0] ? nz : nx) - 1); j = clamp(j, 0, ny - 1); return FACE[f][0] ? v.idx(FACE[f][0] > 0 ? nx - 1 : 0, j, i) : v.idx(i, j, FACE[f][1] > 0 ? nz - 1 : 0); };
   const band = (y, h, d, out, j, s, sd) => { for (let f = 0; f < 4; f++) trim.push({ b: on(f, 0, y, len(f) + (FACE[f][0] ? 0 : (out + d / 2) * 2), h, d, out), st: s, seed: sd, j }); };
+  if (st === S.SAND) return sandstone(v, { on, band, cell, len });
   const top = !v.kids.length, cap = st === S.GLASS || st === S.METAL ? S.FIN : S.TRIM; band(H + .45, 1.3, .4, -.2, ny - 1, cap, stone); // parapet
   if (st === S.METAL) return;
   if (st === S.GLASS) {
@@ -51,7 +53,7 @@ function tower(r, x, z, w, d, h, st) {
 
 // real: what gather() found for this world: { land, city, kit }, each of them possibly null.
 export function buildWorld(scene, sc, seed, q, renderer, real = {}) {
-  const g0 = sc.gen || {}, bio = BIOMES[sc.biome] || null, r = rng(seed), W = new World(scene, q, sc.kind === 'alien' ? true : g0.mesa ? 'rock' : false), kind = sc.kind, gk = kind === 'desert' && bio && sc.biome !== 'dunes' ? 3 : { city: 0, desert: 1, alien: 2 }[kind], coast = !!sc.coast; const add0 = W.add.bind(W); let tops = null; W.add = (v, o = {}) => { v.forEach((a, i) => { if (i) a.parent = v[i - 1]; }); if (!o.ghost) v.forEach((a, i) => { a.kids = v[i + 1] ? [v[i + 1]] : []; dress(a, r, g0); a.kids = []; if (tops) a.trim = a.trim.filter(t => { const i = Math.floor((a.x + t.b[0] * 1.02 + HALF) / 5), k = Math.floor((a.z + t.b[2] * 1.02 + HALF) / 5); return i < 0 || k < 0 || i > 255 || k > 255 || (Math.abs(t.b[0]) < a.W / 2 && Math.abs(t.b[2]) < a.D / 2) || tops[k * 256 + i] < a.y + t.b[1]; }); }); v.forEach(a => { a.parent = null; }); return add0(v, o); }; W.kind = kind; W.coast = coast;
+  const g0 = sc.gen || {}, bio = BIOMES[sc.biome] || null, r = rng(seed), W = new World(scene, q, sc.kind === 'alien' ? true : g0.mesa ? 'rock' : false), kind = sc.kind, gk = kind === 'desert' && bio && sc.biome !== 'dunes' ? 3 : { city: 0, desert: 1, alien: 2 }[kind], coast = !!sc.coast; const add0 = W.add.bind(W); let tops = null; W.add = (v, o = {}) => { v.forEach((a, i) => { if (i) a.parent = v[i - 1]; }); if (!o.ghost) v.forEach((a, i) => { a.kids = v[i + 1] ? [v[i + 1]] : []; dress(a, r, g0); roofs(a, q.phys < 200); a.kids = []; if (tops) a.trim = a.trim.filter(t => { const i = Math.floor((a.x + t.b[0] * 1.02 + HALF) / 5), k = Math.floor((a.z + t.b[2] * 1.02 + HALF) / 5); return i < 0 || k < 0 || i > 255 || k > 255 || (Math.abs(t.b[0]) < a.W / 2 && Math.abs(t.b[2]) < a.D / 2) || tops[k * 256 + i] < a.y + t.b[1]; }); }); v.forEach(a => { a.parent = null; }); return add0(v, o); }; W.kind = kind; W.coast = coast; if (sc.stage) W.fine = 1800;
   const gd = W.gd, T = HALF * 2 / GN, L = real.land, rl = rng(seed ^ 0x51ab7), la = rl() * 6.283, lc = Math.cos(la), ls = Math.sin(la); let parks = new Set();
   // real terrain, turned to a random side: metres on the ground per 30 m of the survey, then height 0..1
   const relief = (x, z, m) => L.at(L.n / 2 + (x * lc - z * ls) / m, L.n / 2 + (x * ls + z * lc) / m);
@@ -126,6 +128,7 @@ export function buildWorld(scene, sc, seed, q, renderer, real = {}) {
     for (let t = 0; t < 900 && made < 120; t++) { const x = r.range(-420, 420), z = r.range(-420, 420), big = r() < .3, w = (big ? r.int(5, 8) : r.int(2, 4)) * 5; if (!free(x, z, w * .8)) continue; used.push([x, z, w * .8]); made++; const v = []; let y = 0, ww = w, h = big ? r.range(50, 160) : r.range(24, 80); while (ww >= 5 && h > 8) { const a = vol(x + r.range(-1.5, 1.5) * (y ? 1 : 0), z + r.range(-1.5, 1.5) * (y ? 1 : 0), ww, ww, Math.max(8, h * .42), S.ALIEN, r, y); a.seed = v[0] ? v[0].seed : a.seed; v.push(a); y += a.H; h *= .62; ww -= 5; } W.add(v); }
     for (let n = 0; n < 260; n++) { const a = r() * 6.28, d = r.range(50, 610); props.shard.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, r: r() * 6, s: r.range(.5, 2.4) }); }
   }
+  const extra = scatter({ W, kind, bio, props, spots, parks: sc.stage ? new Set() : parks, lawns, RC, few: q.phys < 200, seed, wild: g0.mesa, PITCH }); if (sc.stage) extra.tub = [];
   if (sc.stage) for (const k in props) props[k] = props[k].filter(p => sc.stage.every(z => Math.abs(p.z - z) > 17) || Math.abs(p.x) > 290); // room for the giant letters
   const kit = kind === 'city' ? real.kit : null; if (kit) furnish();
   const glow = { mat: { glow: true } };
@@ -139,6 +142,8 @@ export function buildWorld(scene, sc, seed, q, renderer, real = {}) {
   }
   if (kind === 'desert') W.propSet('rock', rockGeo(gk === 3 ? 0x8a8078 : 0x9a8468), props.rock, { mat: { surf: gk === 3 ? 'rock' : 'sandstone', scale: .22 }, body: { k: 'box', w: 2.2, h: 1.6, l: 2.2, m: 6, heavy: 2 } });
   if (kind === 'alien') W.propSet('shard', shardGeo(0x14806f, .3), props.shard, { body: { k: 'box', w: 1.6, h: 4, l: 1.6, m: 2 }, mat: { glow: true, roughness: .16, metalness: .1, surf: 'chitin', scale: .12 } });
+
+  place(W, extra, { bio, kind, seed });
 
   // ground: a fine grid for craters plus a wide apron to the horizon
   const gm = groundMaterial(W.gtex, gk, RC ? (W.plan = RC.tex()) : null), TN = 5, tw = HALF * 2 / TN, seg = Math.round(q.ground / TN); for (let i = 0; i < TN; i++) for (let k = 0; k < TN; k++) { const x = (i + .5) * tw - HALF, z = (k + .5) * tw - HALF, g = new THREE.PlaneGeometry(tw, tw, seg, seg).rotateX(-Math.PI / 2).translate(x, 0, z), m = new THREE.Mesh(g, gm); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, -10, z), tw * .71 + 60); m.receiveShadow = true; W.group.add(m); }
@@ -195,7 +200,7 @@ export function buildWorld(scene, sc, seed, q, renderer, real = {}) {
   function furnish() {
     const c = rng(seed ^ 0x77e1d), list = {}, taken = new Map(), all = Object.keys(KIT).filter(k => KIT[k].w && KIT[k].at !== undefined), pave = {}; const key = (x, z) => Math.floor(x / 5) * 1000 + Math.floor(z / 5);
     const room = (x, z, R) => { const a = Math.floor(x / 5), b = Math.floor(z / 5), n = Math.ceil((R + 3) / 5); for (let i = -n; i <= n; i++) for (let k = -n; k <= n; k++) for (const p of taken.get((a + i) * 1000 + b + k) || []) if (Math.hypot(p[0] - x, p[1] - z) < R + p[2]) return false; return true; }, mark = (x, z, R) => { const k = key(x, z); (taken.get(k) || taken.set(k, []).get(k)).push([x, z, R]); };
-    for (const [k, R] of [['car', 2.2], ['bus', 5], ['truck', 4], ['lamp', .4], ['signal', .4], ['tree', .6], ['hydrant', .5]]) for (const p of props[k]) mark(p.x, p.z, R);
+    for (const [k, R] of [['car', 2.2], ['bus', 5], ['truck', 4], ['lamp', .4], ['signal', .4], ['tree', .6], ['hydrant', .5]]) for (const p of props[k]) mark(p.x, p.z, R); for (const p of extra.tub) mark(p.x, p.z, 1.3);
     const put = (k, x, z, r, s = 1) => { const d = kit.size[k], R = Math.max(d[0], d[2]) * .42; if (!room(x, z, R) || W.solid(x, 1.5, z)) return false; mark(x, z, R); (list[k] || (list[k] = [])).push({ x, z, r, s }); return true; };
     const face = (k, nx, nz) => Math.atan2(-nx, -nz) + (KIT[k].turn || 0) + (KIT[k].lie ? Math.PI / 2 : 0);
     for (const p of props.bench) put(c() < .5 ? 'bench_3a256fd5' : 'bench_9ad720ea', p.x, p.z, p.r); for (const p of props.hydrant) (list.fire_hydrant_e4f1c395 || (list.fire_hydrant_e4f1c395 = [])).push({ x: p.x, z: p.z, r: c() * 6 });

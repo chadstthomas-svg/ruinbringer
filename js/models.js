@@ -54,9 +54,9 @@ export function truckGeo() { // box lorry
 }
 
 // ---------- trees ----------
-const up = V3(0, 1, 0), q = new THREE.Quaternion(), tag = (g, uv) => { const n = g.attributes.position.count, a = new Float32Array(n * 2).fill(-1); if (uv) a.set(uv); g.setAttribute('aCard', new THREE.BufferAttribute(a, 2)); return g; };
+const up = V3(0, 1, 0), q = new THREE.Quaternion(); export const tag = (g, uv) => { const n = g.attributes.position.count, a = new Float32Array(n * 2).fill(-1); if (uv) a.set(uv); g.setAttribute('aCard', new THREE.BufferAttribute(a, 2)); return g; };
 const limb = (a, b, r0, r1, c) => { const d = b.clone().sub(a), L = d.length(); return tag(paintGeo(new THREE.CylinderGeometry(r1, r0, L, 5).translate(0, L / 2, 0).applyQuaternion(q.setFromUnitVectors(up, d.normalize())).translate(a.x, a.y, a.z), c)); };
-function card(l, c, s, t, r, e, tint, rot) { // one card of leaves at c, lit as if it were part of a rounded clump around t
+export function card(l, c, s, t, r, e, tint, rot) { // one card of leaves at c, lit as if it were part of a rounded clump around t
   const g = new THREE.PlaneGeometry(s, s), uv = Float32Array.from(g.toNonIndexed().attributes.uv.array); if (rot) { g.rotateX(rot[0]); g.rotateY(rot[1]); } else { g.rotateZ(r() * 6.3); g.rotateX(r.range(-1.3, 1.3)); g.rotateY(r() * 6.3); } g.translate(c.x, c.y, c.z);
   const h = paintGeo(g, new THREE.Color().setRGB(e * tint[0] * r.range(.93, 1.12), e * tint[1], e * tint[2])), p = h.attributes.position, n = h.attributes.normal; for (let j = 0; j < p.count; j++) { const v = V3((p.getX(j) - t.x) + p.getX(j) * .5, (p.getY(j) - t.y) + (p.getY(j) - 4) * .5 + .3, (p.getZ(j) - t.z) + p.getZ(j) * .5).normalize(); n.setXYZ(j, v.x, v.y, v.z); } l.push(tag(h, uv));
 }

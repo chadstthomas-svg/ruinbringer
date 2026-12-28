@@ -4,9 +4,9 @@ import { clamp } from './util.js';
 
 // Laid out by position the way Xbox action games are: right trigger fires, bottom button jumps, left button strikes.
 export const ACTIONS = [ // id, label, default button (standard layout)
-  ['fire', 'Bolt / hold for beam', 7], ['deep', 'Earthbreaker (hold)', 6], ['bomb', 'Giant bomb (hold)', 5], ['power', 'Power up (hold)', 4], ['up', 'Leap or fly up', 0], ['down', 'Fly down', 1], ['melee', 'Strike / chase', 2], ['nova', 'Shockwave', 3], ['run', 'Run', 10], ['rage', 'Ascend', 11], ['pause', 'Pause', 9], ['hide', 'Hide display', 8],
+  ['fire', 'Bolt / hold for beam', 7], ['deep', 'Earthbreaker (hold)', 6], ['bomb', 'Giant bomb (hold)', 5], ['power', 'Power up (hold)', 4], ['up', 'Leap or fly up', 0], ['down', 'Fly down', 1], ['melee', 'Strike / chase', 2], ['nova', 'Shockwave', 3], ['run', 'Run', 10], ['rage', 'Ascend', 11], ['change', 'Transform', 12], ['pause', 'Pause', 9], ['hide', 'Hide display', 8],
 ];
-const OLD = { fire: 7, deep: 6, melee: 5, bomb: 4, up: 0, down: 1, nova: 2, power: 3, run: 10, rage: 11, pause: 9, hide: 8 };
+const OLD = { fire: 7, deep: 6, melee: 5, bomb: 4, up: 0, down: 1, nova: 2, power: 3, run: 10, rage: 11, change: 12, pause: 9, hide: 8 };
 export const KINDS = [['auto', 'Automatic'], ['lite', '8BitDo Lite 2'], ['xbox', 'Xbox'], ['nintendo', 'Nintendo'], ['sony', 'PlayStation']];
 const NAMES = {
   lite: ['B', 'A', 'Y', 'X', 'L', 'R', 'L2', 'R2', 'Minus', 'Plus', 'Left stick press', 'Right stick press', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right', 'Home', 'Star'],

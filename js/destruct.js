@@ -28,7 +28,7 @@ const REG = 204;
 class Pool {
   constructor(W, kind, cx, cz) {
     this.W = W; this.kind = kind; this.id = W.pools.length; W.pools.push(this); this.cx = cx; this.cz = cz; this.top = 40; this.cap = 0; this.high = 0; this.free = []; this.lo = this.alo = 1e9; this.hi = this.ahi = -1;
-    this.g = W.org ? new THREE.BoxGeometry(1, 1, 1, 6, 4, 6) : new THREE.BoxGeometry(1, 1, 1); this.mesh = new THREE.InstancedMesh(this.g, W.mats[kind], 1); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.renderOrder = -1; if (W.depthMat) this.mesh.customDepthMaterial = W.depthMat; this.mesh.boundingSphere = this.sph = new THREE.Sphere(); W.group.add(this.mesh); this.pre = null;
+    this.g = W.org ? new THREE.BoxGeometry(1, 1, 1, 6, 4, 6) : new THREE.BoxGeometry(1, 1, 1); this.mesh = new THREE.InstancedMesh(this.g, W.mats[kind ? 1 : 0], 1); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.renderOrder = -1; if (W.depthMat) this.mesh.customDepthMaterial = W.depthMat; this.mesh.boundingSphere = this.sph = new THREE.Sphere(); W.group.add(this.mesh); this.pre = null;
     if (!kind) { this.pre = new THREE.InstancedMesh(this.g, W.preMat, 1); this.pre.renderOrder = -2; this.pre.boundingSphere = this.sph; W.group.add(this.pre); } this.grow(256); this.reach(40);
   }
   grow(n) {
@@ -48,17 +48,17 @@ class Pool {
 
 export class World {
   get high() { return this.pools.reduce((n, p) => n + p.high, 0); }
-  pool(v) { if (v.pools) return v.pools; const i = Math.floor(v.x / REG), k = Math.floor(v.z / REG), key = i + ',' + k; let p = this.regions.get(key); if (!p) this.regions.set(key, p = [0, 1].map(t => new Pool(this, t, (i + .5) * REG, (k + .5) * REG))); for (const q of p) q.reach(v.y + v.H + 12); return v.pools = p; }
+  pool(v) { if (v.pools) return v.pools; const i = Math.floor(v.x / REG), k = Math.floor(v.z / REG), key = i + ',' + k; let p = this.regions.get(key); if (!p) this.regions.set(key, p = [0, 1, 2].map(t => new Pool(this, t, (i + .5) * REG, (k + .5) * REG))); for (const q of p) q.reach(v.y + v.H + 12); return v.pools = p; }
   // Skip small detail that would be under a pixel or two at this distance.
   cull(cam) {
-    for (const p of this.pools) { const D = Math.hypot(p.cx - cam.position.x, p.cz - cam.position.z) - REG * .71; if (p.kind) { p.mesh.visible = D < 340; p.mesh.castShadow = D < 90; } }
+    for (const p of this.pools) { const D = Math.hypot(p.cx - cam.position.x, p.cz - cam.position.z) - REG * .71; if (p.kind) { p.mesh.visible = D < this.fine * (p.kind > 1 ? .5 : 1); p.mesh.castShadow = D < (p.kind > 1 ? 30 : 90); } }
     for (const c of this.cells) { const D = Math.hypot(c.x - cam.position.x, c.z - cam.position.z) - c.r; c.mesh.visible = D < c.far; if (c.cast) c.mesh.castShadow = D < 170; }
   }
   constructor(scene, q, org = false) {
     this.scene = scene; this.q = q; this.group = new THREE.Group(); scene.add(this.group);
     this.buildings = []; this.grid = new Map(); this.bodies = []; this.total = 0; this.dead = 0; this.levelled = 0; this.killedNow = 0; this.style = 'city';
     // building boxes, pooled by area so whatever is off screen or too far to see is never drawn
-    this.org = org; this.pools = []; this.regions = new Map(); this.cells = []; this.pk = 1; this.mats = [buildingMaterial(org), buildingMaterial(org)]; this.mats[1].depthWrite = true; this.preMat = buildingDepth(org); this.depthMat = org ? orgDepth(org) : null;
+    this.org = org; this.pools = []; this.regions = new Map(); this.cells = []; this.pk = 1; this.fine = 290; this.mats = [buildingMaterial(org), buildingMaterial(org)]; this.mats[1].depthWrite = true; this.preMat = buildingDepth(org); this.depthMat = org ? orgDepth(org) : null;
     // ground: R height, G char, B rubble, A grass
     this.gd = new Float32Array(GN * GN * 4); this.gtex = new THREE.DataTexture(this.gd, GN, GN, THREE.RGBAFormat, THREE.FloatType);
     this.gtex.magFilter = this.gtex.minFilter = THREE.LinearFilter; this.gtex.needsUpdate = true; this.gdirty = false;
@@ -128,7 +128,8 @@ export class World {
   }
   release(v) { for (let i = 0; i < v.slots.length; i++) { const s = v.slots[i], p = v.in[i]; p.M.set(ZERO, s * 16); p.touch(s); p.free.push(s); } v.slots.length = v.boxes.length = v.in.length = 0; }
   box(v, x, y, z, sx, sy, sz, style = v.style, rot = null, seed = v.seed, t0 = 0, t1 = 0) {
-    const p = this.pool(v)[this.pk], s = p.slot(); v.slots.push(s); v.in.push(p);
+    // rails, vents and posts go in a pool of their own, dropped sooner: past a couple of hundred metres they are a pixel wide
+    const p = this.pool(v)[this.pk && sx * sy * sz / Math.min(sx, sy, sz) < 2.6 ? 2 : this.pk], s = p.slot(); v.slots.push(s); v.in.push(p);
     const m = new Float32Array(16);
     if (rot) { _m.compose(_v.set(x, y, z), rot, _s.set(sx, sy, sz)); m.set(_m.elements); } else { m[0] = sx; m[5] = sy; m[10] = sz; m[12] = x; m[13] = y; m[14] = z; m[15] = 1; }
     v.boxes.push(m); const o = s * 4, a = p.aOff.array, c = p.aVol.array;
@@ -168,7 +169,7 @@ export class World {
       for (const t of v.trim) if (!t.tall && (t.cell !== undefined ? hp[t.cell] : cnt[t.j] === full)) this.box(v, ...t.b, t.st, t.rot || null, t.seed ?? v.seed);
     }
     const tl = (ny - 1) * nx * nz;
-    for (const d of v.deco) { const i = clamp(Math.floor((d[0] + W / 2) / CX), 0, nx - 1), k = clamp(Math.floor((d[1] + D / 2) / CZ), 0, nz - 1); if (hp[tl + k * nx + i]) this.box(v, d[0], v.H + d[3] / 2 + (d[6] || 0), d[1], d[2], d[3], d[4], d[5], null, d[7] ?? .3); }
+    for (const d of v.deco) { const i = clamp(Math.floor((d[0] + W / 2) / CX), 0, nx - 1), k = clamp(Math.floor((d[1] + D / 2) / CZ), 0, nz - 1); if (hp[tl + k * nx + i]) this.box(v, d[0], v.H + d[3] / 2 + (d[6] || 0), d[1], d[2], d[3], d[4], d[5], d[8] || null, d[7] ?? .3); }
     this.place(v);
   }
   // Which solid cell is at this point? Fills this.hit.

@@ -24,7 +24,9 @@ export class Fighter {
   // Damage: rises a little with every bit of destruction, a lot with every form
   mul() { return this.power * FORMS[this.key][this.form].mul * (1 + Math.min(.5, this.xp / 60000)) * (this.rageT > 0 ? 1.7 : 1); }
   get pl() { return Math.round(powerLevel(this.xp) * (this.rageT > 0 ? 1.7 : 1) * (this.deep || this.charge ? 1 + .25 * Math.max(this.deep, this.charge) : 1)); }
-  gain(n) { this.xp += n; if (!this.morph && !this.dead && this.form < 3 && this.xp >= this.at[this.form + 1]) this.transform(this.form + 1); }
+  gain(n) { this.xp += n; }
+  // Strong enough for the next form. When to change is up to whoever is playing.
+  get ripe() { return !this.morph && !this.dead && this.form < 3 && this.xp >= this.at[this.form + 1]; }
   size(s) { this.sc = s; const p = this.plan, b = this.base; for (const k of ['h', 'rad']) p[k] = b[k] * s; if (b.hover) p.hover = b.hover * s; const v = 1 + (s - 1) * .7; for (const k of ['speed', 'run', 'air']) if (b[k]) p[k] = b[k] * v; this.body.group.scale.setScalar(s); }
   transform(n) {
     const G = this.G, F = FORMS[this.key][n]; this.morph = { t: 0, from: this.sc, to: F.sc, n, next: 0 }; this.beam = null; this.charge = this.held = this.bomb = this.deep = 0; this.stag = 0; G.audio.roar(this.key, 1); G.audio.beam(1); if (!this.ai) { G.slowT = Math.max(G.slowT, .35); G.toast(F.name, 'Power level ' + this.pl.toLocaleString()); }
@@ -91,6 +93,7 @@ export class Fighter {
     // energy and rage
     const powering = act && (I.power || this.morph) && !this.beam && !I.fire && this.bomb <= 0; this.energy = clamp(this.energy + dt * (powering ? 42 : this.rageT > 0 ? 18 : 6.5), 0, 100); if (this.sinceHit > 7 && !this.dead) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * .012 * dt);
     if (powering) { this.pw = Math.min(1, (this.pw || 0) + dt); G.shake(.25, true); if (Math.random() < dt * 9) { const a = rand(6.28); W.chunk(this.pos.x + Math.cos(a) * 22, gy + 1, this.pos.z + Math.sin(a) * 22, rand(-3, 3), rand(20, 42), rand(-3, 3), rand(.8, 2.4), 6); } if (Math.random() < dt * 5) fx.ring(_a.set(this.pos.x, gy, this.pos.z), 14, 12, 34, 7); } else this.pw = 0; G.audio.hold('power' + this.ai, powering, .5 + (this.pw || 0) * .5);
+    if (act && I.change && this.ripe && !this.fling && !this.dash && !G.clashS) this.transform(this.form + 1);
     if (act && I.rage && this.rage >= 100 && this.rageT <= 0) { this.rageT = 20; this.rage = 0; this.hp = Math.min(this.maxHp, this.hp + this.maxHp * .3); this.energy = 100; this.roarT = 1.1; G.audio.roar(this.key, 1); G.shake(1.6); fx.shock(this.center(_a), 260, 2, 1); fx.flash(_a, this.rageCol, 6000, .9); this.nova(46, 70); G.toast && !this.ai && G.toast('Ascended', 'Stronger attacks for 20 seconds'); }
     if (this.rageT > 0) { this.rageT -= dt; } this.col.lerpColors(this.col, this.rageT > 0 ? this.rageCol : this.baseCol, 1 - Math.exp(-6 * dt));
 
