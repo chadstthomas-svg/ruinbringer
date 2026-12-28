@@ -53,5 +53,11 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:6px 18px}dt{font-weight:700;w
 @media(max-height:760px) and (min-width:901px){#blurb{display:none}#traits{margin-top:10px}h1{font-size:32px}#tname{font-size:72px}#trole{font-size:18px;margin-bottom:8px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 
+.modes{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-bottom:10px}.modes>div{display:flex;flex-wrap:wrap;gap:4px}.modes button{padding:0 16px;font-weight:600}.modes>div button{background:#2c2320}.modes button:hover:not(:disabled){background:#43352f}.modes [aria-pressed=true],.modes [aria-pressed=true]:hover:not(:disabled){background:var(--bone);color:var(--ink)}#upb{margin-left:auto}#upb b{margin-left:10px;color:#ffd97a}
+button:disabled{opacity:.5;cursor:default}#scenes button:disabled:hover{background:#2c2320}#scenes.camp{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(min-width:1000px){#ups>div{width:min(1040px,100%)}#uplist{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}}#ups .top strong{font:400 34px/1 Anton,Impact,sans-serif;color:#ffd97a}#uplist li{display:grid;grid-template-columns:1fr auto 124px;gap:4px 16px;align-items:center;padding:7px 0;border-bottom:1px solid #43352f}#uplist b{font-size:18px;display:block}#uplist i{display:flex;gap:5px}#uplist u{width:12px;height:12px;transform:rotate(45deg) scale(.85);background:#43352f}#uplist u.on{background:#ffd97a}#uplist button{background:#2c2320;font-weight:600}#uplist button:hover:not(:disabled){background:#43352f}
+@media(min-width:561px){#end>div{display:flex;flex-wrap:wrap}#end>div>*{flex:1 1 100%}#end>div>button.alt{flex:1 1 30%}}#endp:empty{display:none}#endp{font-size:18px}#rsub{font-size:15px;font-weight:600}#marks i.sm{width:12px;height:12px;left:-6px;top:-6px}#marks i.sm::before{width:8px;height:8px;background:#ffd97a;border-color:#17110f}#marks i.sm::after{content:none}
+@media(max-width:900px){#scenes.camp{grid-template-columns:repeat(2,minmax(0,1fr))}#upb{margin-left:0}}@media(max-width:560px){#uplist li{grid-template-columns:1fr 110px}#uplist i{grid-row:2}}
+
 .credit{font-size:.8rem;opacity:.75;margin:1rem 0;max-width:60ch}.credit a{color:inherit}
 @media (pointer:coarse){#skipk{display:none}}

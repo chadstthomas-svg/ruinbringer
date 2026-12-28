@@ -32,13 +32,15 @@ export const toCode = n => (n >>> 0).toString(36).toUpperCase().padStart(6, '0')
 export const fromCode = s => { const t = String(s || '').toLowerCase().replace(/[^0-9a-z]/g, '').slice(0, 7); return t ? parseInt(t, 36) % 0x7fffffff : NaN; };
 export const newSeed = () => (Math.random() * 0x7ffffffe) | 0;
 
-export function rollWorld(seed) {
+// want fixes any of the choices (kind, bio, city, coast, hour, sky, layout); a bare seed always rolls the same world.
+export function rollWorld(seed, want = {}) {
   const r = rng(seed ^ 0x5bd1e995); for (let i = 0; i < 4; i++) r();
-  const wild = r() < .3, kind = wild ? (r() < .3 ? 'alien' : 'desert') : 'city', bio = kind === 'alien' ? null : wild ? r.pick(['canyon', 'canyon', 'glacial', 'overgrown', 'volcanic', 'dunes']) : r.pick(['temperate', 'temperate', 'frozen', 'frozen', 'overgrown', 'overgrown', 'volcanic', 'dunes']), B0 = BIOMES[bio || 'temperate'];
-  const coast = kind === 'city' && r() < .28, hour = HOURS[r.pick(['dawn', 'noon', 'noon', 'golden', 'golden', 'dusk', 'night'])], sk = r.pick(B0.fall && kind !== 'alien' ? ['clear', 'fall', 'fall', 'overcast'] : bio === 'dunes' || bio === 'canyon' ? ['clear', 'broken', 'haze'] : ['clear', 'broken', 'broken', 'overcast', 'rain']), S = SKIES[sk];
-  const layout = r.pick([
+  const wild = want.kind ? want.kind !== 'city' : r() < .3, kind = want.kind || (wild ? (r() < .3 ? 'alien' : 'desert') : 'city'), bio = kind === 'alien' ? null : want.bio ? want.bio : wild ? r.pick(['canyon', 'canyon', 'glacial', 'overgrown', 'volcanic', 'dunes']) : r.pick(['temperate', 'temperate', 'frozen', 'frozen', 'overgrown', 'overgrown', 'volcanic', 'dunes']), B0 = BIOMES[bio || 'temperate'];
+  const coast = kind === 'city' && (want.kind ? !!want.coast : r() < .28), hour = HOURS[want.hour || r.pick(['dawn', 'noon', 'noon', 'golden', 'golden', 'dusk', 'night'])], sk = want.sky || r.pick(B0.fall && kind !== 'alien' ? ['clear', 'fall', 'fall', 'overcast'] : bio === 'dunes' || bio === 'canyon' ? ['clear', 'broken', 'haze'] : ['clear', 'broken', 'broken', 'overcast', 'rain']), S = SKIES[sk];
+  const LAYOUTS = [
     { label: 'high-rise city', tall: r.range(1, 1.25), old: .1, dens: 1, land: 2 }, { label: 'old town', tall: .45, old: .85, dens: 1, land: 1 }, { label: 'garden city', tall: .7, old: .35, dens: .8, park: .3, land: 1 }, { label: 'industrial city', tall: .6, old: .4, dens: .95, ind: .45, land: 1 }, { label: 'megacity', tall: 1.35, old: 0, dens: 1.1, land: 3 },
-  ]);
+  ], layout = { ...r.pick(LAYOUTS) };
+  if (want.layout != null) Object.assign(layout, { label: 'city', ...LAYOUTS[want.layout] });
   const goal = kind === 'desert' ? r.pick([{ type: 'army', n: 35 }, { type: 'level', pct: 40 }, { type: 'rival' }]) : kind === 'alien' ? r.pick([{ type: 'targets', n: 5 }, { type: 'level', pct: 45 }]) : r.pick([{ type: 'level', pct: 35 }, { type: 'level', pct: 45 }, { type: 'targets', n: 4 }, { type: 'army', n: 35 }, { type: 'rival' }, { type: 'rival' }]);
   const ch = B0.chill || [1, 1, 1], dim = S.dim, tone = a => mul(a, ch), grey = hour.night === 1 ? .35 : .72, hz = r.range(.92, 1.08);
   const look = {
@@ -50,7 +52,7 @@ export function rollWorld(seed) {
   const what = kind === 'alien' ? 'alien colony' : kind === 'desert' ? { canyon: 'rock spires and temples', glacial: 'temples on the ice', overgrown: 'lost jungle temples', volcanic: 'temples among lava fields', dunes: 'temple ruins' }[bio] : (coast ? 'coastal ' : '') + layout.label;
   const text = { level: `Bring down ${goal.pct}% of it before the clock runs out.`, targets: `Destroy all ${goal.n} ${kind === 'alien' ? 'hive cores' : 'power reactors'}.`, army: `Wipe out ${goal.n} units.`, rival: 'Another titan holds this place. Beat it.' }[goal.type];
   // some codes land in a real city; its own dice, so the rest of the world a code gives stays as it was
-  const rc = rng(seed ^ 0x2b7e15), city = kind === 'city' && !coast && rc() < .6 ? rc.pick(Object.keys(CITIES)) : null, title = city ? CITIES[city].name : name;
+  const rc = rng(seed ^ 0x2b7e15), city = want.city ? want.city : kind === 'city' && !coast && rc() < .6 ? rc.pick(Object.keys(CITIES)) : null, title = city ? CITIES[city].name : name;
   return {
     id: 'random', city, seed, code: toCode(seed), name: title, place: cap(`${bio ? B0.label.toLowerCase() + ' ' : ''}${city ? title : what}, ${hour.label}${S.label ? ', ' + S.label : S.fall ? ', ' + (B0.fall === 'ash' ? 'falling ash' : 'snowfall') : ''}`), text, kind, coast, tall: layout.tall, targets: goal.type === 'targets' ? goal.n : 0, goal, time: goal.type === 'rival' ? 0 : 360,
     army: { base: r.range(.12, .4), grow: r.range(.4, .65) }, rival: goal.type === 'rival', look, biome: bio, gen: { ...layout, mesa: bio === 'canyon' ? r.int(20, 34) : bio === 'glacial' || bio === 'volcanic' ? r.int(8, 18) : 0, peaks: r.range(.7, 1.3), rot: r() },

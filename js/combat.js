@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { clamp, damp, lerp, rand, wrapAngle, V3 } from './util.js';
 import { Body, PLANS, FORMS } from './creature.js';
 import { STYLE } from './materials.js';
+import { boosts } from './campaign.js';
 
 const _a = V3(), _b = V3(), _c = V3(), _d = V3(), _o = V3(), UP = V3(0, 1, 0);
 export const COST = { bolt: 3, beam: 14, nova: 28, bomb: 45, deep: 38 };
@@ -11,7 +12,7 @@ export const powerLevel = xp => Math.round(1000 * (1 + xp / 420) ** 1.55);
 
 export class Fighter {
   constructor(G, key, o = {}) {
-    this.G = G; this.key = key; this.base = PLANS[key]; this.plan = { ...PLANS[key] }; this.sc = 1; this.xp = 0; this.form = 0; this.at = [0, 1e9, 1e9, 1e9]; this.morph = null; this.deep = 0; this.body = new Body(key, o.tint); this.col = new THREE.Color(o.tint ?? this.plan.col); this.baseCol = this.col.clone(); this.rageCol = new THREE.Color(this.plan.rage);
+    this.G = G; this.key = key; const k = this.k = boosts(o.up), q = PLANS[key]; this.base = { ...q, hp: q.hp * k.hide, melee: q.melee * k.might, speed: q.speed * k.speed, run: q.run * k.speed, air: q.air && q.air * k.speed }; this.plan = { ...this.base }; this.sc = 1; this.xp = 0; this.form = 0; this.at = [0, 1e9, 1e9, 1e9]; this.morph = null; this.deep = 0; this.body = new Body(key, o.tint); this.col = new THREE.Color(o.tint ?? this.plan.col); this.baseCol = this.col.clone(); this.rageCol = new THREE.Color(this.plan.rage);
     this.pos = V3(); this.vel = V3(); this.yaw = 0; this.maxHp = this.hp = this.plan.hp * (o.hp || 1); this.power = o.power || 1; this.energy = 100; this.rage = 0; this.rageT = 0; this.air = false; this.ai = !!o.ai;
     this.charge = 0; this.held = 0; this.beam = null; this.meleeT = 0; this.meleeHit = true; this.side = 1; this.stompT = 0; this.novaCd = 0; this.bomb = 0; this.stag = 0; this.roarT = 0; this.hitT = 0; this.sinceHit = 9; this.dead = false; this.dir = V3(0, 0, 1); this.turn = 0; this.move = 0; this.runA = 0; this.stepT = 0; this.crushT = 0; this.slow = 1; this.dashCd = 0; this.combo = 0; this.comboT = 0; this.fling = null; this.dash = null; this.tilt = 0;
     this.bm = G.fx.beam(this.col); this.orb = G.fx.orb(this.col); this.lamp = new THREE.PointLight(this.col, 0, 260, 1.3); G.scene.add(this.body.group, this.lamp);
@@ -24,12 +25,13 @@ export class Fighter {
   // Damage: rises a little with every bit of destruction, a lot with every form
   mul() { return this.power * FORMS[this.key][this.form].mul * (1 + Math.min(.5, this.xp / 60000)) * (this.rageT > 0 ? 1.7 : 1); }
   get pl() { return Math.round(powerLevel(this.xp) * (this.rageT > 0 ? 1.7 : 1) * (this.deep || this.charge ? 1 + .25 * Math.max(this.deep, this.charge) : 1)); }
-  gain(n) { this.xp += n; }
+  gain(n) { this.xp += n * this.k.grow; }
   // Strong enough for the next form. When to change is up to whoever is playing.
   get ripe() { return !this.morph && !this.dead && this.form < 3 && this.xp >= this.at[this.form + 1]; }
-  size(s) { this.sc = s; const p = this.plan, b = this.base; for (const k of ['h', 'rad']) p[k] = b[k] * s; if (b.hover) p.hover = b.hover * s; const v = 1 + (s - 1) * .7; for (const k of ['speed', 'run', 'air']) if (b[k]) p[k] = b[k] * v; this.body.group.scale.setScalar(s); }
+  big = 1; // a titan larger than its kind
+  size(s) { s *= this.big; this.sc = s; const p = this.plan, b = this.base; for (const k of ['h', 'rad']) p[k] = b[k] * s; if (b.hover) p.hover = b.hover * s; const v = 1 + (s - 1) * .7; for (const k of ['speed', 'run', 'air']) if (b[k]) p[k] = b[k] * v; this.body.group.scale.setScalar(s); }
   transform(n) {
-    const G = this.G, F = FORMS[this.key][n]; this.morph = { t: 0, from: this.sc, to: F.sc, n, next: 0 }; this.beam = null; this.charge = this.held = this.bomb = this.deep = 0; this.stag = 0; G.audio.roar(this.key, 1); G.audio.beam(1); if (!this.ai) { G.slowT = Math.max(G.slowT, .35); G.toast(F.name, 'Power level ' + this.pl.toLocaleString()); }
+    const G = this.G, F = FORMS[this.key][n]; this.morph = { t: 0, from: this.sc / this.big, to: F.sc, n, next: 0 }; this.beam = null; this.charge = this.held = this.bomb = this.deep = 0; this.stag = 0; G.audio.roar(this.key, 1); G.audio.beam(1); if (!this.ai) { G.slowT = Math.max(G.slowT, .35); G.toast(F.name, 'Power level ' + this.pl.toLocaleString()); }
   }
   // The change itself: the ground shakes, rubble lifts off the street, then the new form bursts out.
   morphing(dt) {
@@ -40,7 +42,7 @@ export class Fighter {
   }
   // Sent flying. The body ploughs through whatever is in the way until it runs out of speed.
   launch(dir, v, up, by, n = 0) {
-    if (this.morph || this.G.over) return; const G = this.G; this.fling = { t: 0, by, n, skid: 0, wall: 0, down: up < -40, trail: 0 }; this.dash = null; this.vel.set(dir.x, 0, dir.z).normalize().multiplyScalar(v); this.vel.y = up; this.air = true; this.pos.y += up > 0 ? 6 * this.sc : 0; this.beam = null; this.charge = this.held = this.bomb = this.deep = 0; this.meleeT = 0; this.stag = 1; this.yaw = Math.atan2(-dir.x, -dir.z); G.audio.whoosh(2);
+    if (this.morph || this.G.over) return; const G = this.G; if (!this.ai && G.rival && G.rival.boss) { if (this.flung > G.time) return; this.flung = G.time + (n ? 9 : 2.5); /* time to fight back between falls */ } this.fling = { t: 0, by, n, skid: 0, wall: 0, down: up < -40, trail: 0 }; this.dash = null; this.vel.set(dir.x, 0, dir.z).normalize().multiplyScalar(v); this.vel.y = up; this.air = true; this.pos.y += up > 0 ? 6 * this.sc : 0; this.beam = null; this.charge = this.held = this.bomb = this.deep = 0; this.meleeT = 0; this.stag = 1; this.yaw = Math.atan2(-dir.x, -dir.z); G.audio.whoosh(2);
   }
   fly(dt, I) {
     const G = this.G, W = G.world, P = this.plan, fx = G.fx, q = this.fling, p = this.pos, low = P.rad * .45; q.t += dt; this.stag = 1; this.vel.y -= 30 * dt; p.addScaledVector(this.vel, dt); const lim = 606; if (Math.abs(p.x) > lim || Math.abs(p.z) > lim) { p.x = clamp(p.x, -lim, lim); p.z = clamp(p.z, -lim, lim); this.vel.multiplyScalar(.2); } if (p.y > 260) this.vel.y = Math.min(this.vel.y, 0);
@@ -78,7 +80,7 @@ export class Fighter {
   hurt(d, dir, heavy) {
     if (this.dead || this.G.over) return; if (this.morph || (!this.ai && this.G.god)) d = 0; if (this.rageT > 0) d *= .6; if (!this.ai) d *= this.G.armor; this.hp -= d; this.hitT = Math.min(1, this.hitT + d / 60); this.sinceHit = 0; this.rage = Math.min(100, this.rage + d * .06);
     if (heavy && d > 130 && dir && !this.fling && !this.dead) this.launch(dir, clamp(70 + d * .22, 80, 165), 30, null);
-    if (heavy && d > 40) { this.stag = 1; if (dir) this.vel.addScaledVector(dir, 30); if (this.charge > 0) { this.charge = this.held = 0; } }
+    if (heavy && d > 40 && !(this.time0 > this.G.time)) { const R = this.G.rival; if (!this.ai && (!R || R.machine)) this.time0 = this.G.time + 3; /* gunfire can't break your charge again for a while */ this.stag = 1; if (dir) this.vel.addScaledVector(dir, 30); if (this.charge > 0) { this.charge = this.held = 0; } }
     if (this.hp <= 0) { this.hp = 0; this.dead = true; this.beam = null; this.charge = 0; this.bomb = 0; this.G.onDown(this); }
   }
   fire(c) {
@@ -91,7 +93,7 @@ export class Fighter {
     const G = this.G, W = G.world, P = this.plan, fx = G.fx, gy = W.height(this.pos.x, this.pos.z); this.aim = I.aim; this.sinceHit += dt; this.hitT = Math.max(0, this.hitT - dt * 3); this.stag = Math.max(0, this.stag - dt * 1.8); this.roarT = Math.max(0, this.roarT - dt); this.novaCd = Math.max(0, this.novaCd - dt); this.dashCd = Math.max(0, this.dashCd - dt);
     if (this.morph) { this.morphing(dt); I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, nova: false, rage: false, run: false, deep: false }; } const act = !this.dead && this.stag < .5; const rawUp = I.up; if (this.fling || this.dash) I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, nova: false, rage: false, run: false, deep: false }; if (this.dash) this.dashing(dt); if (this.dead) I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, nova: false, rage: false, run: false };
     // energy and rage
-    const powering = act && (I.power || this.morph) && !this.beam && !I.fire && this.bomb <= 0; this.energy = clamp(this.energy + dt * (powering ? 42 : this.rageT > 0 ? 18 : 6.5), 0, 100); if (this.sinceHit > 7 && !this.dead) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * .012 * dt);
+    const powering = act && (I.power || this.morph) && !this.beam && !I.fire && this.bomb <= 0; this.energy = clamp(this.energy + dt * (powering ? 42 : this.rageT > 0 ? 18 : 6.5) * this.k.surge, 0, 100); if (this.sinceHit > 7 && !this.dead) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * .012 * this.k.heal * dt);
     if (powering) { this.pw = Math.min(1, (this.pw || 0) + dt); G.shake(.25, true); if (Math.random() < dt * 9) { const a = rand(6.28); W.chunk(this.pos.x + Math.cos(a) * 22, gy + 1, this.pos.z + Math.sin(a) * 22, rand(-3, 3), rand(20, 42), rand(-3, 3), rand(.8, 2.4), 6); } if (Math.random() < dt * 5) fx.ring(_a.set(this.pos.x, gy, this.pos.z), 14, 12, 34, 7); } else this.pw = 0; G.audio.hold('power' + this.ai, powering, .5 + (this.pw || 0) * .5);
     if (act && I.change && this.ripe && !this.fling && !this.dash && !G.clashS) this.transform(this.form + 1);
     if (act && I.rage && this.rage >= 100 && this.rageT <= 0) { this.rageT = 20; this.rage = 0; this.hp = Math.min(this.maxHp, this.hp + this.maxHp * .3); this.energy = 100; this.roarT = 1.1; G.audio.roar(this.key, 1); G.shake(1.6); fx.shock(this.center(_a), 260, 2, 1); fx.flash(_a, this.rageCol, 6000, .9); this.nova(46, 70); G.toast && !this.ai && G.toast('Ascended', 'Stronger attacks for 20 seconds'); }
@@ -139,7 +141,7 @@ export class Fighter {
     } else { this.held = 0; this.deep = 0; }
     G.audio.hold('charge' + this.ai, this.charge > 0 || this.bomb > 0 || this.deep > 0, Math.max(this.charge, this.bomb, this.deep));
     if (this.meleeT > 0) { this.meleeT = Math.max(0, this.meleeT - dt * (this.combo === 4 ? 1.9 : 3.3)); if (!this.meleeHit && this.meleeT < .62) { this.meleeHit = true; if (this.combo === 4) this.smash(ay); else this.strike(ay); } }
-    if (this.stompT > 0) { this.stompT = Math.max(0, this.stompT - dt * 1.5); if (!this.stomped && this.stompT < .5) { this.stomped = true; this.nova(76, 78); } }
+    if (this.stompT > 0) { this.stompT = Math.max(0, this.stompT - dt * 1.5); if (!this.stomped && this.stompT < .5) { this.stomped = true; this.nova(76, 78 * this.k.blast); } }
     this.updateBeam(dt); this.emit(_o); const orbP = _o;
     if (this.bomb > 0) { const r = lerp(3, 27, this.bomb); this.center(orbP); orbP.y = this.pos.y + P.h + r + 8; this.orb.visible = true; this.orb.position.copy(orbP); this.orb.scale.setScalar(r * rand(.985, 1.015)); this.orb.material.uniforms.uCol.value.copy(this.col); fx.glow(orbP, r * 2.4, _c2.copy(this.col).multiplyScalar(.9), .05); for (let i = 0; i < 2; i++) { const a = rand(6.28), q = rand(30, 90); fx.add(orbP.x + Math.cos(a) * q, orbP.y + rand(-60, 20), orbP.z + Math.sin(a) * q, .7, -Math.cos(a) * q * 1.6, rand(10, 50), -Math.sin(a) * q * 1.6, 0, .55, 0, 0, this.col.r * 6, this.col.g * 6, this.col.b * 6, 1, 2); } }
     else if (this.charge > 0) { const r = lerp(1, 5.4, this.charge) * rand(.92, 1.08); this.orb.visible = true; this.orb.position.copy(orbP); this.orb.scale.setScalar(r); this.orb.material.uniforms.uCol.value.copy(this.col); fx.glow(orbP, r * 3.4, _c2.copy(this.col).multiplyScalar(1.1), .05); if (Math.random() < .3 + this.charge) { const a = rand(6.28), b = rand(-1, 1), q = rand(14, 34); fx.add(orbP.x + Math.cos(a) * q, orbP.y + b * q, orbP.z + Math.sin(a) * q, .4, -Math.cos(a) * q * 2.4, -b * q * 2.4, -Math.sin(a) * q * 2.4, 0, .4, 0, 0, this.col.r * 6, this.col.g * 6, this.col.b * 6, 1, 2); } if (this.charge > .5 && Math.random() < dt * 4) fx.ring(_a.set(this.pos.x, gy, this.pos.z), 14, 10, 30, 6); if (this.charge > .75) G.shake(.22, true); }
@@ -162,8 +164,8 @@ export class Fighter {
     let n = 0; for (const y of [.25, .5, .75]) n += G.world.damage(_c.set(_a.x, this.pos.y + this.plan.h * y, _a.z), 17 * this.sc, 130, _b); const hit = G.hitFighters(_a, 24 * this.sc, 52 * m, this, _d); G.army && G.army.area(_a, 30, 100, this);
     if (n || hit) { G.audio.boom(.6); G.shake(.9); G.fx.dust(_a, 16, 6, 16); G.fx.shock(_a, 60, .8, .4); if (hit) G.fx.sparks(_a, 24, 50, [this.col.r, this.col.g, this.col.b]); }
   }
-  bolt() { this.emit(_o); _d.copy(this.aim).sub(_o).normalize(); this.dir.copy(_d); this.G.shots.push({ kind: 'bolt', p: _o.clone().addScaledVector(_d, 5), v: _d.clone().multiplyScalar(270), r: 9 * (.5 + .5 * this.sc), dmg: 80 * this.mul(), own: this, t: 0, life: 4, col: this.col.clone() }); this.G.audio.zap(); }
-  throwBomb() { const p = this.orb.position.clone(), d = this.aim.clone().sub(p).normalize(); this.G.shots.push({ kind: 'bomb', p, v: d.multiplyScalar(125), r: lerp(26, 92, this.bomb) * (.6 + .4 * this.sc), size: lerp(3, 27, this.bomb), dmg: 240 * this.mul(), own: this, t: 0, life: 9, col: this.col.clone(), orb: this.G.fx.orb(this.col) }); this.G.audio.whoosh(); this.G.shake(1); }
+  bolt() { this.emit(_o); _d.copy(this.aim).sub(_o).normalize(); this.dir.copy(_d); this.G.shots.push({ kind: 'bolt', p: _o.clone().addScaledVector(_d, 5), v: _d.clone().multiplyScalar(270), r: 9 * (.5 + .5 * this.sc), dmg: 80 * this.mul() * this.k.beam, own: this, t: 0, life: 4, col: this.col.clone() }); this.G.audio.zap(); }
+  throwBomb() { const p = this.orb.position.clone(), d = this.aim.clone().sub(p).normalize(); this.G.shots.push({ kind: 'bomb', p, v: d.multiplyScalar(125), r: lerp(26, 92, this.bomb) * (.6 + .4 * this.sc), size: lerp(3, 27, this.bomb), dmg: 240 * this.mul() * this.k.blast, own: this, t: 0, life: 9, col: this.col.clone(), orb: this.G.fx.orb(this.col) }); this.G.audio.whoosh(); this.G.shake(1); }
   updateBeam(dt) {
     const B = this.beam, G = this.G; if (!B) { if (this.fade > 0) { this.fade -= dt * 5; this.bm.set(this.bm.o, this.bm.d, this.bm.l, this.bm.r * Math.max(.05, this.fade), Math.max(0, this.fade)); if (this.fade <= 0) this.bm.grp.visible = false; } else this.bm.grp.visible = false; G.audio.hold('beam' + this.ai, false, 0); return; }
     if (this.stag > .8 && !B.clash) { this.beam = null; return; }
@@ -175,11 +177,11 @@ export class Fighter {
     }
     _c.copy(_o).addScaledVector(d, len); B.end = B.end || V3(); B.end.copy(_c); B.tick -= dt;
     if (hitKind && B.tick <= 0) {
-      B.tick = .05; const R = r * 1.5 + 3, hot = this.col; _b.copy(d).multiplyScalar(45); _b.y += 10; let n = 0;
-      if (hitKind === 1) { n = G.world.damage(_c, R, (45 + 75 * B.pow) * this.mul(), _b); _a.copy(_c).addScaledVector(d, R * .6); n += G.world.damage(_a, R * .85, (40 + 60 * B.pow) * this.mul(), _b); }
-      if (hitKind === 2) { G.world.crater(_c.x, _c.z, R * .8, .55 + B.pow * .9); G.world.damage(_c, R, 50 * this.mul(), _b); }
-      if (foe) { foe.hurt((4.5 + 7 * B.pow) * this.mul() * (foe.ai ? 1 : .28), d); foe.vel.addScaledVector(d, 3.5 + 4 * B.pow); }
-      G.army && G.army.line(_o, d, len, r + 6, 60 * this.mul(), this); G.world.hitProps(_c, R * 1.3, _b, 60); G.fx.heat(_c, R * 1.25, 1, 1);
+      B.tick = .05; const R = r * 1.5 + 3, hot = this.col, bm = this.mul() * this.k.beam; _b.copy(d).multiplyScalar(45); _b.y += 10; let n = 0;
+      if (hitKind === 1) { n = G.world.damage(_c, R, (45 + 75 * B.pow) * bm, _b); _a.copy(_c).addScaledVector(d, R * .6); n += G.world.damage(_a, R * .85, (40 + 60 * B.pow) * bm, _b); }
+      if (hitKind === 2) { G.world.crater(_c.x, _c.z, R * .8, .55 + B.pow * .9); G.world.damage(_c, R, 50 * bm, _b); }
+      if (foe) { foe.hurt((4.5 + 7 * B.pow) * bm * (foe.ai ? 1 : .28), d); foe.vel.addScaledVector(d, 3.5 + 4 * B.pow); }
+      G.army && G.army.line(_o, d, len, r + 6, 60 * bm, this); G.world.hitProps(_c, R * 1.3, _b, 60); G.fx.heat(_c, R * 1.25, 1, 1);
       if (hitKind !== 3 || Math.random() < .5) { G.fx.fire(_c, R * .95, 2, 22); G.fx.sparks(_c, 5, 60, [.4 + hot.r * .6, .4 + hot.g * .6, .4 + hot.b * .6], .6); } if (Math.random() < .5) G.fx.dust(_c, R * 1.1, 1, 16); if (Math.random() < .3) G.fx.smoke(_c, R, 1, .09); G.shake(.12 + .2 * B.pow, true);
     }
     if (hitKind || B.clash) G.fx.glow(_c, r * 5, _c2.copy(this.col).multiplyScalar(1.2), .045); G.fx.glow(_o, r * 4, _c2.copy(this.col).multiplyScalar(.8), .045);
@@ -201,9 +203,9 @@ export const Combat = {
     const W = this.world, fx = this.fx; for (let i = this.quakes.length - 1; i >= 0; i--) {
       const q = this.quakes[i], p = q.p; q.t += dt; const near = clamp(1 - p.distanceTo(this.camera.position) / 700);
       if (q.st === 0) { this.shake((.4 + q.t) * near, true); if (Math.random() < dt * 40) { const a = rand(6.28), r = Math.sqrt(Math.random()) * q.R; fx.dust(_a.set(p.x + Math.cos(a) * r, W.height(p.x, p.z) + 1, p.z + Math.sin(a) * r), 7, 1, 5); if (Math.random() < .3) fx.heat(_a, 7, .8, .6); } if (q.t > .75) q.st = 1; else continue;
-        const { R, D } = q; W.crater(p.x, p.z, R, D, -10.5 - D); const g = _c.set(p.x, 6, p.z).clone(); W.damage(_a.set(p.x, 2, p.z), R * 1.05, 260 * q.own.mul()); this.wave(g, R * .5, R * 1.75, 95 * q.own.mul(), q.own, .8); if (W.phys) W.phys.kick(_a.set(p.x, -4, p.z), R * 1.9, 30 + 16 * q.k, null);
+        const { R, D } = q, qm = q.own.mul() * q.own.k.blast; W.crater(p.x, p.z, R, D, -10.5 - D); const g = _c.set(p.x, 6, p.z).clone(); W.damage(_a.set(p.x, 2, p.z), R * 1.05, 260 * qm); this.wave(g, R * .5, R * 1.75, 95 * qm, q.own, .8); if (W.phys) W.phys.kick(_a.set(p.x, -4, p.z), R * 1.9, 30 + 16 * q.k, null);
         const n = Math.round(lerp(26, 60, q.k)); for (let j = 0; j < n; j++) { const a = rand(6.28), r = Math.sqrt(Math.random()) * R * .8, o = rand(.5, 1); (j % 3 ? W.slab.bind(W) : W.chunk.bind(W))(p.x + Math.cos(a) * r, 2 + rand(0, 5), p.z + Math.sin(a) * r, Math.cos(a) * r * o, rand(26, 62) * (1.15 - r / R * .5), Math.sin(a) * r * o, j % 3 ? 6 : rand(1.4, 3.2), j % 3 ? rand(1, 1.7) : 13); }
-        fx.fire(_a.set(p.x, 8, p.z), R * .7, 16, 40); fx.flash(_a, 0xff7a30, R * 300, 1.2); fx.shock(_a, R * 8, 3, 1.4); fx.ring(_a.set(p.x, 0, p.z), R * .7, 60, R * 1.9, R * .34); fx.heat(_a.set(p.x, W.height(p.x, p.z), p.z), R * .55, 1, 1); this.plumes.push({ p: V3(p.x, 0, p.z), r: R, t: 0 }); this.flash = .8; this.shake(3.4 * near + .8); this.audio.boom(2); this.audio.collapse(1); this.army && this.army.area(_a, R * 1.5, 200, q.own); this.hitFighters(_a, R * 1.1, 150 * q.own.mul(), q.own);
+        fx.fire(_a.set(p.x, 8, p.z), R * .7, 16, 40); fx.flash(_a, 0xff7a30, R * 300, 1.2); fx.shock(_a, R * 8, 3, 1.4); fx.ring(_a.set(p.x, 0, p.z), R * .7, 60, R * 1.9, R * .34); fx.heat(_a.set(p.x, W.height(p.x, p.z), p.z), R * .55, 1, 1); this.plumes.push({ p: V3(p.x, 0, p.z), r: R, t: 0 }); this.flash = .8; this.shake(3.4 * near + .8); this.audio.boom(2); this.audio.collapse(1); this.army && this.army.area(_a, R * 1.5, 200, q.own); this.hitFighters(_a, R * 1.1, 150 * qm, q.own);
         for (let a = 0; a < 4; a++) q.arms.push({ a: a * Math.PI / 2 + rand(-.12, .12), d: R * 1.1, t: rand(.05, .2), n: Math.round(lerp(2, 6, q.k)) });
       } else {
         for (const a of q.arms) { if (a.n <= 0 || (a.t -= dt) > 0) continue; a.n--; a.t = rand(.13, .24); a.d += rand(13, 20); a.a += rand(-.1, .1); const x = p.x + Math.cos(a.a) * a.d, z = p.z + Math.sin(a.a) * a.d; if (Math.max(Math.abs(x), Math.abs(z)) > 615 || W.sea(x)) continue; W.crater(x, z, rand(8, 11), rand(3.8, 6)); W.damage(_a.set(x, 2, z), 11, 130 * q.own.mul()); fx.dust(_a, 12, 3, 12); fx.fire(_a, 5, 2, 14); for (let j = 0; j < 3; j++) W.slab(x + rand(-4, 4), 2, z + rand(-4, 4), rand(-8, 8), rand(14, 30), rand(-8, 8), 6, 1); this.shake(.5 * near); this.audio.boom(.7); }
@@ -211,7 +213,7 @@ export const Combat = {
       }
     }
   },
-  hitFighters(p, r, dmg, own, dir) { let h = false; for (const f of this.fighters) { if (f === own || f.dead) continue; const d = f.near(p) - f.plan.rad; if (d < r) { h = true; const q = dir || _b.copy(f.pos).sub(p).setY(0).normalize(); f.hurt(dmg * (1 - clamp(d / r) * .6) * (f.ai ? 1 : .6), q.clone(), dmg > 60); } } return h; },
+  hitFighters(p, r, dmg, own, dir) { let h = false; for (const f of this.fighters) { if (f === own || f.dead || (f.machine && own && own.kind)) continue; const d = f.near(p) - f.plan.rad; if (d < r) { h = true; const q = dir || _b.copy(f.pos).sub(p).setY(0).normalize(); f.hurt(dmg * (1 - clamp(d / r) * .6) * (f.ai ? 1 : .6), q.clone(), dmg > 60); } } return h; },
   // Expanding pressure wave: damages in rings so walls fail from the inside out
   wave(p, r0, r1, dmg, own, dur) { this.jobs.push({ p: p.clone(), r0, r1, dmg, own, dur, t: 0, last: 0, hit: new Set() }); },
   blast(p, r, dmg, own, o = {}) {
@@ -222,7 +224,7 @@ export const Combat = {
   },
   stepCombat(dt) {
     const W = this.world, fx = this.fx; this.stepQuakes(dt);
-    for (let i = this.jobs.length - 1; i >= 0; i--) { const j = this.jobs[i]; j.t += dt / j.dur; const r = j.r0 + (j.r1 - j.r0) * Math.sqrt(Math.min(1, j.t)); if (r - j.last > 5 || j.t >= 1) { j.last = r; W.damage(j.p, r, j.dmg * (1.15 - .75 * Math.min(1, j.t)), null); this.army && this.army.area(j.p, r, 200, j.own); for (const f of this.fighters) if (f !== j.own && !j.hit.has(f) && f.near(j.p) < r + f.plan.rad) { j.hit.add(f); f.hurt(j.dmg * (1.1 - .4 * Math.min(1, j.t)) * (f.ai ? 1 : .6), _b.copy(f.pos).sub(j.p).setY(.2).normalize().clone(), true); } } if (j.t >= 1) this.jobs.splice(i, 1); }
+    for (let i = this.jobs.length - 1; i >= 0; i--) { const j = this.jobs[i]; j.t += dt / j.dur; const r = j.r0 + (j.r1 - j.r0) * Math.sqrt(Math.min(1, j.t)); if (r - j.last > 5 || j.t >= 1) { j.last = r; W.damage(j.p, r, j.dmg * (1.15 - .75 * Math.min(1, j.t)), null); this.army && this.army.area(j.p, r, 200, j.own); for (const f of this.fighters) if (f !== j.own && !j.hit.has(f) && !(f.machine && j.own && j.own.kind) && f.near(j.p) < r + f.plan.rad) { j.hit.add(f); f.hurt(j.dmg * (1.1 - .4 * Math.min(1, j.t)) * (f.ai ? 1 : .6), _b.copy(f.pos).sub(j.p).setY(.2).normalize().clone(), true); } } if (j.t >= 1) this.jobs.splice(i, 1); }
     for (let i = this.domes.length - 1; i >= 0; i--) { const d = this.domes[i]; d.t += dt / 1.5; if (d.o) { d.o.visible = true; d.o.position.copy(d.p); d.o.scale.setScalar(d.r * (.25 + .8 * Math.sqrt(Math.min(1, d.t * 1.6)))); d.o.material.uniforms.uPow.value = clamp(1.3 - d.t * 1.3); } if (d.t >= 1) { if (d.o) { fx.scene.remove(d.o); d.o.material.dispose(); d.o.geometry.dispose(); } this.domes.splice(i, 1); } }
     for (let i = this.plumes.length - 1; i >= 0; i--) { const q = this.plumes[i]; q.t += dt; if (Math.random() < dt * 34) { const a = rand(6.28), u = q.t < 2.4, h = q.t * 34; fx.add(q.p.x + Math.cos(a) * q.r * .16, q.p.y + rand(0, 14), q.p.z + Math.sin(a) * q.r * .16, q.r * .22, Math.cos(a) * 4, rand(30, 52), Math.sin(a) * 4, q.r * .06, rand(3.4, 5.5), .28, 0, .14, .12, .11, .85, u ? 1 : 0); if (q.t > .6) { const R = q.r * .25 + q.t * 7; fx.add(q.p.x + Math.cos(a) * R, q.p.y + Math.min(140, 30 + h), q.p.z + Math.sin(a) * R, q.r * .3, Math.cos(a) * 9, rand(3, 10), Math.sin(a) * 9, q.r * .07, rand(3, 5), .3, 0, .15, .13, .12, .8, u ? 1 : 0); } } if (q.t > 4.5) this.plumes.splice(i, 1); }
     for (let i = this.shots.length - 1; i >= 0; i--) {
@@ -233,7 +235,7 @@ export const Combat = {
       else if (s.kind === 'bomb') { s.orb.visible = true; s.orb.position.copy(s.p); s.orb.scale.setScalar(s.size); fx.glow(s.p, s.size * 2.4, _c2.copy(s.col).multiplyScalar(.8), .05); if (Math.random() < .5) fx.sparks(s.p, 3, 60, [s.col.r, s.col.g, s.col.b], .9); }
       else if (s.kind === 'missile') { fx.glow(s.p, 1.9, _c2.setRGB(3, 1.5, .5), .05); s.sm = (s.sm || 0) - dt; if (s.sm < 0) { s.sm = .045; fx.add(s.p.x, s.p.y, s.p.z, 1.4, rand(-1, 1), rand(0, 2), rand(-1, 1), 2.6, 1.7, .5, .4, .5, .5, .5, .5, 0); } }
       else { fx.add(s.p.x, s.p.y, s.p.z, .5, s.v.x * .5, s.v.y * .5, s.v.z * .5, 0, .05, 0, 0, 8, 5, 1.6, 1, 2); }
-      if (hit) { this.shots.splice(i, 1); if (s.kind === 'bomb') this.blast(s.p, s.r, s.dmg, s.own, { col: s.col, orb: s.orb }); else this.blast(s.p, s.r, s.dmg, s.own, { fm: s.army ? 0 : .55, push: _b.copy(_d).multiplyScalar(30).clone() }); }
+      if (hit) { this.shots.splice(i, 1); if (s.kind === 'bomb') this.blast(s.p, s.r, s.dmg, s.own, { col: s.col, orb: s.orb }); else this.blast(s.p, s.r, s.dmg, s.own, { fm: s.fm ?? (s.army ? 0 : .55), push: _b.copy(_d).multiplyScalar(30).clone() }); }
     }
     this.clash(dt);
   },

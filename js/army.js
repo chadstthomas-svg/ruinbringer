@@ -61,7 +61,7 @@ export class RivalAI {
   constructor(f) { this.f = f; this.I = { mx: 0, mz: 0, aim: V3(), lock: true }; this.t = 2.5; this.mode = 'close'; this.hold = 0; this.s = 1; }
   think(dt, T, diff) {
     const f = this.f, I = this.I, dx = T.pos.x - f.pos.x, dz = T.pos.z - f.pos.z, D = Math.hypot(dx, dz) || 1, nx = dx / D, nz = dz / D; I.melee = I.nova = I.rage = false; T.center(_a); _a.addScaledVector(T.vel, .22); if (!I.aim.lengthSq()) I.aim.copy(_a); I.aim.lerp(_a, 1 - Math.exp(-(f.beam ? 1.25 : 3.2) * diff * dt)); this.t -= dt;
-    if (f.rage >= 100) I.rage = true; if (f.form < 2 && !f.morph && !f.dead && f.hp < f.maxHp * (f.form ? .3 : .5)) f.transform(f.form + 1); // a cornered rival transforms
+    if (f.rage >= 100) I.rage = true; if (f.form < (f.boss ? 3 : 2) && !f.morph && !f.dead && f.hp < f.maxHp * (f.form ? .3 : .5)) f.transform(f.form + 1); // a cornered rival transforms
     if (T.fling) { if (T.fling.by === f && T.fling.t > .3 && !T.fling.tried) { T.fling.tried = true; if (Math.random() < .42 * diff) I.melee = true; } } if (f.fling) { I.up = f.fling.t > .55 && Math.random() < dt * 1.1 * diff; return I; }
     if (T.dead) { I.mx = I.mz = 0; I.fire = false; I.power = I.bomb = I.up = false; return I; }
     // answer a beam with a beam
