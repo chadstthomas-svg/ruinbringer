@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
-export async function session(test,{quality='low',mode='free',options={},direct=true,host,setup}={}) {
+export async function session(test,{quality='low',mode='free',options={},direct=true,host,setup,mobile=false}={}) {
   const dir=fs.realpathSync(process.argv[2]||fileURLToPath(new URL('../../',import.meta.url)));
   const server=createServer((req,res)=>{
     try {
@@ -24,7 +24,7 @@ export async function session(test,{quality='low',mode='free',options={},direct=
   let browser;
   try {
     browser=await chromium.launch({channel:'msedge',args:['--ignore-gpu-blocklist','--enable-unsafe-swiftshader','--mute-audio']});
-    const page=await browser.newPage({viewport:{width:1366,height:768}});
+    const page=await browser.newPage({viewport:{width:1366,height:768},isMobile:mobile,hasTouch:mobile});
     page.on('pageerror',e=>{errors.push(String(e));console.error(String(e).slice(0,220))});
     page.on('response',r=>{if(r.status()>=400)errors.push([r.status(),r.url()])});
     page.on('console',m=>{if(m.type()==='error' && m.text().includes('Shader Error')) errors.push(m.text().slice(0,300))});

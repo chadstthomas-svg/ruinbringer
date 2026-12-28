@@ -1,9 +1,10 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Ruinbringer</title>
 <meta name="claude:search" content="A 3D giant-monster destruction game played in the browser with keyboard and mouse or a game controller. Pick one of nine fighters, six titans and three small ones, each with four forms and its own attacks, charge beams and bombs, and topple fully destructible cities. A campaign of 16 missions in four chapters ends each chapter with a boss, such as a warship or a walking fortress, and pays for permanent upgrades. Single missions include a world randomizer and the street plans of 17 real cities. Similar to kaiju films, Rampage and anime beam battles.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="phone.css">
 <link rel="icon" href="ruin.svg" type="image/svg+xml">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
 </head><body data-s="title">
@@ -16,15 +17,19 @@
 
 <section id="menu" hidden>
   <header><h1 id="logo">Ruinbringer</h1></header>
-  <div class="pick"><p id="tnum"></p><h2 id="tname"></h2><p id="trole"></p><div id="bodies" role="group" aria-label="Your titan"></div><p id="blurb"></p><ul id="traits" aria-label="Base stats compared with the roster"></ul><ol id="forms" aria-label="Transformations"></ol></div>
-  <div class="stage"><div class="missions"><div class="modes"><div role="group" aria-label="Game mode"><button id="mcamp">Campaign</button><button id="mfree">Single missions</button></div><div id="chaps" role="group" aria-label="Chapter"></div><button id="upb" class="alt">Upgrades<b id="pts">0</b></button></div><div id="scenes"></div>
+  <div class="pick" id="fighters"><p id="tnum"></p><h2 id="tname"></h2><p id="trole"></p><div id="bodies" role="group" aria-label="Your titan"></div><p id="blurb"></p><ul id="traits" aria-label="Base stats compared with the roster"></ul><ol id="forms" aria-label="Transformations"></ol></div>
+  <nav id="phoneChoices" class="handheld" aria-label="Choose what to play">
+    <button aria-controls="fighters" aria-expanded="false"><small>Fighter</small><b id="pickedFighter"></b></button>
+    <button aria-controls="missions" aria-expanded="false"><small id="pickedMode">Campaign</small><b id="pickedMission"></b></button>
+  </nav>
+  <div class="stage"><div class="missions" id="missions"><div class="modes"><div role="group" aria-label="Game mode"><button id="mcamp">Campaign</button><button id="mfree">Single missions</button></div><div id="chaps" role="group" aria-label="Chapter"></div><button id="upb" class="alt">Upgrades<b id="pts">0</b></button></div><div id="scenes"></div>
     <div class="row"><p id="brief"></p>
       <div id="rndopt" hidden><button id="roll" class="alt">Roll a new world</button><label>World code <input id="code" type="text" maxlength="7" autocomplete="off" spellcheck="false"></label></div>
       <div id="freeopt" hidden><label>Place <select id="place"><option value="noon">City, midday</option><option value="city">City, golden hour</option><option value="harbor">Harbor, night storm</option><option value="desert">Desert temples</option><option value="alien">Hive world</option><option value="random">Random world</option><optgroup label="Real cities" id="cities"></optgroup></select></label><label><input type="checkbox" id="god"> Can't be hurt</label><label><input type="checkbox" id="army"> Army fights back</label><label><input type="checkbox" id="riv"> Rival titan</label><label><input type="checkbox" id="prac"> Practice, every form ready</label></div>
     </div></div>
     <div class="launch">
-      <label>Difficulty <select id="diff"><option value="0">Easy</option><option value="1">Normal</option><option value="2">Brutal</option></select></label>
-      <button id="helpb" class="alt">Controls and settings</button><button id="go" class="main">Start rampage</button></div>
+      <label>Difficulty <select id="diff" aria-label="Difficulty"><option value="0">Easy</option><option value="1">Normal</option><option value="2">Brutal</option></select></label>
+      <button id="helpb" aria-label="Controls and settings" class="alt"><span>Controls and settings</span><svg class="handheld" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h5m5 0h8M3 17h9m5 0h4"/><circle cx="10" cy="7" r="2.5"/><circle cx="14" cy="17" r="2.5"/></svg></button><button id="go" class="main">Start rampage</button></div>
   </div>
 </section>
 
@@ -49,6 +54,7 @@
     <div class="set"><label>Volume <input id="vol" type="range" min="0" max="1" step=".05"></label><label>Music <input id="mus" type="range" min="0" max="1" step=".05"></label></div>
   </section>
   <section id="graphics"><h2>Graphics</h2>
+    <button class="alt handheld fullscreen" hidden>Full screen</button>
     <div class="set"><label>Quality <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div>
     <p>Changing quality reloads the game. Your fighter, mission and controls are saved.</p>
     <div class="set"><label><input type="checkbox" id="clean"> Crisp edges</label><label><input type="checkbox" id="dim"> Reduce flashes</label></div>
@@ -60,7 +66,12 @@
 
 <section id="ups" class="sheet" hidden><div><div class="top"><h2>Upgrades</h2><p><strong id="uppts">0</strong> destruction points</p></div><p>Upgrades are permanent. Every titan gets them, in the campaign and in single missions. Win campaign missions to earn points. A higher rank pays more.</p><ul id="uplist"></ul><div class="set"><button id="uprefund" class="alt">Take all points back</button><button id="upreset" class="alt">Start the campaign over</button></div><p id="saveinfo" role="status" hidden></p><button id="upimport" class="alt" hidden>Import guest progress</button><button id="upx" class="main">Done</button></div></section>
 
-<section id="pause" class="sheet" hidden><div><h2>Paused</h2><button id="resume" class="main">Keep going</button><button id="restart" class="alt">Restart in a new world</button><button id="quit" class="alt">Main menu</button></div></section>
+<section id="pause" class="sheet" hidden><div><h2>Paused</h2><div id="phoneInfo" class="handheld">
+    <button class="alt fullscreen" hidden>Full screen</button>
+    <strong id="battleStats"></strong><p id="battleDetails"></p>
+    <p>Left side · Drag to move, tap to strike, hold to grab.<br>Right side · Drag to aim, tap to shoot, hold to charge a beam.</p>
+    <p>Tap a move to use it. Open <b>+</b> for powers. Hold Bomb or Earthbreak to charge. Tap the eye to hide or restore the display.</p>
+  </div><button id="resume" class="main">Keep going</button><button id="restart" class="alt">Restart in a new world</button><button id="quit" class="alt">Main menu</button></div></section>
 <section id="end" class="sheet" hidden><div><div class="top"><h2 id="endh"></h2><strong id="rank"></strong></div><p id="endp"></p><ul id="stats"></ul><button id="next" class="main" hidden>Next mission</button><button id="retry" class="main">Play again in a new world</button><button id="eups" class="alt" hidden>Upgrades</button><button id="back" class="alt">Main menu</button></div></section>
 
 <div id="hud" hidden>
@@ -73,6 +84,20 @@
   <div id="padkeys"></div>
   <div id="tech" hidden><p id="tnote"></p><div id="tattack"><kbd></kbd><b></b><small></small><i></i></div><div id="tspecial"><kbd></kbd><b></b><small></small><i></i></div></div>
   <div id="toast" role="status"></div>
+</div>
+<div id="phonePlay" class="handheld">
+  <div id="phoneTools">
+    <button id="toggleDisplay" aria-label="Hide display" aria-pressed="false">
+      <svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" fill="none" aria-hidden="true"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.1"/><path class="slash" d="M3 3L21 21"/></svg>
+    </button>
+    <button id="phonePause" aria-label="Pause game"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><rect x="3" y="2" width="4" height="14" rx="1"/><rect x="11" y="2" width="4" height="14" rx="1"/></svg></button>
+  </div>
+  <button id="morePowers" aria-label="More powers" aria-controls="powers" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 10h14M10 3v14"/></svg></button>
+  <div id="powers" role="group" aria-label="More powers" hidden>
+    <button data-hold="Space" id="liftLabel">Rise</button><button data-hold="KeyC">Dive</button><button data-action="KeyE">Shockwave</button>
+    <button data-hold="KeyQ">Power up</button><button data-hold="KeyF">Bomb</button><button data-hold="KeyG">Earthbreak</button>
+    <button data-action="KeyT">Transform</button><button data-action="KeyR">Ascend</button><button data-action="KeyY">Refill</button>
+  </div>
 </div>
 <div id="load"><b id="loadt">Loading</b><div><i id="loadb"></i></div></div>
 <script type="module">

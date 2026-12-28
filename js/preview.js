@@ -57,7 +57,9 @@ function score(w,eye,h) {
 export function portrait(g,p,cam,quiet) {
   const w = g.world, h = p.plan.h, narrow = innerWidth<=560, phase = quiet ? 0 : g.time;
   const arc = Math.sin(phase*.12)*(w.kind==='city' ? .14 : .65);
-  const framing = narrow ? .257 : innerHeight<650 || p.plan.fly ? .48 : .535;
+  const phone = g.phone, vertical = phone && innerWidth<=innerHeight;
+  const sheet = vertical && !!document.getElementById('menu').dataset.pane;
+  const framing = phone ? (vertical ? (sheet?.225:.51) : .66) : narrow ? .257 : innerHeight<650 || p.plan.fly ? .48 : .535;
   const radius = h/(2*Math.tan(cam.fov*Math.PI/360)*framing);
   const lens = p.pos.y+h*(.43+Math.sin(phase*.11)*.045);
   prepare(w,p,radius+h);
@@ -74,8 +76,8 @@ export function portrait(g,p,cam,quiet) {
     }
   }
   cam.lookAt(aim.copy(p.pos).setY(p.pos.y+h*.52));
-  const x = narrow ? .5 : Math.max(.635,Math.min(.75,.53+172/innerWidth));
-  const y = narrow ? .203 : .315;
+  const x = phone ? (vertical?.5:.728) : narrow ? .5 : Math.max(.635,Math.min(.75,.53+172/innerWidth));
+  const y = phone ? (vertical?(sheet?.205:.424):.49) : narrow ? .203 : .315;
   cam.setViewOffset(innerWidth,innerHeight,(.5-x)*innerWidth,(.5-y)*innerHeight,innerWidth,innerHeight);
   cam.updateMatrixWorld();
 }

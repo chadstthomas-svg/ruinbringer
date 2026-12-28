@@ -18,7 +18,7 @@ Become the giant. Break everything. A browser game about titans levelling fully 
 - Pipes and tunnels under the streets that burst, flood and explode
 - Real recorded blasts, collapses, roars and storms, with music that builds as the fight does
 - Photographed skies that light each world, and lightning in bad weather
-- Keyboard and mouse, or a controller (Xbox-style layout, with 8BitDo Lite 2 button names)
+- Phone touch controls, keyboard and mouse, or a controller (Xbox-style layout, with 8BitDo Lite 2 button names)
 
 ## Play it locally
 
@@ -32,6 +32,8 @@ Then open [the local game](http://localhost:5178). Campaign progress stays in th
 
 ## Try a fight
 
+On a phone, tap **Fighter** or the current mission to open its picker. Drag on the left to move, tap to strike or hold to grab. Drag on the right to aim, tap to shoot or hold and release for a beam. Tap a move by name or open **+** for more powers. The eye hides or restores the display. Pause for controls, battle details and full screen where supported.
+
 In **Single missions**, select **Free Rampage** and enable practice. Transform with **T**, refill with **Y**, and use **Z** and **X** for your two evolving moves. Hold and release the primary mouse button for a beam. Use **Esc** for pause. **Crisp edges** and **Reduce flashes** are separate options under Graphics. For a steady transformation camera, enable your system's reduced motion preference before opening the game.
 
 Developers can [set up equal-gear duels](tests/combat/duels.md), [inspect the paired results](tests/combat/duel-results.md) and [run the regression tests](tests/README.md).
@@ -40,7 +42,8 @@ Developers can [set up equal-gear duels](tests/combat/duels.md), [inspect the pa
 
 | Path | What it holds |
 | --- | --- |
-| `index.html`, `style.css` | Menu, controls panel and in-game display |
+| `index.html`, `style.css`, `phone.css` | Menu, controls panel and in-game display |
+| `js/phone.js`, `js/gestures.js` | Phone controls, gestures and orientation changes |
 | `js/title.js` | The opening and the building letters |
 | `js/main.js` | Game loop, input, camera and menus |
 | `js/combat.js`, `js/army.js` | Titans' powers and movement, rivals and the army |
