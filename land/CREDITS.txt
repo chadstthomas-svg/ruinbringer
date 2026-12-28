@@ -1,0 +1,4 @@
+Elevation patches used by Ruinbringer for its mountains, 10.8 km across each.
+Source: World Heightmaps 360px, Apache License 2.0, https://huggingface.co/datasets/novaia/world-heightmaps-360px
+(made from NASA Shuttle Radar Topography Mission data). http://www.apache.org/licenses/LICENSE-2.0
+Changes: smoothed, stretched to the full range of heights, saved as JPEG. The game turns, scales and roughens them.

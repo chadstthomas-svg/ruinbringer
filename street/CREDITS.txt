@@ -1,0 +1,36 @@
+Street furniture used by Ruinbringer. All CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+Original models by the Sketchfab creators below; prepared as OpenUSD by UCLA VAIL for UrbanVerse:
+https://huggingface.co/datasets/UCLA-VAIL/UrbanVerse-SimReady-Validated
+Changes: meshes simplified, textures cropped, resized and packed into one picture, repacked into one file.
+
+  bench: nyu_grad_alley_2020, https://sketchfab.com/3d-models/3a256fd5b1654646b0938d7bf3f3d5c4
+  bench: Dennis Feikema, https://sketchfab.com/3d-models/9ad720ea35384bbf9c9d6227565a92da
+  trash bin: Ahmed Ishaq Alizai, https://sketchfab.com/3d-models/558210e47805420ebac0a3e0d1bae429
+  trash bin: Gundy, https://sketchfab.com/3d-models/5d3851ec43064a54a1594c0a6d393e85
+  vending machine: bolinas, https://sketchfab.com/3d-models/7ce5f0c169a0433583e25b62c624780d
+  telephone booth: vinokkur, https://sketchfab.com/3d-models/195c84cd622749fb8fa283674da654c7
+  dumpster: Romain PERRONE, https://sketchfab.com/3d-models/23f0a1c5875b435fa2933e7ea8157fdf
+  dumpster: ixMkc1, https://sketchfab.com/3d-models/55cf7da2ad884bd1b09f0ed7ef1ca32b
+  advertising board: Jshimield, https://sketchfab.com/3d-models/dc09459f51a74c1a942a1c8954fa3376
+  postbox: Faheem Yusuf, https://sketchfab.com/3d-models/5df877728aa54fd4b35d54bfe2f5c39b
+  traffic cone: Dotisbo, https://sketchfab.com/3d-models/61a7ee4d5cfe4c62bc568a30e8c74b8c
+  traffic cone: Kyle Burton, https://sketchfab.com/3d-models/486f76bf01bd4905910d076686741747
+  jersey barrier: NonoG5, https://sketchfab.com/3d-models/7c820e711e3f4d6caffc9a8b35eace7a
+  jersey barrier: Eric Wallbank, https://sketchfab.com/3d-models/250e8eeaf07b477da444265b96856caf
+  traffic barricade: tylerlherring, https://sketchfab.com/3d-models/0fe3cc82e4534837b025a9d5ac2fcddd
+  bus shelter: bloooob, https://sketchfab.com/3d-models/367bdb5ca8c745978410c6e3ffd9b910
+  bus shelter: ouz209, https://sketchfab.com/3d-models/2d5af69bb7884551ba6ccfa3024e3a71
+  newspaper stand: heymrwho, https://sketchfab.com/3d-models/dabb692d1e5a41c09027827ee72251c3
+  parking meter: Archer Sterling, https://sketchfab.com/3d-models/a1932b57521c4aa1b0148d1e6ad6b7aa
+  street cabinet: donat.somogyi, https://sketchfab.com/3d-models/386c6c83e92b41729064f130e98825db
+  street food stall: Hanesto, https://sketchfab.com/3d-models/6b858d55f1c54db6b0b571384dbffe26
+  kiosk: Sabrina Prado-Rivera, https://sketchfab.com/3d-models/cb8ef0195f4b4b2b916c0a848f47bd45
+  food truck: jonnysniper41, https://sketchfab.com/3d-models/79769044740d46adae74b159c225e02d
+  bicycle: Medoed, https://sketchfab.com/3d-models/89fe9b1ca558441b93975fb715044530
+  motorcycle: kreems, https://sketchfab.com/3d-models/13771fe558604aedae09b5157029e790
+  scooter: SANYABEAST, https://sketchfab.com/3d-models/91b031e0cc1b438b8c94bcb6e87aa381
+  fire hydrant: Lukas Petr, https://sketchfab.com/3d-models/e4f1c395626d49fa906b03cb5e31de18
+  barrel or bucket: dfairfield, https://sketchfab.com/3d-models/c43874dae7eb4ecfa94b93988632f7c2
+  barrel or bucket: armtoucher, https://sketchfab.com/3d-models/c9c50046b7f9418a8d375be8e3445104
+  sunshade: Bhargav Gamit, https://sketchfab.com/3d-models/184eb1627f874cab8b4ebbd18fc09512
+  picnic table: Memorie, https://sketchfab.com/3d-models/56cd826c0df3468fa07b868368866a42

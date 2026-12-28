@@ -1,6 +1,7 @@
 // The world randomizer. One seed picks a climate, a layout, the hour, the weather, a mission and a name.
 // The same code always gives the same world.
 import { rng, lerp } from './util.js';
+import { CITIES } from './real.js';
 
 // nat / rock: ground textures. ns: texture scale. cov: what lies on flat surfaces (tint and amount).
 export const BIOMES = {
@@ -48,8 +49,10 @@ export function rollWorld(seed) {
   const key = bio || 'alien', name = cap(r.pick(A) + (r() < .6 ? r.pick(B) : '') + (coast ? r.pick([' Bay', ' Harbor', 'port']) : r.pick(C[key])));
   const what = kind === 'alien' ? 'alien colony' : kind === 'desert' ? { canyon: 'rock spires and temples', glacial: 'temples on the ice', overgrown: 'lost jungle temples', volcanic: 'temples among lava fields', dunes: 'temple ruins' }[bio] : (coast ? 'coastal ' : '') + layout.label;
   const text = { level: `Bring down ${goal.pct}% of it before the clock runs out.`, targets: `Destroy all ${goal.n} ${kind === 'alien' ? 'hive cores' : 'power reactors'}.`, army: `Wipe out ${goal.n} units.`, rival: 'Another titan holds this place. Beat it.' }[goal.type];
+  // some codes land in a real city; its own dice, so the rest of the world a code gives stays as it was
+  const rc = rng(seed ^ 0x2b7e15), city = kind === 'city' && !coast && rc() < .6 ? rc.pick(Object.keys(CITIES)) : null, title = city ? CITIES[city].name : name;
   return {
-    id: 'random', seed, code: toCode(seed), name, place: cap(`${bio ? B0.label.toLowerCase() + ' ' : ''}${what}, ${hour.label}${S.label ? ', ' + S.label : S.fall ? ', ' + (B0.fall === 'ash' ? 'falling ash' : 'snowfall') : ''}`), text, kind, coast, tall: layout.tall, targets: goal.type === 'targets' ? goal.n : 0, goal, time: goal.type === 'rival' ? 0 : 360,
+    id: 'random', city, seed, code: toCode(seed), name: title, place: cap(`${bio ? B0.label.toLowerCase() + ' ' : ''}${city ? title : what}, ${hour.label}${S.label ? ', ' + S.label : S.fall ? ', ' + (B0.fall === 'ash' ? 'falling ash' : 'snowfall') : ''}`), text, kind, coast, tall: layout.tall, targets: goal.type === 'targets' ? goal.n : 0, goal, time: goal.type === 'rival' ? 0 : 360,
     army: { base: r.range(.12, .4), grow: r.range(.4, .65) }, rival: goal.type === 'rival', look, biome: bio, gen: { ...layout, mesa: bio === 'canyon' ? r.int(20, 34) : bio === 'glacial' || bio === 'volcanic' ? r.int(8, 18) : 0, peaks: r.range(.7, 1.3), rot: r() },
   };
 }

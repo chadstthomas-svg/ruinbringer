@@ -1,0 +1,12 @@
+Street plans, building outlines and greenery of 17 real cities.
+Contains information from OpenStreetMap, available under the Open Database License (ODbL) 1.0.
+(c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+Urban OpenGen tiles by Differential (differential.studio), https://huggingface.co/datasets/differential-studio/urban-opengen-tiles-v2
+
+Changes: one 800 m square cut from each city, turned to line up with its streets, buildings turned into boxes,
+street centre lines traced, and everything enlarged 1.6 times. The JSON files in this folder are the resulting
+database and are offered under the same licence, ODbL 1.0.
+
+Format: b = buildings as x, z, width, depth (cells of 5 m, 256 x 256) and height in storeys of 4 m;
+s = streets as half width in metres, then x, z points in metres; g = run lengths of not green / green cells.

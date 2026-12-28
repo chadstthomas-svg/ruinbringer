@@ -183,11 +183,11 @@ export function buildingMaterial(org = false) {
 }
 
 // kind: 0 city, 1 desert, 2 alien
-export function groundMaterial(tex, kind) {
+export function groundMaterial(tex, kind, plan) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
-  m.defines = { ...m.defines, KIND: kind };
+  m.defines = { ...m.defines, KIND: kind }; if (plan) m.defines.PLAN = 1;
   m.onBeforeCompile = sh => {
-    share(sh, ['uTime', 'tNoise', 'uHeat', 'uHeatV', 'uHeatOn', 'uNight', 'uWet', 'tC', 'tD', 'tW', 'uLava', 'uDeep', 'uNatS']); sh.uniforms.tG = { value: tex };
+    share(sh, ['uTime', 'tNoise', 'uHeat', 'uHeatV', 'uHeatOn', 'uNight', 'uWet', 'tC', 'tD', 'tW', 'uLava', 'uDeep', 'uNatS']); sh.uniforms.tG = { value: tex }; if (plan) sh.uniforms.tS = { value: plan };
     sh.vertexShader = patch(sh.vertexShader, {
       common: '#include <common>\nuniform sampler2D tG;varying vec3 vWP;vec4 gs(vec2 p){vec2 u=p/' + (HALF * 2).toFixed(1) + '+.5;return texture2D(tG,u);}',
       beginnormal_vertex: `vec3 objectNormal=vec3(0.,1.,0.);vec2 gp=position.xz;bool inM=max(abs(gp.x),abs(gp.y))<${(HALF - 5).toFixed(1)};
@@ -197,6 +197,9 @@ export function groundMaterial(tex, kind) {
     sh.fragmentShader = patch(sh.fragmentShader, {
       common: `#include <common>
         uniform sampler2D tG,tW;varying vec3 vWP;uniform float uNight,uWet,uLava,uDeep,uNatS;uniform vec4 uCov;${GLSL.common}${GLSL.heat}${SURF_GLSL}
+        #ifdef PLAN
+        uniform sampler2D tS;
+        #endif
         float ln(float x,float w){float f=fwidth(x)+.01;return (1.-smoothstep(w-f*.5,w+f,abs(x)))*min(1.,w*2./f);}`,
       color_fragment: /* glsl */`
         vec3 C_,E_=vec3(0.);float R_=.9,B_=0.;vec2 F_=vWP.xz,S_=vec2(0.);
@@ -204,21 +207,25 @@ export function groundMaterial(tex, kind) {
           vec4 a=texture2D(tNoise,p*.0043),b=texture2D(tNoise,p*.031),c=texture2D(tNoise,p*.19);float px=length(fwidth(p)),near=smoothstep(.6,.05,px);
           #if KIND==0
             const float P=${PITCH.toFixed(1)};vec2 q=abs(mod(p+P*.5,P)-P*.5),e=P*.5-q;float mn=min(e.x,e.y);
-            float road=1.-smoothstep(9.9,10.1,mn),walk=smoothstep(9.9,10.1,mn)*(1.-smoothstep(14.4,14.6,mn));
-            
+            // kr: distance to the kerb, below 0 on the road. al: to the centre line. run: along the street. jn: from the crossing.
+            float kr=mn-10.,al=mn,run=e.x<e.y?p.y:p.x,jn=max(e.x,e.y)-10.,hw=10.;
+            #ifdef PLAN
+              if(max(abs(p.x),abs(p.y))<638.){vec4 K=texture2D(tS,gu);kr=K.r;al=abs(K.g);run=K.b;jn=K.a;hw=clamp(al-kr,4.5,13.);}
+            #endif
+            float road=1.-smoothstep(-.1,.1,kr),walk=smoothstep(-.1,.1,kr)*(1.-smoothstep(4.4,4.6,kr));
             float gs_=step(.5,G.a),ly=road>.5?S_ASPHALT:walk>.5?S_CONCRETE:gs_>.5?S_NAT:S_CONCRETE,sc=road>.5?.1667:walk>.5?.25:gs_>.5?uNatS:.18;
             // snow, sand, ash or moss lies thick on the lots, thin on the roads and swept aside in the wheel tracks
-            float lane=min(abs(abs((e.x<e.y?e.x:e.y)-3.4)-1.7),abs(abs((e.x<e.y?e.x:e.y)-6.9)-1.6)),cv=uCov.w*(a.r*.45+b.g*.35+c.r*.25+uCov.w*.55)-road*(.16+.34*smoothstep(1.1,.35,lane)+.12*smoothstep(1.5,5.,mn-0.))-walk*.10;cv=cv>.44?1.:0.;if(cv>.5){ly=S_NAT;sc=uNatS;}
+            float lane=min(abs(abs(al-3.4)-1.7),abs(abs(al-6.9)-1.6)),cv=uCov.w*(a.r*.45+b.g*.35+c.r*.25+uCov.w*.55)-road*(.16+.34*smoothstep(1.1,.35,lane)+.12*smoothstep(1.5,5.,al))-walk*.10;cv=cv>.44?1.:0.;if(cv>.5){ly=S_NAT;sc=uNatS;}
             Surf T=surfBig(ly,p*sc,b.r);vec3 tn=tone(T,ly);S_=T.n;
             vec3 asph=vec3(.060,.060,.062)*tn*(.72+.55*b.r);asph=mix(asph,asph*.55,smoothstep(.62,.7,a.g)*.6);
-            float al=e.x<e.y?e.x:e.y,run=e.x<e.y?p.y:p.x,oth=max(e.x,e.y),off=step(16.,oth);
-            float wear=.55+.6*b.g;float wm=ln(al-3.4,.09)*step(fract(run/9.),.38)*off+ln(al-9.,.08)*off;
-            float cw=step(11.,oth)*step(oth,14.6)*step(mn,9.5)*bar(al/1.3,.5);asph=mix(asph,vec3(.62),clamp((wm+cw)*wear,0.,1.)*.85);
-            asph=mix(asph,vec3(.62,.4,.05),ln(al-.3,.09)*off*wear);
-            float tl=max(bar(p.x/1.6,.03),bar(p.y/1.6,.03));vec3 wk=vec3(.34,.33,.31)*tn*(.75+.4*b.r)*(1.-.45*tl);wk=mix(wk,vec3(.5),ln(mn-10.15,.16)*.6);
+            float off=step(6.,jn);
+            float wear=.55+.6*b.g;float wm=ln(al-3.4,.09)*step(fract(run/9.),.38)*off*step(7.4,hw)+ln(kr+1.,.08)*off;
+            float cw=step(1.,jn)*step(jn,4.6)*step(kr,-.5)*bar(al/1.3,.5);asph=mix(asph,vec3(.62),clamp((wm+cw)*wear,0.,1.)*.85);
+            asph=mix(asph,vec3(.62,.4,.05),ln(al-.3,.09)*off*step(5.5,hw)*wear);
+            float tl=max(bar(p.x/1.6,.03),bar(p.y/1.6,.03));vec3 wk=vec3(.34,.33,.31)*tn*(.75+.4*b.r)*(1.-.45*tl);wk=mix(wk,vec3(.5),ln(kr-.15,.16)*.6);
             vec3 lot=vec3(.22,.215,.2)*tn*(.65+.6*b.r)*(1.-.3*max(bar(p.x/4.,.02),bar(p.y/4.,.02)));
             vec3 gr=T.c*mix(vec3(.74,.84,.78),vec3(1.22,1.1,1.1),b.r)*(.75+.4*c.g);
-            float ck=smoothstep(.055,.0,texture2D(tNoise,p*.037+.2).b)*step(.52,a.g);asph*=1.-.6*ck*near;asph=mix(asph,vec3(.012),.75*smoothstep(.74,.82,c.r*.5+b.g*.5)*step(al,8.)*(1.-wm));lot=mix(lot,gr,gs_);
+            float ck=smoothstep(.055,.0,texture2D(tNoise,p*.037+.2).b)*step(.52,a.g);asph*=1.-.6*ck*near;asph=mix(asph,vec3(.012),.75*smoothstep(.74,.82,c.r*.5+b.g*.5)*step(kr,-2.)*(1.-wm));lot=mix(lot,gr,gs_);
             C_=mix(lot,wk,walk);C_=mix(C_,asph,road);R_=T.r;if(gs_>.5&&road+walk<.5){R_=1.;S_*=.6;E_=uLava*vec3(1.,.22,.03)*smoothstep(.72,.42,T.ao)*(.5+2.4*smoothstep(.42,.66,a.r))*9.;}
             B_=-.03*tl*walk*near;if(cv>.5){C_=T.c*uCov.rgb*(.78+.4*b.r);R_=T.r;B_=(b.g*.3+c.g*.05)*near;}
           #elif KIND==1
@@ -259,7 +266,7 @@ export function groundMaterial(tex, kind) {
       normal_fragment_maps: BUMP + 'normal=tilt(normal,-vViewPosition,F_,S_);', emissivemap_fragment: 'totalEmissiveRadiance=E_;',
     });
   };
-  m.customProgramCacheKey = () => 'ground' + kind; return m;
+  m.customProgramCacheKey = () => 'ground' + kind + (plan ? 'p' : ''); return m;
 }
 
 // Water, lava or alien fluid lying in streets and craters. Depth and flow come from the flood grid.
