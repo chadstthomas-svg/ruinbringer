@@ -356,7 +356,7 @@ window.beamCompany = async () => {
 window.campaignRun = async body => { window.RS = []; window.HC = null; try { const C = await import('./campaign.js'); for (const m of C.MISSIONS) RS.push(...(await play([m.id], { body, budget: 900 })).out); window.HC = 'done'; } catch (e) { window.HC = String(e && e.stack || e); } };
 // One mission several times over, no upgrades: how often is it won, and with how much health to spare?
 window.oddsRun = async (id, body, n = 4) => { window.RS = []; window.HC = null; try { for (let i = 0; i < n; i++) RS.push(...(await play([id], { body, budget: 900, spend: false })).out); window.HC = 'done'; } catch (e) { window.HC = String(e && e.stack || e); } };
-// Bake the character library into cast/*.bin. `src` serves the pack's own .rb files; the bytes go to a small local receiver that deflates and writes them.
+// Bake the character library into cast/*.json. `src` serves the pack's own .rb files; the bytes go to a small local receiver that deflates them and writes { deflate64: base64 }.
 window.bakeCast = async (src, to, keys) => {
   const L = await import(src + 'cast-loader.js'), T = await import('three'), { WIDE } = await import('./cast.js'), { BONES } = await import('./titans.js'), out = {}; L.usePacking(null);
   const enc = (key, parts) => {
@@ -376,7 +376,7 @@ window.bakeCast = async (src, to, keys) => {
   };
   for (const key of keys) {
     const r = await fetch(src + 'cast/' + key + '.rb'), raw = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), parts = L.unpackCast(raw, key);
-    out[key] = [parts.map(g => g.index.count / 3), +await (await fetch(`${to}/${key}.bin`, { method: 'POST', body: enc(key, parts) })).text()];
+    out[key] = [parts.map(g => g.index.count / 3), +await (await fetch(`${to}/${key}.json`, { method: 'POST', body: enc(key, parts) })).text()];
   }
   return window.BK = out;
 };

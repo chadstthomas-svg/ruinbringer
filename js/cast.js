@@ -1,6 +1,7 @@
 // The modelled bodies: nine fighters, each with a body and the parts its three forms add. They are baked
 // ahead of time (see bake() in devtools.js) and stored small: every number in as few bits as the eye needs,
-// written as differences from its neighbour, one plane per byte, then deflated.
+// written as differences from its neighbour, one plane per byte, then deflated and
+// written as text inside a JSON file, which every host serves.
 import * as THREE from 'three';
 import { BONES, geometry, growth, setLevels } from './titans.js';
 import { simplify } from './crowd.js';
@@ -34,8 +35,8 @@ export function loadCast(key, quality) {
   near = quality === 'high'; if (new URLSearchParams(location.search).get('cast') === 'stock') return Promise.resolve();
   if (!asked.has(key)) asked.set(key, (async () => {
     try {
-      const r = await fetch(new URL(`../cast/${key}.bin`, import.meta.url)); if (!r.ok) throw Error(r.status);
-      const full = decode(await new Response(r.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(), key), mid = [];
+      const r = await fetch(new URL(`../cast/${key}.json`, import.meta.url)); if (!r.ok) throw Error(r.status);
+      const full = decode(await new Response(new Blob([Uint8Array.from(atob((await r.json()).deflate64), c => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(), key), mid = [];
       for (const g of full) { const m = simplify(g, .5), l = simplify(m, 1.05); setLevels(g, [g, m, l]); setLevels(m, [m, m, l]); mid.push(m); await new Promise(r => setTimeout(r)); } sets.set(key, { full, mid });
     } catch (e) { asked.delete(key); console.warn('No baked model for ' + key + ', sculpting it here instead.', e); }
   })()); return asked.get(key);
