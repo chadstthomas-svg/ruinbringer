@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { clamp, lerp, rand, hash3, V3 } from './util.js';
 import { Herd, Sight } from './crowd.js';
 import { Phys, joltReady } from './physics.js';
+import { Strike } from './strike.js';
 import { STYLE, HALF, GN, buildingMaterial, buildingDepth, skinDepth, orgDepth, leafDepth, plainMaterial } from './materials.js';
 
 export const CX = 5, CY = 4, CZ = 5, GRAV = 17;
@@ -16,7 +17,7 @@ export class Volume {
     Object.assign(this, { x, y, z, nx, ny, nz, style, seed, base });
     this.W = nx * CX; this.H = ny * CY; this.D = nz * CZ; this.n = nx * ny * nz;
     this.hp = new Uint8Array(this.n).fill(HPS[style]); this.alive = this.n0 = this.n; this.hurt = false; this.void = null; this.sculpt = false; this.hide = false; this.mark = false;
-    this.slots = []; this.in = []; this.boxes = []; this.pools = null; this.deco = []; this.trim = []; this.core = []; this.kids = []; this.parent = null; this.body = null; this.rel = null;
+    this.slots = []; this.in = []; this.boxes = []; this.from = []; /* what each box was made from: 0 a wall, else the piece of trim */ this.pools = null; this.deco = []; this.trim = []; this.core = []; this.kids = []; this.parent = null; this.body = null; this.rel = null;
   }
   idx(i, j, k) { return i + this.nx * (k + this.nz * j); }
   // Shape the building: keep only the cells where fn(i, j, k) is true. The rest were never there, so no torn edges.
@@ -57,7 +58,7 @@ export class World {
   }
   constructor(scene, q, org = false) {
     this.scene = scene; this.q = q; this.group = new THREE.Group(); scene.add(this.group);
-    this.buildings = []; this.grid = new Map(); this.bodies = []; this.total = 0; this.dead = 0; this.levelled = 0; this.killedNow = 0; this.style = 'city';
+    this.buildings = []; this.far = []; /* the skyline: breakable, but not part of the score */ this.grid = new Map(); this.fc = null; this.gmax = 14; this.bodies = []; this.total = 0; this.dead = 0; this.levelled = 0; this.killedNow = 0; this.style = 'city';
     // building boxes, pooled by area so whatever is off screen or too far to see is never drawn
     this.org = org; this.pools = []; this.regions = new Map(); this.wide = new Map(); this.herds = []; this.sight = new Sight(this); this.pk = 1; this.fine = 290; this.mats = [buildingMaterial(org), buildingMaterial(org), buildingMaterial(false, true)]; this.mats[1].depthWrite = this.mats[2].depthWrite = true; this.skinDepth = skinDepth(); this.preMat = buildingDepth(org); this.depthMat = org ? orgDepth(org) : null;
     // ground: R height, G char, B rubble, A grass
@@ -121,16 +122,17 @@ export class World {
       b.top = Math.max(b.top, v.y + v.H); b.total += v.alive;
     });
     for (let i = vols.length - 1; i >= 0; i--) { const v = vols[i], f = v.nx * v.nz; let up = v.kids.reduce((a, k) => a + k.above, 0); v.m0 = new Float32Array(v.ny); for (let j = v.ny - 1; j >= 0; j--) { v.m0[j] = up / f; up += f; } v.above = up; }
-    b.left = b.total; b.h0 = b.top; if (!opts.ghost) {
-      this.total += b.total; this.buildings.push(b); if (b.target) this.targets.push(b);
-      for (let i = Math.floor(b.x0 / 64); i <= Math.floor(b.x1 / 64); i++) for (let k = Math.floor(b.z0 / 64); k <= Math.floor(b.z1 / 64); k++) { const c = this.key(i, k); (this.grid.get(c) || this.grid.set(c, []).get(c)).push(b); }
+    b.left = b.total; b.h0 = b.top; if (opts.ghost) this.far.push(b); else { this.total += b.total; this.buildings.push(b); if (b.target) this.targets.push(b); }
+    vols.forEach(v => this.rebuild(v)); this.fit(b); {
+      const x0 = Math.min(b.x0, b.q[0]), x1 = Math.max(b.x1, b.q[3]), z0 = Math.min(b.z0, b.q[2]), z1 = Math.max(b.z1, b.q[5]);
+      for (let i = Math.floor(x0 / 64); i <= Math.floor(x1 / 64); i++) for (let k = Math.floor(z0 / 64); k <= Math.floor(z1 / 64); k++) { const c = this.key(i, k); (this.grid.get(c) || this.grid.set(c, []).get(c)).push(b); }
     }
-    vols.forEach(v => this.rebuild(v)); return b;
+    return b;
   }
-  release(v) { for (let i = 0; i < v.slots.length; i++) { const s = v.slots[i], p = v.in[i]; p.M.set(ZERO, s * 16); p.touch(s); p.free.push(s); } v.slots.length = v.boxes.length = v.in.length = 0; }
+  release(v) { for (let i = 0; i < v.slots.length; i++) { const s = v.slots[i], p = v.in[i]; p.M.set(ZERO, s * 16); p.touch(s); p.free.push(s); } v.slots.length = v.boxes.length = v.in.length = v.from.length = 0; }
   box(v, x, y, z, sx, sy, sz, style = v.style, rot = null, seed = v.seed, t0 = 0, t1 = 0) {
     // rails, vents and posts go in a pool of their own, dropped sooner: past a couple of hundred metres they are a pixel wide
-    const p = this.pool(v)[this.pk && sx * sy * sz / Math.min(sx, sy, sz) < 2.6 ? 2 : this.pk], s = p.slot(); v.slots.push(s); v.in.push(p);
+    const p = this.pool(v)[this.pk && sx * sy * sz / Math.min(sx, sy, sz) < 2.6 ? 2 : this.pk], s = p.slot(); v.slots.push(s); v.in.push(p); v.from.push(this.fc);
     const m = new Float32Array(16);
     if (rot) { _m.compose(_v.set(x, y, z), rot, _s.set(sx, sy, sz)); m.set(_m.elements); } else { m[0] = sx; m[5] = sy; m[10] = sz; m[12] = x; m[13] = y; m[14] = z; m[15] = 1; }
     v.boxes.push(m); const o = s * 4, a = p.aOff.array, c = p.aVol.array;
@@ -139,16 +141,16 @@ export class World {
   }
   // A sloped or curved piece: any flat four-sided shape, given as a matrix and how much it narrows to the top.
   skin(v, t) {
-    const p = this.pool(v)[3], s = p.slot(), o = s * 4, a = p.aOff.array, c = p.aVol.array, m = t.m; v.slots.push(s); v.in.push(p); v.boxes.push(m);
+    const p = this.pool(v)[3], s = p.slot(), o = s * 4, a = p.aOff.array, c = p.aVol.array, m = t.m; v.slots.push(s); v.in.push(p); v.boxes.push(m); v.from.push(this.fc);
     a[o] = t.u ?? m[12]; a[o + 1] = m[13]; a[o + 2] = t.u ?? m[14]; a[o + 3] = (t.seed ?? v.seed) + (v.base ? 10 : 0); c[o] = v.W; c[o + 1] = v.H; c[o + 2] = v.D; c[o + 3] = t.st; p.aT.array[s * 2] = t.t; p.aT.array[s * 2 + 1] = 0; if (s < p.alo) p.alo = s; if (s > p.ahi) p.ahi = s;
   }
-  part(v, t) { if (t.m) this.skin(v, t); else this.box(v, ...t.b, t.st, t.rot || null, t.seed ?? v.seed); }
+  part(v, t) { if (t.gone) return; this.fc = t; if (t.m) this.skin(v, t); else this.box(v, ...t.b, t.st, t.rot || null, t.seed ?? v.seed); this.fc = null; }
   place(v) {
     if (v.body) { _m2.copy(v.body.matrix).multiply(_m.makeTranslation(v.rel.x, v.rel.y, v.rel.z)); for (let i = 0; i < v.slots.length; i++) { _m.fromArray(v.boxes[i]).premultiply(_m2); v.in[i].M.set(_m.elements, v.slots[i] * 16); v.in[i].touch(v.slots[i]); } }
     else for (let i = 0; i < v.slots.length; i++) { const o = v.slots[i] * 16, M = v.in[i].M; M.set(v.boxes[i], o); M[o + 12] += v.x; M[o + 13] += v.y; M[o + 14] += v.z; v.in[i].touch(v.slots[i]); }
   }
   rebuild(v) {
-    this.release(v); const { nx, ny, nz, hp, W, D } = v, core = v.core = [], solid = (...a) => { this.pk = 0; if (!v.hide) this.box(v, ...a); this.pk = 1; core.push(a); };
+    this.release(v); const { nx, ny, nz, hp, W, D } = v, core = v.core = [], solid = (...a) => { this.pk = 0; this.fc = 0; if (!v.hide) this.box(v, ...a); this.fc = null; this.pk = 1; core.push(a); };
     if (this.phys && !v.body && v.b && !v.b.ghost) this.phys.pend.add(v);
     if (v.alive <= 0) return;
     if (!v.hurt) { solid(0, v.H / 2, 0, W, v.H, D); for (const t of v.trim) this.part(v, t); }
@@ -176,7 +178,9 @@ export class World {
       for (const t of v.trim) if (!t.tall && (t.cell !== undefined ? hp[t.cell] : cnt[t.j] === full)) this.part(v, t);
     }
     const tl = (ny - 1) * nx * nz;
-    for (const d of v.deco) { const i = clamp(Math.floor((d[0] + W / 2) / CX), 0, nx - 1), k = clamp(Math.floor((d[1] + D / 2) / CZ), 0, nz - 1); if (hp[tl + k * nx + i]) this.box(v, d[0], v.H + d[3] / 2 + (d[6] || 0), d[1], d[2], d[3], d[4], d[5], d[8] || null, d[7] ?? .3); }
+    for (const d of v.deco) { if (d.gone) continue; const i = clamp(Math.floor((d[0] + W / 2) / CX), 0, nx - 1), k = clamp(Math.floor((d[1] + D / 2) / CZ), 0, nz - 1); if (hp[tl + k * nx + i]) { this.fc = d; this.box(v, d[0], v.H + d[3] / 2 + (d[6] || 0), d[1], d[2], d[3], d[4], d[5], d[8] || null, d[7] ?? .3); this.fc = null; } }
+    // a shape made only of panels is gone once its last panel is
+    if (v.hide && !v.boxes.length && v.alive > 0 && v.b && !v.body && v.b.q) { for (let o = 0; o < v.n; o++) if (hp[o]) this.kill(v, o); }
     this.place(v);
   }
   // Which solid cell is at this point? Fills this.hit.
@@ -198,13 +202,13 @@ export class World {
     for (let t = start; t < max; t += step) {
       const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
       if (y > 330 && d.y >= 0) return max;
-      if (y < 14 && y < this.height(x, z)) { this.rayKind = 2; return t; }
+      if (y < this.gmax && y < this.height(x, z)) { this.rayKind = 2; return t; }
       if (this.solid(x, y, z)) { this.rayKind = 1; return t; }
     } return max;
   }
   kill(v, id, push) {
     v.hp[id] = 0; v.alive--; v.hurt = true; const b = v.b;
-    if (!v.body && b) { if (this.phys && (v.pb || v.pt === undefined)) this.phys.crack(v); b.left--; b.dirty = true; this.dead++; this.killedNow++; }
+    if (!v.body && b) { if (this.phys && (v.pb || v.pt === undefined)) this.phys.crack(v); b.left--; b.dirty = true; if (!b.ghost) this.dead++; this.killedNow++; }
     if (this.fx && Math.random() < this.chip) {
       v.local(id, _v); if (v.body) _v.add(v.rel).applyMatrix4(v.body.matrix); else _v.add(_v2.set(v.x, v.y, v.z));
       this.shed(_v, v.style, push);
@@ -223,9 +227,9 @@ export class World {
     for (let gi = Math.floor((c.x - r) / 64); gi <= Math.floor((c.x + r) / 64); gi++) for (let gk = Math.floor((c.z - r) / 64); gk <= Math.floor((c.z + r) / 64); gk++) {
       const l = this.grid.get(this.key(gi, gk)); if (!l) continue;
       for (const b of l) {
-        if (b === skip || seen.has(b) || b.left <= 0 || c.x + r < b.x0 || c.x - r > b.x1 || c.z + r < b.z0 || c.z - r > b.z1 || c.y - r > b.top || c.y + r < b.y0) continue; seen.add(b);
+        const Q = b.q; if (b === skip || seen.has(b) || b.left <= 0 || c.x + r < Q[0] || c.x - r > Q[3] || c.z + r < Q[2] || c.z - r > Q[5] || c.y - r > Q[4] || c.y + r < Q[1]) continue; seen.add(b);
         for (const v of b.vols) {
-          if (v.alive <= 0) continue; const lx = c.x - v.x + v.W / 2, ly = c.y - v.y, lz = c.z - v.z + v.D / 2;
+          if (v.alive <= 0) continue; const q = v.q; if (dmg >= 25 && c.x + r > q[0] && c.x - r < q[3] && c.y + r > q[1] && c.y - r < q[4] && c.z + r > q[2] && c.z - r < q[5]) n += this.strip(v, c, r, push); const lx = c.x - v.x + v.W / 2, ly = c.y - v.y, lz = c.z - v.z + v.D / 2;
           const i0 = Math.max(0, Math.floor((lx - r) / CX)), i1 = Math.min(v.nx - 1, Math.floor((lx + r) / CX)), j0 = Math.max(0, Math.floor((ly - r) / CY)), j1 = Math.min(v.ny - 1, Math.floor((ly + r) / CY)), k0 = Math.max(0, Math.floor((lz - r) / CZ)), k1 = Math.min(v.nz - 1, Math.floor((lz + r) / CZ));
           for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) {
             const id = i + v.nx * (k + v.nz * j); if (!v.hp[id]) continue;
@@ -271,7 +275,7 @@ export class World {
       flood(null);
       for (let o = 0; o < v.n; o++) if (hp[o] && !seen[o]) { const l = []; seen[o] = 1; st.push(o); flood(l); if (l.length < 5 || this.bodies.length > 22) { this.chip = .7; for (const q of l) this.kill(v, q); } else this.detach(b, [[v, 0, l]], 0, 0); }
     }
-    const was = b.down; if (!was && b.left < b.total * .3) { b.down = true; this.levelled++; this.onCollapse(b); }
+    const was = b.down; if (!was && b.left < b.total * .3) { b.down = true; if (!b.ghost) this.levelled++; this.onCollapse(b); }
     if (b.left <= 0) b.vols.forEach(v => this.release(v));
   }
   // Break cells away from a building as one rigid falling piece.
@@ -281,7 +285,7 @@ export class World {
       const nv = new Volume(v.x, v.y, v.z, v.nx, v.ny, v.nz, v.style, v.seed, v.base); nv.hp.fill(0); nv.alive = 0; nv.hurt = true; nv.deco = v.deco; nv.trim = v.trim; nv.void = v.void; nv.sculpt = v.sculpt; nv.hide = v.hide; nv.mark = v.mark; nv.n0 = v.n0; nv.b = null;
       const mv = o => { if (!v.hp[o]) return; nv.hp[o] = v.hp[o]; v.hp[o] = 0; nv.alive++; v.local(o, _v); com.x += _v.x + v.x; com.y += _v.y + v.y; com.z += _v.z + v.z; };
       if (list) list.forEach(mv); else for (let o = from * v.nx * v.nz; o < v.n; o++) mv(o);
-      if (nv.alive) { if (this.phys) this.phys.crack(v); if (nv.alive === nv.n) nv.hurt = false; v.alive -= nv.alive; v.hurt = true; b.left -= nv.alive; this.dead += nv.alive; this.killedNow += nv.alive; n += nv.alive; vols.push(nv); this.rebuild(v); }
+      if (nv.alive) { if (this.phys) this.phys.crack(v); if (nv.alive === nv.n) nv.hurt = false; v.alive -= nv.alive; v.hurt = true; b.left -= nv.alive; if (!b.ghost) this.dead += nv.alive; this.killedNow += nv.alive; n += nv.alive; vols.push(nv); this.rebuild(v); }
     };
     const all = (v, f, l) => { take(v, f, l); }; for (const [v, f, l] of parts) { all(v, f, l); if (!l) { const rec = k => { take(k, 0); k.kids.forEach(rec); }; if (v !== parts[0][0]) v.kids.forEach(rec); else if (parts.length === 1) v.kids.forEach(rec); } }
     if (!n) return; com.divideScalar(n);
@@ -406,7 +410,7 @@ export class World {
   }
 
   update(dt) {
-    let n = 0; for (const b of this.buildings) if (b.dirty) { b.check -= dt; if (b.check <= 0 && n < 5) { n++; b.dirty = false; b.check = .1; for (const v of b.vols) if (v.hurt) this.rebuild(v); this.inspect(b); } }
+    let n = 0; for (const l of [this.buildings, this.far]) for (const b of l) if (b.dirty) { b.check -= dt; if (b.check <= 0 && n < 5) { n++; b.dirty = false; b.check = .1; for (const v of b.vols) if (v.hurt || v.peeled) { v.peeled = false; this.rebuild(v); } this.inspect(b); } }
     for (let i = this.bodies.length - 1; i >= 0; i--) if (!this.stepBody(this.bodies[i], dt)) this.bodies.splice(i, 1);
     if (this.under) this.under.update(dt); if (this.phys) this.phys.step(dt); this.stepDebris(dt); this.stepProps(dt); this.flush();
   }
@@ -416,3 +420,4 @@ export class World {
   }
   dispose() { if (this.phys) { this.phys.dispose(); this.phys = null; } if (this.under) this.under.dispose(); for (const h of this.herds) h.dispose(); if (this.streets) this.streets.dispose(); this.scene.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (o.dispose) o.dispose(); }); this.gtex.dispose(); }
 }
+Object.assign(World.prototype, Strike);

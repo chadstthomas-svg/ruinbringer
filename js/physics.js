@@ -53,7 +53,7 @@ export class Phys {
   crack(v) { if (v.pb) { I.RemoveBody(v.pb.GetID()); I.DestroyBody(v.pb.GetID()); v.pb = null; } v.pt = .22; this.pend.add(v); }
   walls(dt) {
     let n = 0; for (const v of this.pend) {
-      v.pt -= dt; if (v.pt > 0) continue; if (++n > 40) break; this.pend.delete(v); if (v.pb) { I.RemoveBody(v.pb.GetID()); I.DestroyBody(v.pb.GetID()); v.pb = null; } if (v.alive <= 0 || v.body || !v.core.length || this.full()) continue;
+      v.pt -= dt; if (v.pt > 0) continue; if (++n > 40) break; this.pend.delete(v); if (v.pb) { I.RemoveBody(v.pb.GetID()); I.DestroyBody(v.pb.GetID()); v.pb = null; } if (v.alive <= 0 || v.body || !v.core.length || (v.b && v.b.ghost) || this.full()) continue;
       if (v.core.length === 1) { const c = v.core[0]; v.pb = this.fixed(box(c[3] / 2, c[4] / 2, c[5] / 2), v.x + c[0], v.y + c[1], v.z + c[2]); }
       else { const s = new J.StaticCompoundShapeSettings(); for (const c of v.core.slice(0, 110)) { V.Set(c[0], c[1], c[2]); s.AddShapeShape(V, Q0, box(c[3] / 2, c[4] / 2, c[5] / 2), 0); } const r = s.Create(); if (r.HasError()) { J.destroy(s); continue; } const sh = r.Get(); sh.AddRef(); J.destroy(s); v.pb = this.fixed(sh, v.x, v.y, v.z); sh.Release(); }
     }

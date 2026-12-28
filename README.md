@@ -6,7 +6,8 @@ Become the giant. Break everything. A browser game about titans levelling fully 
 - A campaign of 16 missions in four chapters, unlocked in order. Each chapter ends with a boss: a warship, a walking fortress, a flying fortress and a fallen titan
 - Eight permanent upgrades with five levels each, bought with points from campaign missions and shared by all titans
 - Three titans, each with three transformations unlocked by destruction and set off by you (T, or D-pad up)
-- Charged beams, giant bombs, deep earth blasts, and close combat with a different string of blows for each titan, launchers, dives, homing rushes, grabs, vanishing strikes, bursts, beam finishes and a Surge mode
+- Charged beams with a different look for each titan: burning breath, wound energy or dark-cored lightning. They stop on exactly what you see (roofs, ledges, landmarks, falling towers, the skyline), burn what their sides brush past and light up the street
+- Giant bombs, deep earth blasts, and close combat with a different string of blows for each titan, launchers, dives, homing rushes, grabs, vanishing strikes, bursts, beam finishes and a Surge mode
 - Six single missions plus a world randomizer with replayable codes
 - The real street plans and buildings of 17 cities, from Barcelona to Toronto, in any climate, each with its own architecture, colours, trees and traffic, and 45 landmarks you can knock down
 - Mountains shaped by satellite elevation data, and textured street furniture that flies when hit
@@ -36,6 +37,7 @@ Then open http://localhost:5178. Campaign progress is saved in your browser.
 | `js/moves.js` | Close combat: strings, combo moves, their numbers and their poses |
 | `js/titans.js` | How each titan is sculpted and dressed: muscles, armour, horns, cloth, and what each form adds |
 | `js/creature.js` | Titan skeleton, skin shader and animation |
+| `js/strike.js` | Where beams and bolts land, and knocking off roofs, tanks and ledges |
 | `js/destruct.js`, `js/physics.js`, `js/underground.js` | Building destruction, Jolt physics, pipes and flooding |
 | `js/campaign.js` | Chapters, missions, upgrades and saved progress. Change goals, points and difficulty at the top |
 | `js/boss.js` | The three machine bosses |

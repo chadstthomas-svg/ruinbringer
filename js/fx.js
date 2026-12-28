@@ -62,29 +62,75 @@ export class FX {
   boom(p, r) { this.fire(p, r, r > 12 ? 9 : 4, r * 1.3); this.sparks(p, Math.min(26, 5 + r), 18 + r * 2.2); this.smoke(p, r * .9, r > 9 ? 3 : 1, .1); this.flash(p, 0xff9040, 90 * r, .3); this.onBoom && this.onBoom(p, r); }
   ring(p, r, n = 26, sp = 55, s = 12) { const c = this.dustCol; for (let i = 0; i < n; i++) { const a = i / n * 6.283 + rand(.2), t = rand(.75, 1.1), v = sp * rand(.8, 1.1); this.add(p.x + Math.cos(a) * r, p.y + rand(1, 3), p.z + Math.sin(a) * r, s * rand(.6, 1), Math.cos(a) * v, rand(1, 6), Math.sin(a) * v, s * .5, rand(1.6, 3.4), 1.7, .3, c[0] * t, c[1] * t, c[2] * t, .55, 0); } }
 
+  // Sparks thrown back off whatever a beam strikes, or forward out of its mouth.
+  spray(p, d, n, sp, c = [1, .55, .18], s = .6, fwd = 0) { for (let i = 0; i < n; i++) { const a = rand(6.28), u = fwd ? rand(.55, 1) : -rand(-.15, .85), k = Math.sqrt(1 - u * u), v = sp * rand(.35, 1); _v.set(Math.cos(a), Math.sin(a * 1.7 + i), Math.sin(a)); _v.addScaledVector(d, -_v.dot(d)).normalize(); this.add(p.x, p.y, p.z, s * rand(.5, 1.2), (d.x * u + _v.x * k) * v, (d.y * u + _v.y * k) * v + 6, (d.z * u + _v.z * k) * v, 0, rand(.35, 1.1), 1.1, -26, 1.4 + c[0] * 6, 1.4 + c[1] * 6, 1.4 + c[2] * 6, 1, 2); } }
+
   // ---------- beams ----------
-  beam(color) {
-    const u = { uTime: U.uTime, tNoise: U.tNoise, ...this.sh, uCol: { value: new THREE.Color(color) }, uLen: { value: 1 }, uR: { value: 1 }, uPow: { value: 1 }, uLay: { value: 0 } };
-    const g = new THREE.CylinderGeometry(1, 1, 1, 28, 40, true).rotateX(Math.PI / 2).translate(0, 0, .5), grp = new THREE.Group();
-    for (let l = 0; l < 3; l++) {
-      const m = new THREE.ShaderMaterial({
-        uniforms: { ...u, uLay: { value: l } }, transparent: true, depthTest: false, depthWrite: false, side: THREE.FrontSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: l === 0 ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: l === 0 ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor,
-        vertexShader: /* glsl */`uniform float uTime,uLen,uR,uLay;varying vec3 vN,vV;varying vec2 vU;varying float vZ;
-          void main(){float z=position.z*uLen,a=atan(position.y,position.x);float r=uR*(uLay<.5?.52:uLay<1.5?1.:1.75);r*=1.+.12*sin(z*.09-uTime*34.+a*2.)+.07*sin(z*.31-uTime*61.+a*3.);r*=smoothstep(-.4,1.,z/(uR*3.));r*=1.+.35*smoothstep(uLen-uR*5.,uLen,z);
-            vec4 w=modelMatrix*vec4(position.xy*r,z,1.);vN=normalize(mat3(modelMatrix)*vec3(position.xy,0.));vV=cameraPosition-w.xyz;vU=vec2(a/6.2832,z);vec4 mv=viewMatrix*w;vZ=-mv.z;gl_Position=projectionMatrix*mv;}`,
-        fragmentShader: /* glsl */`${GLSL.common}${DEPTH}uniform vec3 uCol;uniform float uPow,uLay,uR,uLen;varying vec3 vN,vV;varying vec2 vU;varying float vZ;
-          void main(){float dz=sceneZ()-vZ;if(dz<-1.5)discard;float f=abs(dot(normalize(vN),normalize(vV)));float z=vU.y/uR;
-            float n=texture2D(tNoise,vec2(vU.x*1.+z*.02,z*.05-uTime*2.6)).r*.6+texture2D(tNoise,vec2(vU.x*3.-z*.03,z*.14-uTime*4.3)).g*.4;
-            float end=smoothstep(0.,1.2,z);vec3 c;float al=0.;
-            if(uLay<.5){float k=smoothstep(.0,.55,f+(n-.5)*.4);c=mix(uCol*3.,vec3(1.)*3.+uCol*3.,k)*(.75+.6*n);al=smoothstep(0.,.35,f);c*=al;}
-            else if(uLay<1.5){c=uCol*pow(f,1.6)*(.35+2.4*n*n)*1.7;}
-            else{float st=smoothstep(.62,.8,n)*3.;c=uCol*pow(f,2.6)*(.22+st*.5);}
-            gl_FragColor=vec4(c*uPow*end*smoothstep(-1.5,2.,dz),al*uPow*.85);}`,
-      });
-      const k = new THREE.Mesh(g, m); k.frustumCulled = false; k.renderOrder = 5 + (2 - l); grp.add(k);
-    }
-    const b = { grp, u, g, col: new THREE.Color(color), set: (o, d, len, r, pow) => { grp.position.copy(o); grp.quaternion.setFromUnitVectors(Z, d); u.uLen.value = Math.max(len, .1); u.uR.value = r; u.uPow.value = pow; grp.visible = pow > .01; }, color: c => { u.uCol.value.set(c); b.col.set(c); }, kill: () => { this.scene.remove(grp); g.dispose(); grp.children.forEach(x => x.material.dispose()); } };
-    grp.visible = false; this.scene.add(grp); return b;
+  // One tube of light, worked out per pixel from how close each line of sight passes to its axis. style: 0 burning breath, 1 wound energy, 2 dark-cored lightning, 3 machine laser
+  beam(color, style = 3) {
+    const u = { uTime: U.uTime, tNoise: U.tNoise, ...this.sh, uCol: { value: new THREE.Color(color) }, uLen: { value: 1 }, uR: { value: 1 }, uPow: { value: 1 }, uHit: { value: 0 }, uTail: { value: 0 }, uForm: { value: 0 }, uO: { value: V3() }, uD: { value: V3(0, 0, 1) }, uX: { value: V3() }, uY: { value: V3() }, uE: { value: V3() } };
+    const blend = { transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
+    const g = new THREE.CylinderGeometry(1, 1, 1, 20, 1, false).rotateX(Math.PI / 2).translate(0, 0, .5), grp = new THREE.Group();
+    const tube = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, ...blend, defines: { STYLE: style },
+      vertexShader: /* glsl */`uniform vec3 uO,uD,uX,uY;uniform float uLen,uR;varying vec3 vW;void main(){vec3 w=uO+(uX*position.x+uY*position.y)*uR*3.7+uD*mix(-uR*3.6,uLen+uR*3.6,position.z);vW=w;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
+      fragmentShader: /* glsl */`${GLSL.common}${DEPTH}uniform vec3 uCol,uO,uD,uX,uY;uniform float uPow,uR,uLen,uHit,uTail,uForm;varying vec3 vW;
+        float nz(vec2 p,float l){return textureLod(tNoise,p,l).r*.6+textureLod(tNoise,p*2.3+.37,l).g*.4;}
+        void main(){
+          vec3 V=normalize(vW-cameraPosition),C=cameraPosition-uO,fw=-vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);
+          float wall=sceneZ()/max(dot(V,fw),.05),dv=dot(uD,V),sn=sqrt(max(1.-dv*dv,1e-4)),cd=dot(C,uD),cv=dot(C,V);
+          float s=clamp((cd-cv*dv)/(sn*sn),0.,uLen),t=clamp(s*dv-cv,.5,wall);s=clamp(cd+t*dv,0.,uLen);vec3 p=C+V*t-uD*s;float T=uTime,z=s/uR,e=(uLen-s)/uR;
+          // thickness along its length: slim at the mouth, a rolling head while it travels, spreading where it lands
+          float R=mix(.5,1.,smoothstep(0.,3.5,z));R*=1.+.06*sin(z*1.5-T*34.)+.04*sin(z*.7-T*21.);
+          R*=uHit<.5?1.+.55*exp(-pow(e-.9,2.)*.55)*step(.5,1.-uTail):1.+.55*smoothstep(3.,0.,e);R*=mix(1.,smoothstep(0.,14.,z),uTail);R=max(R,.02)*uR;
+          float d=length(p),x=d/R;bool far=d>uR*2.3&&x>1.7;float mo=length(C+V*clamp(-cv,.5,wall))/uR;if(d>uR*3.6&&mo>3.4)discard;
+          // out in the faint glow there is nothing fine to work out
+          if(far&&mo>3.4){float nr=smoothstep(uR,uR*13.,t)*.6+.4;gl_FragColor=vec4(uCol*exp(-x*1.35)*smoothstep(3.6,1.6,d/uR)*(STYLE==3?.4:.55)*nr*uPow,0.);return;}
+          vec3 S=normalize(cross(V,uD)+1e-5),F=normalize(uD*dv-V);float sx=dot(p,S)/uR,q=clamp(dot(p,S)/R,-1.,1.);vec3 n=S*q+F*sqrt(1.-q*q);float an=atan(dot(n,uY),dot(n,uX))/6.28318;
+          float lod=clamp(log2(t/(uR*26.)/sn),0.,5.);
+        #if STYLE==0
+          float f=nz(vec2(an*2.,z*.045-T*1.7),lod),f2=nz(vec2(an*3.+.3,z*.11-T*3.1),lod),fl=f*.6+f2*.4,x2=x*(1.+(fl-.5)*1.5)+(f2-.5)*.25;
+        #elif STYLE==3
+          float fl=.5+.5*sin(z*2.2-T*46.),x2=x;
+        #else
+          float f=nz(vec2(an+z*.03,z*.05-T*2.1),lod),f2=nz(vec2(an*3.-z*.05,z*.13-T*3.7),lod),fl=f*.55+f2*.45,x2=x*(1.+(fl-.5)*.7);
+        #endif
+          float body=smoothstep(1.08,.72,x2),core=smoothstep(.6,.2,x2),halo=exp(-x*1.35)*smoothstep(3.6,1.6,d/uR);
+          vec3 hot=mix(uCol,vec3(1.),.72),c;float al=body;
+        #if STYLE==0
+          c=mix(uCol*(.35+2.3*fl*fl),hot*(.9+1.5*fl),smoothstep(.45,1.05,core+(fl-.5)*.9))*body;
+        #elif STYLE==1
+          float grain=smoothstep(.35,.72,fl);c=mix(uCol*(.3+1.7*grain),hot*2.1,core*core)*body;c+=hot*1.2*smoothstep(.16,.0,abs(x2-.86))*grain;
+        #elif STYLE==2
+          float rim=smoothstep(.22,.0,abs(x2-.56));c=(uCol*(.05+1.5*fl*fl)*smoothstep(.3,.7,x2)+hot*3.2*rim*(.45+fl))*body;
+        #else
+          c=(uCol*(1.3+.9*fl)+hot*2.6*smoothstep(.62,.35,x2)+uCol*1.6*smoothstep(.14,0.,abs(x2-.9)))*body;
+        #endif
+          c+=uCol*halo*(STYLE==3?.4:.4+.3*fl)*(STYLE==2?1.-body*.95:1.);float near=smoothstep(uR,uR*13.,t)*.6+.4;c*=near;
+          // strands wound around it, passing in front and behind
+          float N=STYLE==3||far?0.:2.+min(uForm,2.),A=(1.22+.1*sin(z*.4-T*9.))*smoothstep(0.,5.,z)*R/uR;
+          for(float k=0.;k<4.;k++){if(k>=N)break;float w=STYLE==2?1.9:STYLE==0?4.6:2.7,th=z/w-T*(STYLE==2?11.:19.)+k*6.28318/N,j=0.,m=1.;
+          #if STYLE==2
+            float b=floor(T*22.)+k*7.;j=(nz(vec2(z*.055+b*.37,b*.11),lod)-.5)*2.3+(nz(vec2(z*.2+b*.7,b*.3),lod)-.5)*.8;m=smoothstep(.42,.55,nz(vec2(z*.013-T*.6,k*.21+b*.05),lod))*1.5;
+          #elif STYLE==0
+            j=(nz(vec2(z*.04-T*1.3,k*.3),lod)-.5)*2.;m=smoothstep(.4,.62,nz(vec2(z*.03-T*1.6,k*.27+.1),lod));
+          #endif
+            float a=A+(STYLE==1?0.:.12*k),hx=a*sin(th)+j,hz=cos(th),g=abs(sx-hx)/sqrt(1.+pow(a*hz/w/sn,2.)),l=smoothstep(.12,.0,g)*2.4+smoothstep(.42,.0,g)*.45;
+            float v=hz>0.?1.:1.-body*.92;c+=mix(uCol,vec3(1.),smoothstep(.1,0.,g)*.6)*l*v*m*smoothstep(0.,2.,z)*smoothstep(0.,1.5,e)*(uTail>.5?.6:1.);}
+          // flare at the mouth
+          if(uTail<.5&&mo<3.4){float m=mo;vec3 o=C-V*cv;float g=atan(dot(o,uY),dot(o,S))/6.28318,ray=nz(vec2(g*3.,T*.9),0.);c+=(hot*1.4*exp(-m*m*3.4)+uCol*pow(ray,3.)*4.*exp(-m*1.6))*smoothstep(3.4,1.6,m);}
+          gl_FragColor=vec4(c*uPow,min(al*.93,1.)*uPow);}` }));
+    // the burst where it lands: a hard light, jets thrown outward and rings running along the surface
+    const hit = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: u, ...blend,
+      vertexShader: /* glsl */`uniform vec3 uE;uniform float uR,uHit;varying vec2 vU;varying float vZ;void main(){vU=position.xy;vec4 v=viewMatrix*vec4(uE,1.);v.xyz+=normalize(-v.xyz)*uR*1.6;v.xy+=position.xy*(uR*(uHit>4.5?9.:6.)+3.);vZ=-v.z;gl_Position=projectionMatrix*v;}`,
+      fragmentShader: /* glsl */`${GLSL.common}${DEPTH}uniform vec3 uCol;uniform float uPow,uR;varying vec2 vU;varying float vZ;void main(){float m=length(vU);if(m>1.)discard;float a=atan(vU.y,vU.x)/6.28318,T=uTime;
+        float n=texture2D(tNoise,vec2(a*2.,m*.16-T*1.5)).r*.55+texture2D(tNoise,vec2(a*5.,m*.3-T*2.6)).g*.45,jet=smoothstep(.42,.78,n)*exp(-m*3.4)*(1.-m),r=0.;for(int i=0;i<2;i++){float f=fract(T*2.6+float(i)*.5);r+=smoothstep(.05,0.,abs(m-f*.8))*(1.-f)*(1.-f);}
+        vec3 h=mix(uCol,vec3(1.),.7);vec3 c=h*exp(-m*m*70.)*2.2+uCol*exp(-m*7.)*.8+mix(uCol,h,jet)*jet*2.6+uCol*r*.5;c*=smoothstep(-uR*2.5,uR,sceneZ()-vZ)*smoothstep(1.,.7,m)*(.22+.78*smoothstep(uR*3.,uR*17.,vZ));gl_FragColor=vec4(c*uPow,0.);}` }));
+    hit.renderOrder = 6; tube.renderOrder = 5; for (const k of [tube, hit]) { k.frustumCulled = false; grp.add(k); }
+    const b = { grp, u, g, o: V3(), d: V3(0, 0, 1), l: 0, r: 0, col: new THREE.Color(color), form: n => { u.uForm.value = n; }, color: c => { u.uCol.value.set(c); b.col.set(c); },
+      // what: how it ends. 0 still travelling, 1 building, 2 ground, 3 a titan, 4 sea, 5 another beam. tail: let go of, burning out
+      set: (o, d, len, r, pow, what = 0, tail = 0) => { u.uO.value.copy(o); u.uD.value.copy(d); u.uX.value.set(d.z, 0, -d.x); if (u.uX.value.lengthSq() < 1e-4) u.uX.value.set(1, 0, 0); u.uX.value.normalize(); u.uY.value.crossVectors(d, u.uX.value); u.uLen.value = Math.max(len, .1); u.uR.value = r; u.uPow.value = pow; u.uHit.value = what; u.uTail.value = tail; u.uE.value.copy(o).addScaledVector(d, len); hit.visible = what > 0; grp.visible = pow > .01; },
+      kill: () => { this.scene.remove(grp); this.beams.splice(this.beams.indexOf(b), 1); g.dispose(); hit.geometry.dispose(); tube.material.dispose(); hit.material.dispose(); } };
+    grp.visible = false; this.scene.add(grp); this.beams.push(b); return b;
   }
   // Charged energy ball
   orb(color) {

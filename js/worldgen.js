@@ -163,7 +163,7 @@ export function buildWorld(scene, sc, seed, q, renderer, real = {}) {
   if (coast) { const w = new THREE.Mesh(new THREE.PlaneGeometry(F, F * 2, 1, 1).rotateX(-Math.PI / 2).translate(436 + F / 2 - 6, -2.6, 0), waterMaterial()); W.group.add(w); }
   W.spawn = sc.spawnAt ? V3(sc.spawnAt[0], 0, sc.spawnAt[1]) : RC ? V3(RC.start[0][0], 0, RC.start[0][1]) : kind === 'city' ? V3(48, 0, -240) : kind === 'desert' ? V3(0, 0, -170) : V3(0, 0, -200);
   W.rivalSpawn = RC ? V3(RC.start[1][0], 0, RC.start[1][1]) : kind === 'city' ? V3(48, 0, 144) : V3(0, 0, 130);
-  W.dead = 0; W.killedNow = 0; W.flush(); return W;
+  W.dead = 0; W.killedNow = 0; for (let o = 0; o < W.gd.length; o += 4) if (W.gd[o] > W.gmax - 2) W.gmax = W.gd[o] + 2; W.flush(); return W;
 
   // ---------- a real city: its street plan, its buildings, everything else placed along its streets ----------
   function realCity() {
