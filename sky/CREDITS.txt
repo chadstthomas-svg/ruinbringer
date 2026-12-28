@@ -1,0 +1,18 @@
+Skies used by Ruinbringer. All CC0 1.0 (public domain), from https://huggingface.co/datasets/leodriesch/open-hdri-1k
+Changes: cut to the upper half, sun disc evened out, saved as JPEG; graded in the game to suit each world.
+
+  EveningSkyHDRI022B: ambientCG, Lennart Demes (ambientCG), CC0-1.0
+  EveningSkyHDRI030B: ambientCG, Lennart Demes (ambientCG), CC0-1.0
+  NightSkyHDRI008: ambientCG, Lennart Demes (ambientCG), CC0-1.0
+  belfast_sunset_puresky: Poly Haven, Greg Zaal, Dimitrios Savva, Jarod Guest, CC0-1.0
+  evening_road_01_puresky: Poly Haven, Jarod Guest, Sergej Majboroda, CC0-1.0
+  industrial_sunset_puresky: Poly Haven, Jarod Guest, Sergej Majboroda, CC0-1.0
+  kloofendal_38d_partly_cloudy_puresky: Poly Haven, Greg Zaal, Jarod Guest, CC0-1.0
+  kloofendal_48d_partly_cloudy_puresky: Poly Haven, Greg Zaal, Jarod Guest, CC0-1.0
+  kloofendal_overcast_puresky: Poly Haven, Greg Zaal, CC0-1.0
+  kloppenheim_03_puresky: Poly Haven, Greg Zaal, Jarod Guest, CC0-1.0
+  kloppenheim_06_puresky: Poly Haven, Greg Zaal, Jarod Guest, CC0-1.0
+  overcast_soil_puresky: Poly Haven, Jarod Guest, Sergej Majboroda, CC0-1.0
+  rustig_koppie_puresky: Poly Haven, Greg Zaal, Jarod Guest, CC0-1.0
+  scythian_tombs_puresky: Poly Haven, Jarod Guest, Sergej Majboroda, CC0-1.0
+  table_mountain_1_puresky: Poly Haven, Greg Zaal, Jarod Guest, CC0-1.0

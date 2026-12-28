@@ -79,7 +79,7 @@ export class World {
     for (const p of this.props) if (p.opt.body) this.body(p, true);
   }
   body(p, asleep) {
-    const F = this.phys, b = p.opt.body, s = p.s; if (!F || p.h) return p.h; _q.setFromEuler(_e.set(p.r[0], p.r[1], p.r[2])); if (p.y === 0) p.y = this.height(p.x, p.z);
+    const F = this.phys, b = p.opt.body, s = p.s; if (!F || p.h || F.full(true)) return p.h; _q.setFromEuler(_e.set(p.r[0], p.r[1], p.r[2])); if (p.y === 0) p.y = this.height(p.x, p.z);
     const sh = b.k === 'car' ? F.carShape(b.w, b.h, b.l) : b.k === 'tube' ? F.tube(b.r * s, b.h * s, b.ax) : F.carShape(+(b.w * s).toFixed(1), +(b.h * s).toFixed(1), +(b.l * s).toFixed(1));
     return p.h = F.add(sh, p.x, p.y + (b.up || 0) * s, p.z, _q, { mesh: p.mesh, i: p.i, sx: s, sy: s, sz: s, half: b.h * s * .5, buoy: b.buoy ?? .5, mass: b.m * s * s * s, heavy: b.heavy || 1, asleep, prop: p, friction: b.fr ?? .7 });
   }
@@ -386,7 +386,7 @@ export class World {
       if (p.st === 2) continue; const dx = p.x - c.x, dz = p.z - c.z, d2 = dx * dx + dz * dz + (c.y - p.y - 2) ** 2; if (d2 > r2) continue; if (p.st === 1 && p.v[1] > 4) continue;
       const d = Math.sqrt(dx * dx + dz * dz) + .5, f = (1.3 - Math.sqrt(d2) / r) * clamp(dmg * .5, 8, 46); p.st = 1; if (p.y === 0) p.y = this.height(p.x, p.z);
       p.v = [dx / d * f + (push ? push.x * .3 : 0), f * rand(.6, 1.2), dz / d * f + (push ? push.z * .3 : 0), rand(-5, 5), rand(-3, 3), rand(-5, 5)]; p.t = 0; this.killedProps = (this.killedProps || 0) + 1; if (p.opt.onHit) p.opt.onHit(p);
-      if (this.phys && p.opt.body) { p.st = 0; const h = p.h || this.body(p, false); if (!h.on || (h.b.IsActive() && this.phys.vy(h) > 5)) continue; const k = (h.heavy || 1); this.phys.vel(h, p.v[0] / k, p.v[1] / k, p.v[2] / k, 4); }
+      if (this.phys && p.opt.body) { p.st = 0; const h = p.h || this.body(p, false); if (!h || !h.on || (h.b.IsActive() && this.phys.vy(h) > 5)) continue; const k = (h.heavy || 1); this.phys.vel(h, p.v[0] / k, p.v[1] / k, p.v[2] / k, 4); }
       if (p.boom && this.fx && !p.burnt && dmg > 30 && Math.random() < .45) { p.burnt = true; this.fx.boom(_v2.set(p.x, p.y + 1, p.z), 5); if (p.mesh.instanceColor) { p.mesh.setColorAt(p.i, new THREE.Color(.035, .03, .028)); p.mesh.instanceColor.needsUpdate = true; } }
     }
   }

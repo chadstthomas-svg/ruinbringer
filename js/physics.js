@@ -9,10 +9,12 @@ const URL_ = 'https://cdn.jsdelivr.net/npm/jolt-physics@1.0.0/dist/jolt-physics.
 let J = null, jolt = null, ps = null, I = null, job = null, V, V2, P, Q, Q0, N0;
 const ST = 0, MOV = 1, KIN = 2, T = HALF * 2 / GN, GRAVITY = 20;
 export const joltReady = () => !!J;
+const BODIES = 16000, PROPS = 11000; // Jolt corrupts memory past its limit, so props stop early and leave room for walls and rubble
+export const joltInfo = () => J && { bodies: ps.GetNumBodies(), max: ps.GetMaxBodies(), heapMB: J.HEAPF32.buffer.byteLength / 1048576, freeMB: +(J.JoltInterface.prototype.sGetFreeMemory() / 1048576).toFixed(2), shapes: cache.size };
 
 export function loadJolt() {
   return job || (job = (async () => {
-    const m = await import(URL_), j = await m.default(), S = new j.JoltSettings(); S.mMaxWorkerThreads = 0; S.mMaxBodies = 6000; S.mMaxBodyPairs = 12000; S.mMaxContactConstraints = 6000;
+    const m = await import(URL_), j = await m.default(), S = new j.JoltSettings(); S.mMaxWorkerThreads = 0; S.mMaxBodies = BODIES; S.mMaxBodyPairs = 12000; S.mMaxContactConstraints = 6000;
     const of = new j.ObjectLayerPairFilterTable(3); of.EnableCollision(ST, MOV); of.EnableCollision(MOV, MOV); of.EnableCollision(KIN, MOV);
     const bi = new j.BroadPhaseLayerInterfaceTable(3, 2); bi.MapObjectToBroadPhaseLayer(ST, new j.BroadPhaseLayer(0)); bi.MapObjectToBroadPhaseLayer(MOV, new j.BroadPhaseLayer(1)); bi.MapObjectToBroadPhaseLayer(KIN, new j.BroadPhaseLayer(1));
     S.mObjectLayerPairFilter = of; S.mBroadPhaseLayerInterface = bi; S.mObjectVsBroadPhaseLayerFilter = new j.ObjectVsBroadPhaseLayerFilterTable(bi, 2, of, 3);
@@ -51,12 +53,13 @@ export class Phys {
   crack(v) { if (v.pb) { I.RemoveBody(v.pb.GetID()); I.DestroyBody(v.pb.GetID()); v.pb = null; } v.pt = .22; this.pend.add(v); }
   walls(dt) {
     let n = 0; for (const v of this.pend) {
-      v.pt -= dt; if (v.pt > 0) continue; if (++n > 40) break; this.pend.delete(v); if (v.pb) { I.RemoveBody(v.pb.GetID()); I.DestroyBody(v.pb.GetID()); v.pb = null; } if (v.alive <= 0 || v.body || !v.core.length) continue;
+      v.pt -= dt; if (v.pt > 0) continue; if (++n > 40) break; this.pend.delete(v); if (v.pb) { I.RemoveBody(v.pb.GetID()); I.DestroyBody(v.pb.GetID()); v.pb = null; } if (v.alive <= 0 || v.body || !v.core.length || this.full()) continue;
       if (v.core.length === 1) { const c = v.core[0]; v.pb = this.fixed(box(c[3] / 2, c[4] / 2, c[5] / 2), v.x + c[0], v.y + c[1], v.z + c[2]); }
       else { const s = new J.StaticCompoundShapeSettings(); for (const c of v.core.slice(0, 110)) { V.Set(c[0], c[1], c[2]); s.AddShapeShape(V, Q0, box(c[3] / 2, c[4] / 2, c[5] / 2), 0); } const r = s.Create(); if (r.HasError()) { J.destroy(s); continue; } const sh = r.Get(); sh.AddRef(); J.destroy(s); v.pb = this.fixed(sh, v.x, v.y, v.z); sh.Release(); }
     }
   }
   fixed(sh, x, y, z) { P.Set(x, y, z); const c = new J.BodyCreationSettings(sh, P, Q0, J.EMotionType_Static, ST); c.mFriction = .8; const b = I.CreateBody(c); J.destroy(c); I.AddBody(b.GetID(), J.EActivation_DontActivate); return b; }
+  full(prop) { return ps.GetNumBodies() >= (prop ? PROPS : BODIES - 200); }
   // ---------- shapes ----------
   hull(key, geo, s) { return keep(key + s, () => { const h = new J.ConvexHullShapeSettings(), a = geo.attributes.position; for (let i = 0; i < a.count; i++) { V.Set(a.getX(i) * s, a.getY(i) * s, a.getZ(i) * s); h.mPoints.push_back(V); } h.mMaxConvexRadius = .03; const r = h.Create(); const o = r.Get(); o.AddRef(); J.destroy(h); return o; }); }
   boxShape(x, y, z) { return keep(`b${x},${y},${z}`, () => box(x, y, z)); }

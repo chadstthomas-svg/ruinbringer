@@ -1,0 +1,62 @@
+Sounds and music used by Ruinbringer. Everything here is CC0 1.0 (public domain); credit is given out of thanks.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Collections: https://huggingface.co/datasets/Jacob121294/bank-sfx , https://huggingface.co/datasets/wyzowl/sfx-kit ,
+https://huggingface.co/datasets/Lucasgitguy-co/FMA-CC0-Text-to-Music
+Changes: trimmed, evened out in loudness, faded or looped, saved as MP3.
+
+Effects
+  boom1: Real explosion recording (new year's eve, no effects), Freesound @modusmogulus https://freesound.org/s/784163/
+  boom2: Cannon2, Freesound @Isaac200000 https://freesound.org/s/184649/
+  boom3: explosion01, Freesound @V-ktor https://freesound.org/s/434426/
+  boom4: hit loud, Freesound @SoundCollectah https://freesound.org/s/109741/
+  mega1: Deep Boom, Freesound @Za-Games https://freesound.org/s/539968/
+  mega2: Bass Impact 3, Freesound @D4XX https://freesound.org/s/617043/
+  sub: cinematic-thunder-massive, SFX Kit by Wyzowl
+  fall1: Bakers house collapse, Freesound @DasWaff https://freesound.org/s/721600/
+  fall2: Building Collapse, Freesound @craigsmith https://freesound.org/s/845932/
+  fall3: building collapse / demolition, Freesound @greyfeather https://freesound.org/s/712918/
+  fall4: S37-15 Wooden building collapses quickly, Freesound @craigsmith https://freesound.org/s/675900/
+  debris1: Vintage Debris Smash, Freesound @ElevatorFan2020 https://freesound.org/s/848472/
+  debris2: S_O_1_Rocks_Falling_01, Freesound @Tim_Verberne https://freesound.org/s/576106/
+  debris3: Gravel Stone Dirt Debris Falling Small 1 8, Freesound @Sheyvan https://freesound.org/s/569741/
+  debris4: Gravel Stone Dirt Debris Falling Small 1 12, Freesound @Sheyvan https://freesound.org/s/569745/
+  glass1: Glass Smash, Freesound @dwswords https://freesound.org/s/848312/
+  glass2: Glass Shatter 2, Freesound @Greg_Surr https://freesound.org/s/554564/
+  glass3: broken window, Freesound @bruno.auzet https://freesound.org/s/553768/
+  metal1: S38-24 Big heavy car crash, Freesound @craigsmith https://freesound.org/s/675902/
+  metal2: A freight train violently shunting cars, Freesound @serøutōnin--deprivəd https://freesound.org/s/723528/
+  metal3: Falling scrap metal, Freesound @13FPanská_Tolar_David https://freesound.org/s/378670/
+  metal4: cinematic-metal-big, SFX Kit by Wyzowl
+  roarT1: dragon roar slow 1, Freesound @bevibeldesign https://freesound.org/s/315816/
+  roarT2: Roar, Freesound @waxsocks https://freesound.org/s/410343/
+  roarT3: Monster Roar 4, Freesound @NachtmahrTV https://freesound.org/s/553173/
+  roarA1: S01-09_Short lion roars, Freesound @craigsmith https://freesound.org/s/675443/
+  roarA2: dragon growl omnious, Freesound @bevibeldesign https://freesound.org/s/315769/
+  roarX1: monster screech, Freesound @vestibule-door https://freesound.org/s/669715/
+  roarX2: Alien Monster Digital Scream, Freesound @CVLTIV8R https://freesound.org/s/847651/
+  growl: Monster Growl Ashtur, Freesound @FK_Prod https://freesound.org/s/188949/
+  step1: impact-deep-hard, SFX Kit by Wyzowl
+  step2: Bag of rubble impact, Freesound @Sadiquecat https://freesound.org/s/691985/
+  hit1: boom-hit-strong, SFX Kit by Wyzowl
+  groan1: long-metal-scrape-06, Freesound @newagesoup https://freesound.org/s/337834/
+  groan2: Sounds For Earthquakes - Radiator Metal Rumbling, Freesound @RutgerMuller https://freesound.org/s/51097/
+  whoosh1: whoosh-medium-hard, SFX Kit by Wyzowl
+  whoosh2: whoosh-fast-hard, SFX Kit by Wyzowl
+  suck: reverse-whoosh-long-strong, SFX Kit by Wyzowl
+  thunder1: thunder4, Freesound @BeroundSound https://freesound.org/s/693877/
+  thunder2: straget__thunder (mp3cut.net), Freesound @AENHS https://freesound.org/s/607047/
+  thunder3: Thunder, Freesound @AudioPapkin https://freesound.org/s/712017/
+  splash: Big Splash, Freesound @Bird_man https://freesound.org/s/316744/
+  gun: An automatic rifle being shot once // metallic and punchy sounding, Freesound @serøutōnin--deprivəd https://freesound.org/s/855655/
+  rocket: S18-15a Fireworks rocket launching, Freesound @craigsmith https://freesound.org/s/675773/
+  alarm: Car_Alarm_Sound01, Freesound @kreationz_100 https://freesound.org/s/439257/
+  L_rain: Rain001, Freesound @lennyboy https://freesound.org/s/244028/
+  L_water: Cascada [Waterfall], Freesound @SmirnoffLulo https://freesound.org/s/585871/
+  L_wind: wind_howling_03, Freesound @Fasolt https://freesound.org/s/113175/
+
+Music by Komiku (Free Music Archive)
+  m_menu: Tension
+  m_rampage: Fight, run, breath deeply
+  m_chase: Run ! That boss was a bearing wall !
+  m_duel: Battle Theme

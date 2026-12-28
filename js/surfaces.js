@@ -30,7 +30,7 @@ const blank = srgb => { const t = new THREE.DataArrayTexture(new Uint8Array(4 * 
 U.uAV = { value: [new THREE.Vector3(.08, .11, .03), new THREE.Vector3(.16, .15, .13)] };
 U.tC = { value: blank(true) }; U.tD = { value: blank(false) }; { const t = new THREE.DataTexture(new Uint8Array([90, 120, 50, 255]), 1, 1); t.needsUpdate = true; U.tLeaf = { value: t }; }
 
-const image = async src => {
+export const image = async src => {
   try { const r = await fetch(src); if (!r.ok) throw new Error(src + ' ' + r.status); return await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); }
   catch { const m = new Image(); m.crossOrigin = 'anonymous'; m.src = src; await m.decode(); return createImageBitmap(m, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); } // where direct reads are blocked
 };

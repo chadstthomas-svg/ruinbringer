@@ -1,7 +1,7 @@
 // Tiny static server for playing locally:  node serve.mjs  ->  http://localhost:5178
 import http from 'http'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 const root = path.dirname(fileURLToPath(import.meta.url));
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' };
 http.createServer((q, r) => {
   let p = path.normalize(path.join(root, decodeURIComponent(q.url.split('?')[0])));
   if (!p.startsWith(root)) { r.writeHead(403); return r.end(); }
