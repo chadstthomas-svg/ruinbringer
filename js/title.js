@@ -3,6 +3,7 @@
 import { clamp, damp, lerp, rand, smooth, V3 } from './util.js';
 import { World, Volume, CX, CY } from './destruct.js';
 import { STYLE as S } from './materials.js';
+import { dropOrb } from './rays.js';
 import { FORMS, PLANS } from './creature.js';
 
 const BACK = -288; // where the game's name stands
@@ -95,7 +96,7 @@ export class Title {
   air(dt) { const fx = this.G.fx; if (Math.random() < dt * 9) { const x = rand(-260, 260); fx.add(x, rand(2, 50), rand(-250, -120), .45, rand(-3, 9), rand(6, 20), rand(-3, 3), 0, rand(2, 4), 0, 0, 7, 2.6, .7, 1, 2); } if (Math.random() < dt * 1.6) fx.smoke(V3(rand(-280, 280), 3, rand(-330, -190)), 22, 1, .10, 9); }
   // Under the white-out: clear what is left of the old name, raise the new one, stand the titan behind it.
   reveal() {
-    const G = this.G, W = G.world, P = G.player; this.full(); this.to(this.calm ? 'hold' : 'reveal'); P.beam = null; P.charge = P.held = 0; G.jobs.length = G.shots.length = 0; for (const d of G.domes) if (d.o) G.fx.scene.remove(d.o); G.domes.length = G.plumes.length = 0; G.slowT = 0;
+    const G = this.G, W = G.world, P = G.player; this.full(); this.to(this.calm ? 'hold' : 'reveal'); P.beam = null; P.charge = P.held = 0; for (const s of G.shots) dropOrb(s.orb); G.jobs.length = G.shots.length = 0; for (const d of G.domes) dropOrb(d.o); G.domes.length = G.plumes.length = 0; G.slowT = 0;
     for (const v of this.old.vols) { v.hp.fill(0); v.alive = 0; W.release(v); if (W.phys) W.phys.crack(v); } this.old.left = 0; this.old.dirty = false; for (const o of W.bodies) o.vols.forEach(v => W.release(v)); W.bodies.length = 0;
     for (let i = 0; i < 110; i++) W.rubble(rand(-230, 230), rand(-250, -60), rand(.3, .9));
     this.name = game(W); // a few chips off the tops: they have seen some fighting

@@ -70,7 +70,7 @@ try{
  }
 }finally{globalThis.fetch=fetch0}
 for(const key of keys)fixture(w=>{
- const G={world:w,scene:w.scene,camera:{position:V()},time:0,fx:proxy({beam:()=>proxy({}),orb:()=>new T.Group(),scene:w.scene}),audio:proxy({}),shake:noop};
+ const G={world:w,scene:w.scene,camera:{position:V()},time:0,fx:proxy({beam:()=>proxy({}),orb:()=>new T.Mesh(new T.BufferGeometry(),new T.ShaderMaterial()),scene:w.scene}),audio:proxy({}),shake:noop};
  const f=G.player=new Fighter(G,key);G.fighters=[f];const dt=1/60;
  function settle(x,z){
   const input={mx:0,mz:0,aim:V(x,40,z+200)};

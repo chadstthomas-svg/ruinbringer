@@ -42,6 +42,7 @@ export function direct(body,s){
    for(let j=0;j<7;j++){B['t'+j][1]=.085*sin(tm*2-j*.36);B['t'+j][0]=-.023+.083*cos(tm*2.5-j*.47)}
  }
 
+ if(body.u?.wing)body.u.wing.value.set(M&&!s.dead?M.t:0,M?.n||0);
  pressure(body,s.dead?null:M,quiet);if(!M||s.dead)return;
  const t=M.t,n=M.n,dir=n===2?-1:1,amp=.68+.11*n;
  const weight=wave(0,.14,.83,1,t),load=wave(.016,.36,.462,.588,t),release=wave(.448,.617,.675,.96,t),
@@ -61,7 +62,48 @@ export function direct(body,s){
     put('foot'+d,.38-.24*load);
    }
  });
- if(g||m){
+ if(K==='orren'){
+   // Left glove braces the dial. The clapper pulls away, strikes, then rebounds.
+   const pull=amp*wave(.065,.33,.4,.554,t),ring=amp*wave(.42,.553,.575,.68,t);
+   put('spine',.32*load-.18*release,.57*pull-.24*ring,.09*pull);
+   put('chest',.1*load-.23*hit,.32*pull-.34*ring);
+   put('neck',.17*load-.32*ring,-.41*pull);put('head',.12*load-.17*release,-.21*pull);
+   const brace=wave(.02,.21,.588,.82,t);
+   put('armL',-.41-.52*brace,-.5*brace,.26-.45*brace+.72*release);
+   put('foreL',-.72-1.21*brace,-.43*brace,-.36*brace);
+   put('handL',-.1+.39*ring,.33*brace);
+   put('armR',-.34+.78*pull-.86*ring,-.23*pull+.62*ring,-.32-1.09*pull+.55*ring-1.2*after*amp);
+   put('foreR',-.92-.42*pull-.78*ring+.61*after,.44*ring,.41*ring);
+   put('handR',-.14+.5*ring,-.41*after);
+ }else if(K==='kest'){
+   // Sink into a sprint start and drive one knee past the opposite elbow.
+   const drive=amp*wave(.399,.575,.682,.921,t);
+   put('spine',.56*load-.28*drive,dir*(.37*load-.5*drive),.16*dir*drive);
+   put('chest',.21*load-.29*drive,-dir*.22*drive);put('neck',-.21*load-.27*drive,.21*dir*drive);
+   put('head',-.17*load-.07*drive,.17*dir*drive);
+   pair((k,d)=>{
+     const lead=k===dir,seat=.73*amp*load;
+     if(!s.air||lead){
+       put('leg'+d,-seat+(lead?-1.42:.21)*drive,.03*k,k*.14);
+       put('shin'+d,.1+1.97*seat+(lead?1.37:.04)*drive);put('foot'+d,-seat-.1+(lead?.62:-.23)*drive);
+     }
+     put('arm'+d,-.27+(lead?-1:.93)*load+(lead?1.24:-1.53)*drive,k*.18*drive,k*(.23+.33*after));
+     put('fore'+d,-.65-(lead?.71:.2)*load-(lead?-.32:.93)*drive);
+     put('hand'+d,-.23+.35*drive);
+   });
+ }else if(K==='lyra'){
+   // Turn edge-on behind one silk panel, then unfurl each side in succession.
+   const veil=amp*wave(.04,.311,.47,.703,t);
+   put('spine',.19*load-.18*release,.81*dir*veil,.21*veil*dir);
+   put('chest',-.16*release,.46*dir*veil-.52*dir*after);
+   put('neck',-.23*release,-.54*dir*veil);put('head',.09*load,-.39*dir*veil,.14*release);
+   pair((k,d)=>{
+     const near=k===dir,open=amp*wave(.456,.61,.783,.963,t-(near?.053:0));
+     put('arm'+d,-.2-(near?1.34:.4)*veil+.22*open,-k*.58*veil,k*(.38-(near?1.16:.28)*veil+1.37*open));
+     put('fore'+d,-.67-.75*veil+.54*open,k*.34*after,-k*.32*veil);
+     put('hand'+d,.25*veil-.42*open,k*.4*open);
+   });
+ }else if(g||m){
   // Gorrath coils from the tail. Hrimnar ploughs forward, then drives its rack upward.
   const dig=load*(m?.48:.29);
   put('spine',.12+dig-.25*release,(m?.22:.43)*twist,.058*roll);
@@ -113,6 +155,10 @@ export function direct(body,s){
   });
  }
  for(let j=0;j<7;j++){
+   if(K==='kest'){
+     const snap=amp*wave(.528,.684,.71,.851,t-j*.019);
+     put('t'+j,.12*load-.25*snap,dir*(.25*snap-.1*load),.09*roll);continue;
+   }
    let f=6.28*t-j*.57;
    put('t'+j,g||m?.048*load+.025*sin(f):e?.18*sin(1.52*f)+.13*load:.05+.085*sin(f),
     g||m?.135*dir*sin(f+.53):v||b?0:.12*sin(f-.75),e?.1*sin(f):breath*sin(f));

@@ -7,7 +7,7 @@ import { HALF, GN } from './materials.js';
 import { blastVehicle, roadProp, lostSupport } from './vehicles.js';
 import { hitFixture } from './props.js';
 
-const URL_ = 'https://cdn.jsdelivr.net/npm/jolt-physics@1.0.0/dist/jolt-physics.wasm-compat.js';
+const URL_ = '../vendor/jolt/dist/jolt-physics.wasm-compat.js';
 let J = null, jolt = null, ps = null, I = null, job = null, V, V2, P, Q, Q0, N0;
 const ST = 0, MOV = 1, KIN = 2, T = HALF * 2 / GN, GRAVITY = 20;
 export const joltReady = () => !!J;

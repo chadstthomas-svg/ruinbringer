@@ -15,7 +15,7 @@ export function lineage(row){
  row('Caldera Break','Worldfall','The three vents finish in a volcanic launch.','Smash a crater, clear hostile fire and send out a third shockwave.')],
  astral:[
  row('North Star','Skyfall','Pierce a line of enemies with a stellar lance.','Call down two stars on visible targets.'),
- row('Twin Ray','Star Shower','A second lance follows the first and delays enemy fire.','Three stars strike. The last restores 6 energy on a hit.'),
+ row('Twin Ray','Star Shower','A second lance follows, slows rivals and delays army fire.','Three stars strike. The last restores 6 energy on a hit.'),
  row('Zenith','Constellation','Three lances pierce the line and finish in a flare.','Four stars seek different targets, then linked light burns the spaces between them.'),
  row('Daybreak','Last Light','Four lances finish with a solar detonation.','Five stars converge. A sixth impact launches enemies at the focus.')],
  harbinger:[
@@ -29,8 +29,8 @@ export function lineage(row){
  row('Belfry','Bronze Vow','Three resonant blows stagger a wide line and launch rivals.','Store 75%, heal, and release a second toll.'),
  row('Heaven Knocks','Silence Breaks','Four rings break across the lane, then a giant bell strikes the far end.','Store 90%, heal, and launch enemies with a second, wider toll.')],
  kest:[
- row('Sparkskip','False Start','A spark jumps between two targets, or hits one twice.','Evade for an instant as two lightning doubles strike.'),
- row('Live Wire','Slipstream','Three jumps interrupt fire and slow enemies.','Three doubles strike from alternating sides. Hits recharge energy.'),
+ row('Sparkskip','False Start','A spark jumps between two targets, or hits one twice.','Dodge strikes and launches as two lightning doubles attack.'),
+ row('Live Wire','Slipstream','Three jumps slow rival movement and delay army fire.','Three doubles strike from alternating sides. Hits recharge energy.'),
  row('Chain Run','Relay Rush','Four jumps reach farther. The last bursts on contact.','Four doubles close from the flanks. The final one launches its target.'),
  row('Circuit Break','Thousand Miles','Five jumps close the circuit with a thunderclap.','Five doubles surround the target before a final lightning strike.')],
  lyra:[
@@ -119,12 +119,31 @@ export function score(f,A,api){
      if(n===3)at(1.42,aim,95,131,'snap',{launch:122});
    }
  }
+ // The effect renderer and damage loop must consume the same timeline.
+ list.sort((a,b)=>a.time-b.time);
  A.points=list.map(e=>e.p);A.bank=0;A.caught=0;return A
+}
+export function evading(f){
+ const a=f.tech?.active;
+ return f.key==='kest'&&a?.kind==='special'&&a.t>=a.wind&&a.t<a.wind+.38+.12*a.form;
+}
+export function hostileShot(f,s){
+ return s.own!==f&&(!s.army||!f.ai||!!f.G.armyHitsRival);
+}
+// Adapt an army unit's live position to the same lock interface as a fighter.
+// Projectiles coast on their last heading once the lock dies.
+export function homingTarget(u){
+ if(!u||u.dead||u.destroyed||u.hp<=0)return null;
+ if(u.p)return {get dead(){return u.dead||u.destroyed||u.hp<=0},center:o=>o.copy(u.p)};
+ return typeof u.center==='function'?u:null;
+}
+export function guardRadius(f){
+ return f.key==='lyra'?81:67+9*f.form;
 }
 export function intercept(f,d){
  const a=f.tech?.active;if(!a||a.kind!=='special'||a.t<a.wind)return d;
  const t=a.t-a.wind;
- if(f.key==='kest'&&t<.38+.12*a.form)return 0;
+ if(evading(f))return 0;
  if(f.key==='orren'&&t<1.29){
    const absorbed=Math.min(d*[.55,.65,.75,.9][a.form],Math.max(0,440-a.bank));
    a.bank+=absorbed;return d-absorbed
@@ -146,11 +165,12 @@ export function perform(f,A,dt,api){
    const block=(k==='harbinger'&&a<=1.62)||(k==='titan'&&n>=1&&a<.67)||(k==='lyra'&&n>=2&&a<=1.32);
    if(block)for(let i=G.shots.length-1;i>=0;i--){
      const s=G.shots[i];
-     if(s.own===f||f.ai&&s.army||s.kind==='bomb'||s.orb||s.p.distanceTo(A.target)>(k==='lyra'?81:67+9*n))continue;
+      if(!hostileShot(f,s)||s.kind==='bomb'||s.orb||s.p.distanceTo(A.target)>guardRadius(f))continue;
      if(k==='harbinger'&&n){
-       const sender=s.own?.center?s.own:foes(f)[0];
-       const aim=sender?center(sender):s.p.clone().sub(s.v);
-       s.v.copy(aim.sub(s.p).normalize().multiplyScalar(Math.max(180,s.v.length())));
+        const sender=homingTarget(s.own);
+        const d=sender?center(sender).sub(s.p):v();
+        if(d.lengthSq()<1e-6)d.copy(s.v).negate();
+        s.v.copy(d.setLength(Math.max(180,s.v.length())));
        s.own=f;s.home=n>=2?sender:null;s.army=false;s.fm=.85;s.fd=0;s.dmg=(s.dmg||48)*(n===3?1.65:1);
        if(n>=2)energy(f,4)
      }else G.shots.splice(i,1);
@@ -174,9 +194,12 @@ export function perform(f,A,dt,api){
     if(e.tag==='stomp')G.world.crater?.(p.x,p.z,45,10);
     if(e.launch||e.tag==='magma'||e.tag==='gong')G.world.phys?.kick(p,e.r*1.1,36,null);
    }
-   const landed=hit.size||crowd(f).some(u=>u.p&&u.p.distanceTo(p)<e.r+5);
+   const landed=hit.size>0;
    if(landed&&e.charge)energy(f,e.charge);
    if(landed&&e.mend)heal(f,e.mend*f.maxHp);
+   if(e.tag==='vow'||e.tag==='gong')G.audio.toll?.(e.tag==='gong');
+   else if(e.tag==='back'||e.tag==='slice')G.audio.whoosh(.6);
+   else if(e.tag==='eruption'||e.tag==='magma'||e.tag==='supernova')G.audio.thud?.(.85);
    notify(A,p);
  }
 }

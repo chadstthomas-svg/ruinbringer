@@ -4,6 +4,14 @@ import { U, GLSL } from './util.js';
 
 const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
 const LIN = 'uniform vec2 uNF;float lin(float d){float z=d*2.-1.;return 2.*uNF.x*uNF.y/(uNF.y+uNF.x-z*(uNF.y-uNF.x));}';
+// Cap the baseline before adapting. Share one floor and aspect with the
+// canvas and HDR pass. Never supersample a tiny viewport just for the floor.
+export function bufferSize(w,h,dpr,q,res) {
+  const base=Math.min(Math.min(dpr,2)*q.dpr,Math.sqrt(q.max/(w*h)));
+  const floor=Math.max(320/Math.max(w,h),200/Math.min(w,h));
+  const scale=Math.min(base,Math.max(base*res,floor));
+  return [Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale))];
+}
 export class Pipeline {
   constructor(renderer, q) {
     this.r = renderer; this.q = q; this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.tri = new THREE.Mesh(new THREE.BufferGeometry()); this.tri.frustumCulled = false;
@@ -17,8 +25,8 @@ export class Pipeline {
         vec3 n=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(d.z)?c:d));float R=9.,rs=min(R*uF/-p.z,.16);float ph=texture2D(tNoise,gl_FragCoord.xy/256.).a*6.283,o=0.;
         for(int i=0;i<9;i++){float f=(float(i)+.6)/9.,t=ph+float(i)*2.4;vec3 s=vp(vUv+vec2(cos(t)*px.x/px.y,sin(t))*rs*f)-p;float l=length(s);o+=max(0.,dot(n,s)/l-.07)*smoothstep(R*1.6,0.,l);}
         gl_FragColor=vec4(clamp(1.-o/9.*2.6,0.,1.));}`);
-    this.comb = mk({ tScene: { value: null }, tFx: { value: null }, tAo: { value: null }, tDepth: { value: null }, uNF: nf, pi, cm, apx: px(), uAoOn: { value: 1 }, uSh: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uAsp: { value: 1 }, uTime: U.uTime, tNoise: U.tNoise, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uHor: U.uHor, uAmb: U.uAmb, uFog: U.uFog, uFogH: U.uFogH, tSkyMap: U.tSkyMap, uSkyMap: U.uSkyMap, uBa: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uBb: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uBc: { value: [new THREE.Color(), new THREE.Color()] } }, `
-      uniform vec4 uBa[2],uBb[2];uniform vec3 uBc[2];uniform sampler2D tScene,tFx,tAo,tDepth;uniform mat4 pi,cm;uniform vec2 apx;uniform float uAoOn,uAsp,uSkyMap;uniform sampler2D tSkyMap;uniform vec4 uSh[4];varying vec2 vUv;${LIN}${GLSL.fog}
+    this.comb = mk({ uGuard:{value:0}, tScene: { value: null }, tFx: { value: null }, tAo: { value: null }, tDepth: { value: null }, uNF: nf, pi, cm, apx: px(), uAoOn: { value: 1 }, uSh: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uAsp: { value: 1 }, uTime: U.uTime, tNoise: U.tNoise, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uHor: U.uHor, uAmb: U.uAmb, uFog: U.uFog, uFogH: U.uFogH, tSkyMap: U.tSkyMap, uSkyMap: U.uSkyMap, uBa: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uBb: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uBc: { value: [new THREE.Color(), new THREE.Color()] } }, `
+      uniform vec4 uBa[2],uBb[2];uniform vec3 uBc[2];uniform sampler2D tScene,tFx,tAo,tDepth;uniform mat4 pi,cm;uniform vec2 apx;uniform float uGuard,uAoOn,uAsp,uSkyMap;uniform sampler2D tSkyMap;uniform vec4 uSh[4];varying vec2 vUv;${LIN}${GLSL.fog}
       void main(){vec2 uv=vUv;for(int i=0;i<4;i++){vec2 d=(vUv-uSh[i].xy)*vec2(uAsp,1.);float l=length(d),k=(l-uSh[i].z)/(.035+uSh[i].z*.16);uv-=d/max(l,1e-3)*exp(-k*k)*uSh[i].w*step(.0001,uSh[i].w);}
         vec3 c=texture2D(tScene,uv).rgb;float d=texture2D(tDepth,uv).r;
         if(d<.99999){vec4 p=pi*vec4(vec3(uv,d)*2.-1.,1.);vec3 v=p.xyz/p.w;float t=length(v);vec3 w=normalize((cm*vec4(v,0.)).xyz);
@@ -28,15 +36,24 @@ export class Pipeline {
           // beams light up the streets they cross, all along their length
           if(uBb[0].w>0.){vec3 q=cm[3].xyz+w*t,N=normalize(cross(dFdx(q),dFdy(q))+1e-9),alb=clamp(c/(max(c.r,max(c.g,c.b))+.12),0.,1.)*.3+.03;if(dot(N,w)>0.)N=-N;for(int i=0;i<2;i++){if(uBb[i].w<=0.)continue;vec3 A=uBa[i].xyz,B=uBb[i].xyz-A,L=A+B*clamp(dot(q-A,B)/max(dot(B,B),.01),0.,1.)-q;float D=length(L),R=uBa[i].w,k=R*1.6/(D+R*1.6);c+=uBc[i]*alb*uBb[i].w*k*k*(.2+.8*max(dot(N,L/max(D,.01)),0.));}}
           c=mix(c,fogColor(w),fogAmount(cm[3].xyz,w,t));}
-        vec4 f=texture2D(tFx,uv);gl_FragColor=vec4(min(c*(1.-min(f.a,1.))+f.rgb,vec3(60.)),1.);}`);
+        vec4 f=texture2D(tFx,uv);
+        // Premultiplied smoke and additive strikes can cover the entire chase
+        // camera. Keep the attack hue and a bright rim, preserve the scene below.
+        float pk=max(f.r,max(f.g,f.b));
+        float guard=uGuard*(1.-.62*smoothstep(.14,.62,length(vUv-.5)));
+        float k=guard*smoothstep(.35,2.,pk);
+        f.rgb*=mix(1.,.65/(.65+pk),k);
+        f.a*=1.-guard*.56;
+        gl_FragColor=vec4(min(c*(1.-min(f.a,1.))+f.rgb,vec3(60.)),1.);}`);
     this.dn = mk({ t: { value: null }, px: px(), th: { value: 0 } }, `uniform sampler2D t;uniform vec2 px;uniform float th;varying vec2 vUv;vec3 s(vec2 o){return texture2D(t,vUv+o*px).rgb;}void main(){vec3 c=s(vec2(0.))*.25+(s(vec2(-1.))+s(vec2(1.))+s(vec2(1.,-1.))+s(vec2(-1.,1.)))*.125+(s(vec2(2.,0.))+s(vec2(-2.,0.))+s(vec2(0.,2.))+s(vec2(0.,-2.)))*.0625;
       if(th>0.){float l=max(c.r,max(c.g,c.b));c*=max(0.,l-th)/max(l,1e-3);c=min(c,vec3(14.));}gl_FragColor=vec4(c,1.);}`);
     this.up = mk({ t: { value: null }, px: px() }, `uniform sampler2D t;uniform vec2 px;varying vec2 vUv;vec3 s(vec2 o){return texture2D(t,vUv+o*px).rgb;}void main(){gl_FragColor=vec4((s(vec2(0.))*4.+(s(vec2(1.,0.))+s(vec2(-1.,0.))+s(vec2(0.,1.))+s(vec2(0.,-1.)))*2.+s(vec2(1.))+s(vec2(-1.))+s(vec2(1.,-1.))+s(vec2(-1.,1.)))/16.,1.);}`); this.up.blending = THREE.CustomBlending; this.up.blendSrc = this.up.blendDst = THREE.OneFactor; this.up.transparent = true;
-    this.fin = mk({ t: { value: null }, tB: { value: null }, uExp: { value: 1 }, uTint: { value: new THREE.Color(1, 1, 1) }, uTime: U.uTime, uHurt: { value: 0 }, uAsp: { value: 1 }, uFlash: { value: 0 }, uSat: { value: 1.05 }, uBreak:{value:new THREE.Vector4(0,0,0,0)},uBurstTint:{value:new THREE.Color()},uWhite: { value: 0 }, uRush: { value: 0 }, uRushC: { value: new THREE.Color() }, uImp: { value: new THREE.Vector4() }, uImpC: { value: new THREE.Color() } }, `uniform sampler2D t,tB;uniform float uExp,uTime,uHurt,uAsp,uFlash,uSat;uniform vec3 uTint,uRushC,uImpC;uniform vec4 uBreak;uniform vec3 uBurstTint;uniform float uWhite,uRush;uniform vec4 uImp;varying vec2 vUv;
+    this.fin = mk({ uFringe:{value:1}, t: { value: null }, tB: { value: null }, uExp: { value: 1 }, uTint: { value: new THREE.Color(1, 1, 1) }, uTime: U.uTime, uHurt: { value: 0 }, uAsp: { value: 1 }, uFlash: { value: 0 }, uSat: { value: 1.05 }, uBreak:{value:new THREE.Vector4(0,0,0,0)},uBurstTint:{value:new THREE.Color()},uWhite: { value: 0 }, uRush: { value: 0 }, uRushC: { value: new THREE.Color() }, uImp: { value: new THREE.Vector4() }, uImpC: { value: new THREE.Color() } }, `uniform sampler2D t,tB;uniform float uExp,uTime,uHurt,uAsp,uFlash,uSat,uFringe;uniform vec3 uTint,uRushC,uImpC;uniform vec4 uBreak;uniform vec3 uBurstTint;uniform float uWhite,uRush;uniform vec4 uImp;varying vec2 vUv;
       vec3 aces(vec3 x){mat3 A=mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777),B=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);x=A*x;x=(x*(x+.0245786)-.000090537)/(x*(.983729*x+.432951)+.238081);return clamp(B*x,0.,1.);}
       float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
       float zig(float x,float s){float i=floor(x),f=fract(x);return mix(h(vec2(i,s)),h(vec2(i+1.,s)),f)-.5;}
-      void main(){vec2 q=vUv-.5;float r=dot(q,q);vec2 ca=q*r*.007*(1.+uHurt*5.);vec3 c=vec3(texture2D(t,vUv+ca).r,texture2D(t,vUv).g,texture2D(t,vUv-ca).b);c+=texture2D(tB,vUv).rgb*.085;c*=uExp*uTint*(1.+uFlash);
+      void main(){vec2 q=vUv-.5;float r=dot(q,q);// Bound red-to-blue separation to 0.5 px at rest and 2 px at impact.
+        vec2 ca=q*r*(.70+2.1*uImp.z)*uFringe/vec2(textureSize(t,0));vec3 c=vec3(texture2D(t,vUv+ca).r,texture2D(t,vUv).g,texture2D(t,vUv-ca).b);c+=texture2D(tB,vUv).rgb*.085;c*=uExp*uTint*(1.+uFlash);
         c=aces(c*1.35);float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,uSat);c=mix(c,c*c*(3.-2.*c),.22);c*=1.-r*.45;c=mix(c,vec3(.45,.01,.0)*l*1.6,uHurt*smoothstep(.1,.5,r)*.8);
         // light streaming upward while a titan transforms
         if(uRush>0.){float X=vUv.x*uAsp*46.,s=0.;for(int i=0;i<2;i++){float id=floor(X*(1.+float(i)*1.7)),rn=h(vec2(id,3.+float(i))),y=fract(vUv.y*.55-uTime*(1.3+2.4*rn)+rn*9.),w=1.-abs(fract(X*(1.+float(i)*1.7))-.5)*2.;s+=step(.62,rn)*smoothstep(0.,.35,y)*smoothstep(1.,.4,y)*w;}float m=smoothstep(.015,.2,r)*uRush;vec3 k=min(uRushC,vec3(1.2));c=mix(c,c*.35+k*.42+(k*.8+.25)*s,m*.88);}
@@ -75,7 +92,7 @@ if(uBreak.w>.0001){
     this.rts = []; this._p = new THREE.Vector4(); this._v = new THREE.Vector3(); this.exposure = 1;
   }
   size(w, h) {
-    w = Math.max(320, w | 0); h = Math.max(200, h | 0);
+    w = Math.max(1, w | 0); h = Math.max(1, h | 0);
     if (this.rts.length && w === this.w && h === this.h && !!this.aoT === !!this.q.ao && this.sc.samples === (this.q.msaa ?? 0)) return;
     this.w = w; this.h = h;
     this.rts.forEach(r => r.dispose()); this.rts.length = 0;

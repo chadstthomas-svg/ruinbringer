@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { clamp, damp, lerp, rand, rng, wrapAngle, V3 } from './util.js';
 import { plainMaterial } from './materials.js';
 import { bx, cy, merge, paintGeo } from './models.js';
+import { dropOrb } from './rays.js';
 import { newHit } from './strike.js';
 
 const _a = V3(), _b = V3(), _c = V3(), _d = V3(), _l = V3(), _w = V3(), ORANGE = new THREE.Color(1, .5, .14), RED = new THREE.Color(1, .16, .1), HIT = newHit(), BLUE = new THREE.Color(.35, .8, 1);
@@ -106,7 +107,7 @@ export class Boss {
   rocket(from, up, fd = 15) { const G = this.G; _b.set(rand(-.5, .5), up, rand(-.5, .5)).normalize(); G.shots.push({ kind: 'missile', army: 1, p: from.clone(), v: _b.clone().multiplyScalar(80), r: 8, dmg: 60, fd, t: 0, life: 6.5, own: this, home: G.player }); G.fx.smoke(from, 5, 2, .4); G.audio.whoosh(.4); }
   // One moment of a continuous beam from o along d. Hurts the player it crosses and burns whatever it ends on.
   lance(dt, o, d, r, hurt, max = 700) {
-    const G = this.G, W = G.world, P = G.player; let len = W.trace(o, d, max, 0, HIT); const kind = len < max ? W.rayKind : 0; let hit = false; if (!P.dead) for (let s = 0; s < len + 4; s += 5) { _c.copy(o).addScaledVector(d, s); if (P.near(_c) < P.plan.rad * .9 + r) { len = s; hit = true; break; } } _c.copy(o).addScaledVector(d, len);
+    const G = this.G, W = G.world, P = G.player; let len = W.trace(o, d, max, 0, HIT); let kind = len < max ? W.rayKind : 0; let hit = false; if (!P.dead) for (let s = 0; s < len; s += 5) { _c.copy(o).addScaledVector(d, s); if (P.near(_c) < P.plan.rad * .9 + r) { len = s; kind = 3; hit = true; break; } } _c.copy(o).addScaledVector(d, len);
     if (hit) P.hurt(hurt * dt, d); if ((this.bt = (this.bt || 0) - dt) <= 0) { this.bt = .07; if (kind || hit) { _a.copy(d).multiplyScalar(30); if (kind === 1 && !hit) W.strike(HIT, _c, r * 2.6, 150 * this.pow, _a); else W.damage(_c, r * 2.6, 150 * this.pow, _a); G.fx.flash(_b.copy(_c).addScaledVector(d, -r * 2), RED, 1800, .16); if (kind === 2) W.crater(_c.x, _c.z, r * 1.7, .8); G.fx.heat(_c, r * 2.4, 1, 1); G.fx.fire(_c, r * 1.7, 2, 20); G.fx.spray(_c, d, 7, 75); } G.shake(.35 * clamp(1.2 - _c.distanceTo(G.camera.position) / 400), true); }
     G.fx.glow(_c, r * 5, RED, .05); G.fx.glow(o, r * 4, RED, .05); this.bm.set(o, d, len, r, 1, hit ? 3 : kind, 0);
   }
@@ -120,7 +121,7 @@ export class Boss {
   }
   // Keep the player from walking through the hull
   push(P) { const q = this.local(P.pos, _l), m = P.plan.rad; for (const [x, y, z, a, b, c] of this.boxes) { const dx = q.x - x, dz = q.z - z; if (Math.abs(dx) < a + m && Math.abs(dz) < c + m && q.y < y + b - 6 && q.y + P.plan.h > y - b) { const ox = a + m - Math.abs(dx), oz = c + m - Math.abs(dz); if (ox < oz) q.x += Math.sign(dx || 1) * ox; else q.z += Math.sign(dz || 1) * oz; const oy = P.pos.y; this.world(q, P.pos); P.pos.y = oy; } } }
-  dispose() { this.G.scene.remove(this.root); this.mat.dispose(); this.bm.kill(); this.G.fx.scene.remove(this.orb); }
+  dispose() { this.G.scene.remove(this.root); this.mat.dispose(); this.bm.kill(); dropOrb(this.orb); }
 }
 const _s = V3(), seg = (p, a, b) => { _s.copy(b).sub(a); const t = clamp(((p.x - a.x) * _s.x + (p.y - a.y) * _s.y + (p.z - a.z) * _s.z) / (_s.lengthSq() || 1)); return Math.hypot(p.x - a.x - _s.x * t, p.y - a.y - _s.y * t, p.z - a.z - _s.z * t); };
 

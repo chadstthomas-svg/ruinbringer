@@ -1,4 +1,5 @@
 import { fly } from './flight.js';
+import { canTransform } from './melee.js';
 import { wallSweep } from './clearance.js';
 import { drive } from './tracks.js';
 import { Wreckage } from './wreckage.js';
@@ -59,9 +60,30 @@ export class Army {
     this.salvage.release(u);
   }
   sweep() { for (let i = this.units.length - 1; i >= 0; i--) if (this.units[i].hp <= 0) this.units.splice(i, 1); }
-  area(p, r, dmg, own) { for (const u of this.units) if (u.hp > 0 && u.p.distanceTo(p) < r + 5) { u.hp -= dmg; if (u.hp <= 0) this.kill(u, own); } }
+  // Share a contact set across one pulse's overlapping lane samples. Record
+  // the recipient before a lethal blow can remove it from the army.
+  area(p, r, dmg, own, hit = new Set()) {
+    for (const u of this.units) {
+      if (u.hp<=0 || u.destroyed || hit.has(u) || u.p.distanceTo(p)>=r+5) continue;
+      hit.add(u);
+      u.hp-=dmg;
+      if (u.hp<=0) this.kill(u,own);
+    }
+    return hit;
+  }
   stomp(p, r, own) { for (const u of this.units) if (u.hp > 0 && u.kind === 'tank' && Math.hypot(u.p.x - p.x, u.p.z - p.z) < r) this.kill(u, own); }
-  line(o, d, len, r, dmg, own, covered = false) { for (const u of this.units) { if (u.hp <= 0) continue; _a.copy(u.p).sub(o); const t = _a.dot(d); if (t < 0 || t > len + (covered ? 0 : 10)) continue; if (_a.addScaledVector(d, -t).length() < r) { u.hp -= dmg; if (u.hp <= 0) this.kill(u, own); } } }
+  line(o, d, len, r, dmg, own, covered = false, hit = new Set()) {
+    for (const u of this.units) {
+      if (u.hp<=0 || u.destroyed || hit.has(u)) continue;
+      _a.copy(u.p).sub(o);
+      const t=_a.dot(d);
+      if (t<0 || t>len+(covered ? 0 : 10) || _a.addScaledVector(d,-t).length()>=r) continue;
+      hit.add(u);
+      u.hp-=dmg;
+      if (u.hp<=0) this.kill(u,own);
+    }
+    return hit;
+  }
   touch(p, r) { for (const u of this.units) if (u.hp > 0 && u.p.distanceTo(p) < r) return true; return false; }
   update(dt) {
     const G = this.G, T = G.player, W = G.world, th = this.threat(); this.sweep(); this.t -= dt;
@@ -103,7 +125,14 @@ export class RivalAI {
   constructor(f) { this.f = f; this.I = { mx: 0, mz: 0, aim: V3(), lock: true }; this.t = 2.5; this.mode = 'close'; this.hold = 0; this.s = 1; }
   think(dt, T, diff) {
     const f = this.f, I = this.I, dx = T.pos.x - f.pos.x, dz = T.pos.z - f.pos.z, D = Math.hypot(dx, dz) || 1, nx = dx / D, nz = dz / D; I.melee = I.nova = I.rage = I.meleeHold = I.signature = I.special = false; T.center(_a); _a.addScaledVector(T.vel, .22); if (!I.aim.lengthSq()) I.aim.copy(_a); I.aim.lerp(_a, 1 - Math.exp(-(f.beam ? 1.25 : 3.2) * diff * dt)); this.t -= dt;
-    if (f.rage >= 100) I.rage = true; if (f.form < (f.boss ? 3 : 2) && !f.morph && !f.dead && f.hp < f.maxHp * (f.form ? .3 : .5)) f.transform(f.form + 1); // a cornered rival transforms
+    if (f.rage >= 100) I.rage = true;
+    // Remember a crossed threshold even if the rival heals before regaining
+    // control. Bosses get an extra form but must still pay to escape a grab.
+    if (f.ai && !f.G.duel && f.form < (f.boss ? 3 : 2) && !f.morph && !f.dead && f.hp < f.maxHp * (f.form ? .3 : .5)) this.pendingForm = f.form + 1;
+    if (this.pendingForm === f.form + 1 && canTransform(f)) {
+      f.transform(this.pendingForm);
+      this.pendingForm = 0;
+    }
     if (T.fling) { if (T.fling.by === f && T.fling.t > .3 && !T.fling.tried) { T.fling.tried = true; if (Math.random() < .42 * diff) I.melee = true; } } if (f.fling) { I.up = f.fling.t > .55 && Math.random() < dt * 1.1 * diff; I.nova = f.fling.n > 1 && Math.random() < dt * .35 * diff; return I; } if (f.seized) { I.nova = Math.random() < dt * .5 * diff; return I; }
     if (T.dead) { I.mx = I.mz = 0; I.fire = false; I.power = I.bomb = I.up = false; return I; }
     { const k = chooseSkill(this, T, D, dt, diff); if (k) { I[k] = true; I.fire = I.power = I.bomb = I.deep = I.up = I.down = I.run = false; return I; } }

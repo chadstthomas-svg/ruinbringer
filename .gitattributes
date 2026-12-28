@@ -2,3 +2,4 @@
 *.jpg binary
 *.png binary
 *.mp3 binary
+vendor/** -text linguist-vendored whitespace=-trailing-space,-space-before-tab

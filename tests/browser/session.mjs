@@ -1,5 +1,5 @@
 // A disposable browser profile served under the same subdirectory as GitHub Pages.
-// Local, pinned dependencies keep network availability separate from game tests.
+// Load the same vendored Three.js and Jolt modules as the public build.
 import {chromium} from 'playwright-core';
 import {createServer} from 'node:http';
 import fs from 'node:fs';
@@ -30,16 +30,8 @@ export async function session(test,{quality='low',mode='free',options={},direct=
     page.on('console',m=>{if(m.type()==='error' && m.text().includes('Shader Error')) errors.push(m.text().slice(0,300))});
     page.setDefaultTimeout(120000);
     if(!host) {
-      const lib=path.resolve(path.dirname(fileURLToPath(import.meta.resolve('three'))),'..');
-      const jolt=process.env.RUIN_JOLT_FILE||fileURLToPath(import.meta.resolve('jolt-physics'));
       await page.route('**/*',route=>{
         const u=new URL(route.request().url());
-        if(u.hostname==='cdn.jsdelivr.net'){
-          const sub=u.pathname.split('/three@0.186.1/')[1];
-          const p=u.pathname.includes('jolt-physics')?jolt:path.resolve(lib,(sub||'').replace('.min.js','.js'));
-          if(p!==jolt&&!p.startsWith(lib+path.sep))return route.abort();
-          return route.fulfill({path:p,contentType:'application/javascript',headers:{'Access-Control-Allow-Origin':'*'}});
-        }
         if(u.hostname!=='127.0.0.1')return route.fulfill({status:200,body:'',contentType:'text/css'});
         if(u.pathname.includes('/snd/') || u.pathname==='/favicon.ico')return route.fulfill({status:204});
         return route.continue();

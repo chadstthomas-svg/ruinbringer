@@ -7,8 +7,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 if(!process.argv[2]) throw Error('Pass a trusted game checkout');
 const root=resolve(process.argv[2]),game=k=>import(pathToFileURL(resolve(root,'js',k+'.js')).href);
-const three=import.meta.resolve('three'),jolt=process.env.RUIN_JOLT_FILE?
- pathToFileURL(resolve(process.env.RUIN_JOLT_FILE)).href:new URL('node_modules/jolt-physics/dist/jolt-physics.wasm-compat.js',import.meta.url).href;
+const three=import.meta.resolve('three'),jolt=pathToFileURL(resolve(root,'vendor/jolt/dist/jolt-physics.wasm-compat.js')).href;
 // Keep the actual physics system created by the game's loader. No duplicate
 // height field and no reimplementation of Jolt's triangle interpolation.
 let J,system;
@@ -24,7 +23,7 @@ globalThis.initGroundProbe=async()=>{
 };
 registerHooks({resolve(s,c,next){
  const url=s==='three'?three:s.startsWith('three/addons/')?new URL('../examples/jsm/'+s.slice(13),three).href:
- s.includes('cdn.jsdelivr.net/npm/jolt-physics@')?'data:text/javascript,export default globalThis.initGroundProbe':null;
+ (s==='../vendor/jolt/dist/jolt-physics.wasm-compat.js'||s.includes('cdn.jsdelivr.net/npm/jolt-physics@'))?'data:text/javascript,export default globalThis.initGroundProbe':null;
  return url?{url,shortCircuit:true}:next(s,c);
 }});
 globalThis.location={search:''};

@@ -1,5 +1,7 @@
 # Ruinbringer
 
+[Play Ruinbringer in your browser](https://chadstthomas-svg.github.io/ruinbringer/)
+
 Become the giant. Break everything. A browser game about titans levelling fully destructible, generated cities.
 
 - An opening where ST THOMAS GAMES stands as a skyline of real, destructible buildings and you transform a titan to its final form, then beam through it (`js/title.js`). Change the text in `studio()` and `game()`
@@ -20,13 +22,19 @@ Become the giant. Break everything. A browser game about titans levelling fully 
 
 ## Play it locally
 
-You need [Node.js](https://nodejs.org) and an internet connection, because Three.js and Jolt Physics load from a CDN.
+Use [Node.js](https://nodejs.org) to serve the folder. This copy includes [Three.js 0.186.1](vendor/three/LICENSE) and [Jolt Physics 1.0.0](vendor/jolt/LICENSE). No package installation is needed to play. The menu requests optional web fonts and falls back to system fonts offline.
 
 ```
 node serve.mjs
 ```
 
-Then open http://localhost:5178. Campaign progress is saved in your browser.
+Then open [the local game](http://localhost:5178). Campaign progress stays in that browser profile and site. The local server and GitHub Pages have separate saves.
+
+## Try a fight
+
+In **Single missions**, select **Free Rampage** and enable practice. Transform with **T**, refill with **Y**, and use **Z** and **X** for your two evolving moves. Hold and release the primary mouse button for a beam. Use **Esc** for pause. **Crisp edges** and **Reduce flashes** are separate options under Graphics. For a steady transformation camera, enable your system's reduced motion preference before opening the game.
+
+Developers can [set up equal-gear duels](tests/combat/duels.md), [inspect the paired results](tests/combat/duel-results.md) and [run the regression tests](tests/README.md).
 
 ## Files
 

@@ -130,6 +130,17 @@ function collect(b,p,r,t,c,g,vertical=0){
     ring(b,p,r*(1+i*.14),r*.063,c,g,vertical+sin(i*2.1)*.63,a,2.91,i*.93+t)
   }
 }
+// Thin just the ice between the lens and the smaller fighter's stance.
+// Keep the fault line, particles, hit clock and distant crystal wall intact.
+function iceOpacity(f,p,radius) {
+  const player=f.G.player,camera=f.G.camera?.position;
+  if(!player||player.ratio>=1||!camera)return 1;
+  const a=player.pos,dx=camera.x-a.x,dz=camera.z-a.z;
+  const k=clamp(((p.x-a.x)*dx+(p.z-a.z)*dz)/Math.max(1,dx*dx+dz*dz));
+  const d=Math.hypot(a.x+k*dx-p.x,a.z+k*dz-p.z);
+  const inner=player.plan.rad*1.4+radius;
+  return .04+.96*smooth(inner,inner+radius*1.6,d);
+}
 function iceAction(f,m,b,l){
   const n=m.form,t=m.t,a=t-m.wind,S=f.sc;
   if(m.kind==='special')return;
@@ -167,7 +178,7 @@ function iceAction(f,m,b,l){
         out.lerpVectors(p,fork,s).addScaledVector(m.dir,sin(s*22+2)*sin(PI*s)*2.2);
         out.y=f.G.world.height(out.x,out.z)+1.54
       },1.51*S,frost,glow*.82*limit);
-      crystal(b,fork,width*.22,width*(n===3?1.2:.82)*glow,.42,h,glow);
+      crystal(b,fork,width*.22,width*(n===3?1.2:.82)*glow,.42,h,glow*iceOpacity(f,fork,width*.22));
     }
     for(let j=0;j<4+n;j++){
       const angle=j===0?az:az+PI*j*.84+.13*sin(7*j+i);
@@ -175,7 +186,7 @@ function iceAction(f,m,b,l){
       const foot=flat(p,d,angle),spike=j===0?1.15:.43+.34*noise(i*27+j);
       foot.y=f.G.world.height(foot.x,foot.z)-1.7;
       const h=width*1.53*spike*k*(.58+.42*glow);
-      crystal(b,foot,width*.28*spike,h,j?.39:.19,angle,glow);
+      crystal(b,foot,width*.28*spike,h,j?.39:.19,angle,glow*iceOpacity(f,foot,width*.28*spike));
       for(let u=0;u<2;u++){
         const w=flat(foot,age*width*(1.94+.37*u),angle+.39*u);
         w.y+=h*(.63+noise(j+u*3)*.94)-age*age*50;

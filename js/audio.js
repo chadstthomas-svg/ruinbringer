@@ -29,6 +29,15 @@ export class Audio {
   volume(v) { this.vol = v; if (this.on) this.out.gain.value = v; }
   suspend(p) { if (this.on) (p ? this.c.suspend() : this.c.resume()).catch(() => {}); }
   gate(k, ms) { const t = performance.now(); if (t - (this.last[k] || 0) < ms) return true; this.last[k] = t; return !this.on || this.mute; }
+  // Orren's guard discharge and its lower answering toll.
+  toll(second) {
+    if (this.gate('toll',100)) return;
+    const f=second ? 117 : 168;
+    this.noise(this.bb,1350,340,.07,.19);
+    this.tone('sine',f*1.04,f,.72,.23);
+    this.tone('sine',f*2.78,f*2.71,.47,.078);
+    this.tone('sine',f*5.13,f*5.11,.21,.035);
+  }
   noise(buf, f0, f1, t, g, q = .7, type = 'lowpass', wet = true) { const c = this.c, s = c.createBufferSource(), f = c.createBiquadFilter(), a = c.createGain(), n = c.currentTime; s.buffer = buf; s.loop = true; s.playbackRate.value = rand(.8, 1.2); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, n); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), n + t); a.gain.setValueAtTime(0, n); a.gain.linearRampToValueAtTime(g, n + .012); a.gain.exponentialRampToValueAtTime(.0008, n + t); s.connect(f); f.connect(a); a.connect(this.out); if (wet) a.connect(this.rev); s.start(n, rand(1)); s.stop(n + t + .05); }
   tone(type, f0, f1, t, g, wet = true) { const c = this.c, o = c.createOscillator(), a = c.createGain(), n = c.currentTime; o.type = type; o.frequency.setValueAtTime(f0, n); o.frequency.exponentialRampToValueAtTime(Math.max(15, f1), n + t); a.gain.setValueAtTime(0, n); a.gain.linearRampToValueAtTime(g, n + .01); a.gain.exponentialRampToValueAtTime(.0008, n + t); o.connect(a); a.connect(this.out); if (wet) a.connect(this.rev); o.start(n); o.stop(n + t + .05); }
   boom(p) { if (this.gate('boom' + (p > .7), 70)) return; const t = .5 + p * 1.5; this.duck = Math.max(this.duck || 0, p * .8);

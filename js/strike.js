@@ -14,7 +14,7 @@ function slab(o, d, x0, y0, z0, x1, y1, z1, from, to) {
 }
 // Ray against one drawn piece: any box, turned or leaning, narrowing to its top by `taper`. o is measured from the volume's foot.
 function piece(o, d, m, taper, from, to) {
-  if (!m[1] && !m[2] && !m[4] && !m[6] && !m[8] && !m[9]) { const x = Math.abs(m[0]) / 2, y = Math.abs(m[5]) / 2, z = Math.abs(m[10]) / 2; return slab(o, d, m[12] - x, m[13] - y, m[14] - z, m[12] + x, m[13] + y, m[14] + z, from, to); }
+  if (!taper && !m[1] && !m[2] && !m[4] && !m[6] && !m[8] && !m[9]) { const x = Math.abs(m[0]) / 2, y = Math.abs(m[5]) / 2, z = Math.abs(m[10]) / 2; return slab(o, d, m[12] - x, m[13] - y, m[14] - z, m[12] + x, m[13] + y, m[14] + z, from, to); }
   const R = (Math.abs(m[0]) + Math.abs(m[1]) + Math.abs(m[2]) + Math.abs(m[4]) + Math.abs(m[5]) + Math.abs(m[6]) + Math.abs(m[8]) + Math.abs(m[9]) + Math.abs(m[10])) / 2, cx = o.x - m[12], cy = o.y - m[13], cz = o.z - m[14], along = -(cx * d.x + cy * d.y + cz * d.z); if (along < from - R || along > to + R || cx * cx + cy * cy + cz * cz - along * along > R * R) return false;
   const bx = m[5] * m[10] - m[6] * m[9], by = m[6] * m[8] - m[4] * m[10], bz = m[4] * m[9] - m[5] * m[8], det = m[0] * bx + m[1] * by + m[2] * bz; if (Math.abs(det) < 1e-9) return false;
   T0 = from; T1 = to; let px = 0, vx = 0, py = 0, vy = 0;
@@ -23,7 +23,17 @@ function piece(o, d, m, taper, from, to) {
     const p = (x * cx + y * cy + z * cz) / det, v = (x * d.x + y * d.y + z * d.z) / det; if (k === 0) { px = p; vx = v; } if (k === 1) { py = p; vy = v; }
     if (Math.abs(v) < 1e-9) { if (Math.abs(p) > .5) return false; continue; } let a = (-.5 - p) / v, b = (.5 - p) / v; if (a > b) { const t = a; a = b; b = t; } if (a > T0) T0 = a; if (b < T1) T1 = b; if (T0 > T1) return false;
   }
-  return !taper || Math.abs(px + vx * T0) <= .5 * (1 - taper * (py + vy * T0 + .5)) + .01;
+  // Both sloping faces constrain the interval. A ray outside the
+  // gable at box entry can still enter the roof further along the ray.
+  if (taper) for (let side=-1;side<=1;side+=2) {
+    const distance = .5*(1-taper*(py+.5))-side*px;
+    const rate = side*vx+.5*taper*vy;
+    if (Math.abs(rate)<1e-9) { if (distance < -1e-7) return false; continue; }
+    if (rate>0) T1 = Math.min(T1,distance/rate);
+    else T0 = Math.max(T0,distance/rate);
+    if (T0>T1+1e-7) return false;
+  }
+  return true;
 }
 const len = (m, k) => Math.hypot(m[k], m[k + 1], m[k + 2]);
 // Too thin to stop a beam: rails, wires, poles. They burn off as it passes.
@@ -70,6 +80,9 @@ export const Strike = {
       best = T0; H.wreck = f; H.v = H.b = H.body = H.piece = null; H.id = -1;
       this.rayKind = 5;
     }
+    // The traversal order within a spatial bucket is arbitrary. Resolve
+    // thin trim only after terrain, wrecks and moving sections have clipped it.
+    H.limit = best;
     return best;
   },
   // Step from cell to cell through one volume.
@@ -85,9 +98,11 @@ export const Strike = {
   pieces(v, o, d, start, best, H, b, body) {
     const B = v.boxes, F = v.from; for (let i = 0; i < B.length; i++) {
       if (F[i] === 0 && !body) continue; const m = B[i], P = v.in[i]; if (!piece(o, d, m, P.kind > 2 ? P.aT.array[v.slots[i] * 2] : 0, start, best)) continue;
-      if (thin(m)) { if (F[i] && H.thin && H.thin.length < 24) H.thin.push(v, F[i]); continue; }
+      if (thin(m)) { if (F[i] && H.thin) H.thin.push(v,F[i],T0); continue; }
       best = T0; H.v = v; H.id = -1; H.b = b; H.body = body; H.piece = F[i] || null;
-    } return best;
+    }
+    H.limit = best;
+    return best;
   },
   // Which living cell of a volume is closest to a point in the world?
   closest(v, p) { let best = -1, D = 1e9; const X = p.x - v.x + v.W / 2, Y = p.y - v.y, Z = p.z - v.z + v.D / 2; for (let j = 0, o = 0; j < v.ny; j++) { const dy = (j + .5) * 4 - Y; if (dy * dy > D) { o += v.nx * v.nz; continue; } for (let k = 0; k < v.nz; k++) for (let i = 0; i < v.nx; i++, o++) { if (!v.hp[o]) continue; const e = ((i + .5) * 5 - X) ** 2 + dy * dy + ((k + .5) * 5 - Z) ** 2; if (e < D) { D = e; best = o; } } } return best; },
@@ -130,7 +145,11 @@ export const Strike = {
   },
   // A blow landing exactly where a trace ended, whatever is there.
   strike(H, c, r, dmg, push, touched = null) {
-    let n = 0; for (let i = 0; i < H.thin.length; i += 2) this.peel(H.thin[i], H.thin[i + 1], c, push); this.chip = .5; if (H.body) return this.tear(H.body, c, r, dmg, push, touched);
+    let n = 0;
+    for (let i=0; i<H.thin.length; i+=3) {
+      if (H.thin[i+2]<=H.limit) this.peel(H.thin[i],H.thin[i+1],c,push);
+    }
+    this.chip = .5; if (H.body) return this.tear(H.body, c, r, dmg, push, touched);
     if (H.v && H.id < 0) { const id = H.v.alive > 0 ? this.closest(H.v, c) : -1; if (H.piece) n += this.peel(H.v, H.piece, c, push); if (id >= 0 && H.v.hp[id]) { const h = H.v.hp[id] - dmg; if (h <= 0) { this.kill(H.v, id, push); n++; } else H.v.hp[id] = Math.max(1, h); } }
     return n + this.damage(c, r, dmg, push, null, touched);
   },

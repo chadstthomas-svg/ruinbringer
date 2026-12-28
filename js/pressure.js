@@ -2,6 +2,7 @@
 // here equals the fighter's standing height. All motion is a pure function of the
 // local 3.3 second morph clock, including rewinds, pausing and dropped frames.
 import * as T from 'three';
+import {height as stature} from './lineage.js';
 const {sin,cos,PI,pow,abs,max,min}=Math,TAU=2*PI;
 const sat=x=>max(0,min(1,x));
 const ease=(a,b,x)=>{x=sat((x-a)/(b-a));return x*x*(3-2*x)};
@@ -123,7 +124,7 @@ function fronts(parent,U){
 
 // Broken rock is instanced once per actor. Elemental fragments and ordinary
 // stones use the same geometry but have different launch speeds and aspect.
-function grit(parent,U){
+function grit(parent,U,small){
   const N=112,geo=new T.OctahedronGeometry(1,0),p=geo.attributes.position;
   for(let i=0;i<p.count;i++){
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
@@ -162,7 +163,7 @@ function grit(parent,U){
       const y=y0+4*kick*b*(1-b)-b*b*(.39+.57*d);
       if(y<-.01)continue;
       const r=(.39+.41*m)*(1-.59*contract)+b*(.58+1.79*k);
-      const size=scale*life*ease(-.01,.05,y);
+      const size=scale*life*ease(-.01,.05,y)*(small ? .58 : 1);
       const slender=element?(ice?3.2:solar?3.86:water?2.4:1.6):.88;
       o.position.set(sin(a)*r,y,cos(a)*r);
       o.rotation.set(i+t*1.8+b*(7+m*9),a+d*4,.42*sin(t*9+i)+b*11);
@@ -430,7 +431,7 @@ function make(body){
   root.scale.setScalar(body.plan.h);
   const key=body.key,ice=key==='hrimnar',water=key==='nhalos',solar=key==='vespera';
   const U={colorA:body.u.uCol,colorB:{value:new T.Color(hues[key]??0xb9e5ff)}};
-  const B=brushes(root,U),D=clouds(root,U),R=grit(root,U),S=fronts(root,U);
+  const B=brushes(root,U),D=clouds(root,U),R=grit(root,U,!!stature[key]),S=fronts(root,U);
   return {root,paint(t,n){
     root.visible=true;
     const pass=t>=.78;

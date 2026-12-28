@@ -8,7 +8,7 @@ const here=process.argv[2];if(!here)throw Error('Provide a trusted game checkout
 const three=import.meta.resolve('three'),jolt=process.env.RUIN_JOLT_FILE?pathToFileURL(resolve(process.env.RUIN_JOLT_FILE)).href:pathToFileURL(resolve('node_modules/jolt-physics/dist/jolt-physics.wasm-compat.js')).href;
 registerHooks({resolve(s,c,n){let url=s==='three'?three:s.startsWith('https://cdn.jsdelivr.net/npm/jolt-physics@1.0.0/')?jolt:s.startsWith('three/addons/')?new URL('../examples/jsm/'+s.slice(13),three).href:null;return url?{url,shortCircuit:true}:n(s,c)}});
 const load=k=>import(pathToFileURL(resolve(here,'js',k+'.js')).href);
-const {World}=await load('destruct'),{loadJolt,joltInfo}=await load('physics'),{Pipeline}=await load('render');
+const {World}=await load('destruct'),{loadJolt,joltInfo}=await load('physics'),{Pipeline,bufferSize}=await load('render');
 assert(await loadJolt());
 const w=new World(new T.Scene(),{debris:450,slabs:60,phys:130});w.startPhysics();
 const f=w.phys,Q=new T.Quaternion(),A=f.boxShape(.7,.9,1),B=f.boxShape(.35,1.2,1.6);
@@ -34,9 +34,14 @@ function run(ao){
  for(let i=0;i<24;i++){p.size(i%2?1280:960,i%2?720:540);watch()}
  const old=p.sc,out={ao,initial,tracked:p.rts.length,calls,repeats};
  p.size(1280,720);out.kept=p.sc===old;
- p.size(2,100);const min=p.sc;p.size(318,199);out.minKept=p.sc===min&&p.w===320&&p.h===200;
- q.ao=!ao;p.size(318,199);out.aoUpdated=p.sc!==min&&!!p.aoT===!ao;
- const last=p.sc;q.msaa=4;p.size(318,199);out.samplesUpdated=p.sc!==last&&p.sc.samples===4;
+ // The shared scaler now owns the aspect-preserving floor. Verify reuse
+ // on both sides of a sub-floor resize and honor the exact canvas dimensions.
+ const low={dpr:.8,max:1.3e6};
+ const portrait=k=>p.size(...bufferSize(390,844,1,low,k));
+ portrait(.5);const min=p.sc;portrait(.55);
+ out.minKept=p.sc===min&&p.w===200&&p.h===433;
+ q.ao=!ao;portrait(.55);out.aoUpdated=p.sc!==min&&!!p.aoT===!ao;
+ const last=p.sc;q.msaa=4;portrait(.55);out.samplesUpdated=p.sc!==last&&p.sc.samples===4;
  out.pass=out.tracked===initial&&out.calls===24*initial&&!out.repeats&&out.kept&&out.minKept&&out.aoUpdated&&out.samplesUpdated;
  return out;
 }

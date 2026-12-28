@@ -1,4 +1,4 @@
-import {lineage,pacing,score,perform,intercept} from './lineage.js';
+import {lineage,pacing,score,perform,intercept,evading,hostileShot,homingTarget} from './lineage.js';
 // Techniques share the native damage, projectiles, targets and cooldown clock. Rivals cast them too (rival.js).
 import { Vector3 } from 'three';
 import { newHit } from './strike.js';
@@ -11,7 +11,7 @@ const row=(attack,special,attackText,specialText)=>({
 export const BOOK={...lineage(row),
   hrimnar:[
     row('Ice Fault','Rime Mantle','Split the ground in five rising strikes.','Block 160 damage for 4s. Blocked hits scatter ice around you.'),
-    row('Frostbite','Hoarfrost','Six eruptions slow rivals and delay enemy fire.','Block 235 damage for 5s. Counters chill nearby enemies.'),
+    row('Frostbite','Hoarfrost','Six eruptions slow rivals and delay army fire.','Block 235 damage for 5s. Counters chill nearby enemies.'),
     row('Split Shelf','Avalanche Guard','Seven eruptions branch to both sides and chill enemies.','Blast nearby foes on cast, then counter behind 315 armor for 6s.'),
     row('Continental Rift','Winter Reckoning','Eight forked ruptures launch grounded rivals.','Counter behind 420 armor for 7s. The shell explodes when it breaks or expires.')
   ],
@@ -23,9 +23,9 @@ export const BOOK={...lineage(row),
   ],
   nhalos:[
     row('Blood Tide','Undertow','Drain health through one tendril. Aim at a unit or rival.','Pull nearby units into a crushing well at your aim.'),
-    row('Cold Current','Maelstrom','Two tendrils drain health and slow their targets.','Drag enemies into the well and delay their attacks.'),
+    row('Cold Current','Maelstrom','Two tendrils drain health and slow their targets.','Pull enemies in, slow rival movement and delay army fire.'),
     row('Dredge','Eventide','Three tendrils drag prey closer as they feed.','Drag enemies together and bend hostile rounds into the well.'),
-    row('Blackwater','Hadal Collapse','Four tendrils pull prey and siphon health and energy.','Bend hostile rounds inward. An aftershock throws rivals away from the core.')
+    row('Blackwater','Hadal Collapse','Drain health. Wounded rivals transfer up to 3 energy per pulse.','Bend hostile rounds inward. An aftershock throws rivals away from the core.')
   ]
 };
 
@@ -41,7 +41,8 @@ const foes=f=>f.G.fighters.filter(u=>u!==f&&alive(u));
 const heal=(f,n)=>{if(alive(f))f.hp=Math.min(f.maxHp,f.hp+n)};
 const energy=(f,n)=>{f.energy=Math.min(100,f.energy+n)};
 const costKey=kind=>kind+'Cost', clockKey=kind=>kind+'Cd';
-const notify=(A,p)=>{A.fired=true;A.impact.copy(p);A.pulse++};
+const notify=(A,p)=>{A.contactTime??=A.t;A.fired=true;A.impact.copy(p);A.pulse++};
+export const rivalWindRate=.6;
 
 // Pick visible targets in a forward cone. A boss contributes only its best weak point.
 function seek(f,A,reach){
@@ -108,15 +109,20 @@ function impact(f,p,r,dmg,opts={}){
   const {G}=f, power=f.mul()*f.k.blast;
   const push=opts.dir?.clone().multiplyScalar(42)||null;
   G.world.damage(p,r,dmg*power*1.3,push);
-  G.army?.area(p,r,dmg*power,f);
+  G.army?.area(p,r,dmg*power,f,opts.hit);
   if(opts.chill)for(const u of crowd(f))if(alive(u)&&u.p.distanceTo(p)<r+10)chill(u,1.4);
   for(const u of foes(f)){
-    if(opts.hit?.has(u)||u.near(p)-u.plan.rad>r)continue;
+    if(evading(u)||opts.hit?.has(u)||u.near(p)-u.plan.rad>r)continue;
     opts.hit?.add(u);
-    const d=opts.dir||vec(p,u.pos).setY(0).normalize();
+    const d=opts.dir||vec(p,u.pos).setY(0);
+    if(!opts.dir){
+      if(opts.outward&&d.lengthSq()<1e-6)d.copy(opts.outward);
+      d.normalize();
+    }
     u.hurt(dmg*power*toll(u,f),d.clone(),false);
     if(!alive(u)||u.machine||u.morph)continue;
     if(opts.chill)chill(u,1.4);
+    if(opts.groundOnly&&(!u.grounded||u.pos.y-G.world.height(u.pos.x,u.pos.z)>.5))continue;
     if(opts.launch&&(u.ai||!u.fling))u.launch(d,opts.launch,73,f.boss?null:f,0); // the boss gets no free chase out of it
   }
 }
@@ -125,7 +131,7 @@ function fault(f,A){
   const n=A.form;
   while(A.pulse<A.points.length&&A.t>=A.wind+.10*A.pulse){
     const p=A.points[A.pulse];
-    const hit={hit:A.hit,dir:A.dir,chill:n>=1,launch:n===3?92:0};
+    const hit={hit:A.hit,dir:A.dir,chill:n>=1,launch:n===3?92:0,groundOnly:true};
     impact(f,p,A.radius,106+10*n,hit);
     f.G.world.phys?.kick(p,A.radius*1.25,25,new Vector3(0,24,0));
     if(n>=2)for(const s of [-1,1]){
@@ -145,12 +151,12 @@ function feathers(f,A){
     const i=A.pulse, lock=A.locks[i%A.locks.length],large=n===3&&i===count-1;
     const p=f.emit(v()),lead=A.points[i],d=vec(p,lead).normalize();
     if(!d.lengthSq())d.copy(A.dir);
-    if(lock&&alive(lock.u)){
+    // Keep both fans. Only the final locked flare takes the centre lane.
+    if(lock&&alive(lock.u)&&!large){
       d.applyAxisAngle(up,(i%2?-1:1)*Math.ceil(i/2)*.041);
       if(i>=first)d.y+=.13;
     }
-    const home=lock&&alive(lock.u)&&!lock.u.machine?
-      (lock.u.p?{get dead(){return !alive(lock.u)},center:o=>o.copy(lock.u.p)}:lock.u):null;
+    const home=lock&&!lock.u.machine?homingTarget(lock.u):null;
     const size=large?3.4:1.65;
     f.G.shots.push({kind:'bolt',skillFeather:true,p:p.addScaledVector(d,5),v:d.setLength(i<first?213:263),
       own:f,home,size,r:large?26:A.radius,dmg:(large?105:54)*f.mul()*f.k.beam,t:0,life:3.3,col:f.col.clone()});
@@ -178,7 +184,7 @@ function siphon(f,A){
     if(u&&alive(u)&&!u.machine)A.points[i].copy(u.p||center(u));
   }
   while(A.pulse<4&&A.t>=A.wind+A.pulse*.24){
-    let drained=0;
+    let drained=0,transfer=0;
     const taken=new Set();
     for(const end of A.points){
       const dir=vec(A.origin,end),len=Math.min(260+n*28,dir.length());
@@ -189,22 +195,29 @@ function siphon(f,A){
       end.copy(p);
       f.G.world.damage(p,A.radius,56*f.mul()*f.k.beam,dir.clone().multiplyScalar(-33));
       for(const u of [...foes(f),...crowd(f)]){
-        if(taken.has(u)||!alive(u)||u.morph)continue;
+        if(taken.has(u)||!alive(u)||u.morph||evading(u))continue;
         const dist=u.p?u.p.distanceTo(p)-4:u.near(p)-u.plan.rad;
         if(dist>A.radius)continue;
         taken.add(u);
         const before=u.hp,dmg=(23+3*n)*f.mul()*f.k.beam;
         if(u.p){u.hp-=dmg;if(u.hp<=0)f.G.army.kill(u,f)}
         else u.hurt(dmg*toll(u,f),dir,false);
-        drained+=Math.max(0,before-Math.max(0,u.hp));
+        const lost=Math.max(0,before-Math.max(0,u.hp));
+        drained+=lost;
+        // Only unshielded HP loss permits a transfer. One shared allowance
+        // per pulse, bounded by both meters even when several tendrils land.
+        if(n===3&&lost>0&&!u.p&&!u.machine&&u.energy>0){
+          const amount=Math.min(u.energy,3-transfer,Math.max(0,100-f.energy-transfer));
+          u.energy-=amount;
+          transfer+=amount;
+        }
         if(!alive(u))continue;
         if(n>0)chill(u,1.05);
         if(n>1)drag(u,f.pos,.29);
-        if(n===3&&!u.p&&!u.machine)u.energy=Math.max(0,u.energy-3);
       }
     }
     heal(f,Math.min(.016*f.maxHp,drained*.32));
-    if(n===3&&drained>0)energy(f,3);
+    if(transfer>0)energy(f,transfer);
     notify(A,A.points[0]);
   }
 }
@@ -240,7 +253,7 @@ function well(f,A,dt){
       drag(u,p,dt*(1.16+n*.25));
       if(n>=1)chill(u,.84);
     }
-    if(n>=2)for(const s of G.shots)if(s.own!==f&&s.p.distanceTo(p)<r){
+    if(n>=2)for(const s of G.shots)if(hostileShot(f,s)&&s.p.distanceTo(p)<r){
       s.home=null;
       const speed=s.v.length();
       s.v.lerp(vec(s.p,p).setLength(speed),Math.min(1,dt*7)).setLength(speed);
@@ -255,7 +268,9 @@ function well(f,A,dt){
     notify(A,p);
   }else if(n===3&&!A.echo&&A.t>=2.43){
     A.echo=true;
-    impact(f,p,r,58,{launch:148});
+    const outward=A.dir.clone().setY(0);
+    if(outward.lengthSq()<1e-6)outward.set(Math.sin(f.yaw),0,Math.cos(f.yaw));
+    impact(f,p,r,58,{launch:148,outward});
     notify(A,p);
   }
 }
@@ -308,9 +323,9 @@ export function stepTech(f,dt,I){
     }
     const A=q.active;
     if(!A)return I;
-    A.t+=f.ai&&A.t<A.wind?dt*.6:dt; // a rival winds up slower, so its move can be read and dodged
+    A.t+=f.ai&&A.t<A.wind?dt*rivalWindRate:dt; // a rival winds up slower, so its move can be read and dodged
     if(A.t>=A.wind){
-      if(!A.fired)G.audio.boom(.68);
+      if(!A.released){A.released=true;G.audio.boom(.68)}
       if(pacing[f.key])perform(f,A,dt,{foes,crowd,alive,chill,drag,center,impact,notify,heal,energy});
       else if(A.kind==='attack'){
         if(f.key==='hrimnar')fault(f,A);

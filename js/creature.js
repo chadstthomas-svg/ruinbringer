@@ -4,6 +4,7 @@ import {castBase,castLayer,markOpponent} from './cast.js';
 // The titans in motion: the skeleton, the skin shader, and the acting (walk, fly, aim, charge, strike). The bodies are built in titans.js.
 import * as THREE from 'three';
 import { SURF_GLSL } from './surfaces.js';
+import { aimLeadHand, dive } from './melee.js';
 import { act, pose, POSES } from './moves.js';
 import { BONES, PAR, PLANS, FORMS, geometry, growth, levels } from './titans.js';
 import { U, GLSL, clamp, damp, lerp, V3 } from './util.js';
@@ -53,13 +54,41 @@ function pitchFoot(world, foot, scale, ground, clearance) {
   foot.rotateX(-clamp(Math.atan2(toe - ground, reach), -.3, .58) * weight);
 }
 
+// Both the sun and beauty pass use the same pre-skin silhouette, including
+// the staggered silk fold. Full growth uses the authored vertex verbatim.
+function drape(sh, key, uGrow, wing) {
+  const silk = key === 'lyra';
+  if (uGrow) sh.uniforms.uGrow = uGrow;
+  if (silk) sh.uniforms.wing = wing;
+  const declarations = (uGrow ? 'attribute vec3 aRoot; uniform float uGrow;' : '') +
+    (silk ? 'uniform vec2 wing;' : '');
+  const pose = (uGrow ? 'if(uGrow<1.) transformed=mix(aRoot,position,uGrow);' : '') +
+    (silk ? `
+    float veil = smoothstep(.04,.31,wing.x)*(1.-smoothstep(.47,.71,wing.x));
+    float side = sign(position.x);
+    float leading = side*(wing.y==2.?-1.:1.);
+    float fold = veil*smoothstep(3.5,8.,-position.z)*smoothstep(5.,13.,abs(position.x));
+    float a = side*fold*(leading>0.?1.58:.5)*(.68+.11*wing.y);
+    vec2 hinge = vec2(3.1*side,-3.14);
+    if(fold>0.) transformed.xz = hinge + mat2(cos(a),-sin(a),sin(a),cos(a))*(transformed.xz-hinge);
+    ` : '');
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n'+declarations)
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n'+pose);
+}
+function shadowSkin(key, grow, wing) {
+  const depth = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
+  depth.onBeforeCompile = sh => drape(sh,key,grow,wing);
+  depth.customProgramCacheKey = () => 'drape'+!!grow+(key==='lyra');
+  return depth;
+}
 export class Body {
   constructor(key, tint) {
-    const plan = this.plan = PLANS[key]; this.u = { uCol: { value: new THREE.Color(tint ?? plan.col) }, uChg: { value: 0 }, uAura: { value: 0 }, uHit: { value: 0 }, uCrack: { value: plan.crack || 0 }, uSkin: { value: new THREE.Color(1, 1, 1) }, uGrow: { value: 0 } }; this.key = key; this.form = 0; this.extras = [];
+    const plan = this.plan = PLANS[key]; this.u = { wing: {value:new THREE.Vector2()}, uCol: { value: new THREE.Color(tint ?? plan.col) }, uChg: { value: 0 }, uAura: { value: 0 }, uHit: { value: 0 }, uCrack: { value: plan.crack || 0 }, uSkin: { value: new THREE.Color(1, 1, 1) }, uGrow: { value: 0 } }; this.key = key; this.form = 0; this.extras = [];
     const skinMat = this.skinMat = grow => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: plan.rough || .72, metalness: plan.metal || 0 }), uGrow = { value: 0 }; m.userData.grow = uGrow;
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, this.u, { uGrow }, { uTime: U.uTime, tNoise: U.tNoise, uWet: U.uWet, uSunDir: U.uSunDir, uSunCol: U.uSunCol, tC: U.tC, tD: U.tD, uAV: U.uAV }); const SK = 'S_' + (plan.skinTex || 'scales').toUpperCase(), ss = (plan.skinScale || .06).toFixed(4);
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGlow;attribute vec4 aBake;varying float vG;varying vec4 vBk;varying vec3 vR,vRN;' + (grow ? 'attribute vec3 aRoot;uniform float uGrow;' : '')).replace('#include <begin_vertex>', '#include <begin_vertex>\nvG=aGlow;vBk=aBake;vR=position;vRN=normal;' + (grow ? 'transformed=mix(aRoot,position,uGrow);' : ''));
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGlow;attribute vec4 aBake;varying float vG;varying vec4 vBk;varying vec3 vR,vRN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG=aGlow;vBk=aBake;vR=position;vRN=normal;');
+      drape(sh,key,grow?uGrow:null,this.u.wing);
       const rep = { common: `#include <common>\nvarying float vG;varying vec4 vBk;varying vec3 vR,vRN;uniform vec3 uCol,uSkin,uSunDir,uSunCol;uniform float uChg,uAura,uHit,uCrack,uWet;${GLSL.common}${SURF_GLSL}
           // Skin read from three sides; the slope comes back as a direction in the body's own space.
           Surf skin(float s,out vec3 dn){vec3 w=abs(normalize(vRN));w=pow(w,vec3(5.));w/=w.x+w.y+w.z;Surf a=surfAt(${SK},vR.zy*s),b=surfAt(${SK},vR.xz*s),c=surfAt(${SK},vR.xy*s);dn=vec3(0.,a.n.y,a.n.x)*w.x+vec3(b.n.x,0.,b.n.y)*w.y+vec3(c.n.x,c.n.y,0.)*w.z;return Surf(a.c*w.x+b.c*w.y+c.c*w.z,a.r*w.x+b.r*w.y+c.r*w.z,vec2(0.),a.ao*w.x+b.ao*w.y+c.ao*w.z);}
@@ -93,10 +122,25 @@ export class Body {
         normal_fragment_maps: `{vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),r1=cross(sy,normal),r2=cross(normal,sx);float dt=dot(sx,r1);vec3 g=sign(dt)*(dFdx(B_)*r1+dFdy(B_)*r2);normal=normalize(abs(dt)*normal-g);normal=bend(normal,-vViewPosition,D_);}`,
         emissivemap_fragment: 'float rim=pow(1.-clamp(dot(normalize(vNormal),normalize(vViewPosition)),0.,1.),2.6);totalEmissiveRadiance+=E_+uCol*rim*(uChg*.5+uAura*2.2)+vec3(1.,.25,.12)*uHit*(.35+rim*2.);' };
       for (const [k, v] of Object.entries(rep)) sh.fragmentShader = sh.fragmentShader.replace(`#include <${k}>`, v);
+      if (['lyra','kest','orren'].includes(key)) {
+        const silk = key === 'lyra';
+        if (silk) sh.fragmentShader='uniform vec2 wing;\n'+sh.fragmentShader;
+        const pattern = silk ? `
+          // The two iris inlays pick up the reveal in succession.
+          float dtWing = wing.x-(vR.x<0.?.071:0.);
+          float spot = smoothstep(.515,.628,dtWing)*(1.-smoothstep(.748,.904,dtWing));
+          outgoingLight += uCol*spot*smoothstep(6.,10.,-vR.z)*smoothstep(.29,.4,vG)*1.4;
+        ` : '';
+        sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', pattern+`
+          float deficit = 1.-smoothstep(.009,.14,dot(outgoingLight,vec3(.21,.72,.07)));
+          float gain = deficit*(1.-smoothstep(140.,500.,length(vViewPosition)));
+          outgoingLight += gain*min(vec3(.085),.087*diffuseColor.rgb+vec3(.013,.019,.024)*(.25+rim));
+          #include <opaque_fragment>`);
+      }
     }; m.customProgramCacheKey = () => 'body' + key + grow; return m; }, m = skinMat(false);
     this.b = {}; const list = BONES.map(n => { const o = new THREE.Bone(); o.name = n; this.b[n] = o; return o; });
     for (const n of BONES) { const p = plan.j[n], q = PAR[n] ? plan.j[PAR[n]] : [0, 0, 0]; this.b[n].position.set(p[0] - q[0], p[1] - q[1], p[2] - q[2]); this.b[n].rotation.order = 'YXZ'; if (PAR[n]) this.b[PAR[n]].add(this.b[n]); }
-    this.group = new THREE.Group(); this.mesh = new THREE.SkinnedMesh(castBase(key), m); this.lod = 0; this.ball = new THREE.Sphere(new THREE.Vector3(0, plan.h * .5, 0), plan.h * (key==="vespera"?1.85:1.35)); this.mesh.castShadow = this.mesh.receiveShadow = true; this.level(this.mesh); this.mesh.add(this.b.hips); this.group.add(this.mesh); this.group.updateMatrixWorld(true); this.mesh.bind(new THREE.Skeleton(list)); markOpponent(this,tint);
+    this.group = new THREE.Group(); this.mesh = new THREE.SkinnedMesh(castBase(key), m); this.lod = 0; this.ball = new THREE.Sphere(new THREE.Vector3(0, plan.h * .5, 0), plan.h * (key==="vespera"?1.85:1.35)); this.mesh.castShadow = this.mesh.receiveShadow = true; if (key==='lyra') this.mesh.customDepthMaterial=shadowSkin(key,null,this.u.wing); this.level(this.mesh); this.mesh.add(this.b.hips); this.group.add(this.mesh); this.group.updateMatrixWorld(true); this.mesh.bind(new THREE.Skeleton(list)); markOpponent(this,tint);
     // a skin of flame that streams up off the body: power made visible
     const au = this.au = { uP: { value: 0 }, uCol: this.u.uCol, uTime: U.uTime, tNoise: U.tNoise }; const am = new THREE.ShaderMaterial({ uniforms: au, transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending,
       vertexShader: `#include <common>\n#include <skinning_pars_vertex>\nuniform float uP,uTime;uniform sampler2D tNoise;varying vec3 vN,vV;varying float vY,vF;void main(){vec3 objectNormal=normal;#include <skinbase_vertex>
@@ -113,7 +157,7 @@ vec3 N=normalize(objectNormal);float k=uP*(1.1+4.6*vF*vF);transformed+=N*k+vec3(
   shade(on) { for (const m of [this.mesh, ...this.extras, this.badge]) if(m) m.geometry = m.userData.lv[on ? 2 : this.lod]; }
   level(m) { m.userData.lv = levels(m.geometry); m.geometry = m.userData.lv[this.lod]; m.frustumCulled = true; m.boundingSphere = this.ball; }
   // Sprout the parts for every form up to this one; they grow out over the next moments.
-  setForm(n) { for (let i = this.form + 1; i <= n; i++) { const F = FORMS[this.key][i]; if (!F.add) continue; const e = new THREE.SkinnedMesh(castLayer(this.key, i), this.skinMat(true)); e.castShadow = true; this.level(e); this.mesh.add(e); e.bind(this.mesh.skeleton, this.mesh.bindMatrix); this.extras.push(e); } this.form = n; }
+  setForm(n) { for (let i = this.form + 1; i <= n; i++) { const F = FORMS[this.key][i]; if (!F.add) continue; const e = new THREE.SkinnedMesh(castLayer(this.key, i), this.skinMat(true)); e.castShadow = e.receiveShadow = true; e.customDepthMaterial=shadowSkin(this.key,e.material.userData.grow,this.u.wing); this.level(e); this.mesh.add(e); e.bind(this.mesh.skeleton, this.mesh.bindMatrix); this.extras.push(e); } this.form = n; }
   glowUp(dt, power) { const F = FORMS[this.key][this.form], u = this.u, k = 1 - Math.exp(-2.4 * dt); for (const e of this.extras) { const g = e.material.userData.grow; g.value = Math.min(1, g.value + dt * .75); } u.uCrack.value = lerp(u.uCrack.value, (this.plan.crack || 0) + F.ck * .55, k); const s = u.uSkin.value; s.r = lerp(s.r, F.skin[0], k); s.g = lerp(s.g, F.skin[1], k); s.b = lerp(s.b, F.skin[2], k); this.au.uP.value = damp(this.au.uP.value, power, 5, dt); this.aura.visible = this.au.uP.value > .03; }
   // s: what the fighter is doing. Sets target joint angles; the joints ease towards them.
   animate(dt, s, world) {
@@ -142,9 +186,9 @@ vec3 N=normalize(objectNormal);float k=uP*(1.1+4.6*vF*vF);transformed+=N*k+vec3(
     if (s.stag > 0) { T.spine[0] -= .4 * s.stag; T.neck[0] -= .3 * s.stag; T.chest[1] += .3 * s.stag; arms((d, k) => { T['arm' + d][2] = k * .8 * s.stag; }); }
     if (s.roar > 0) { T.neck[0] = -.4; T.head[0] = -.4; T.jaw[0] = .75; T.chest[0] = -.2; arms((d, k) => { T['arm' + d][2] = k * .5; T['arm' + d][0] = .3; }); }
     if (s.dead) { T.spine[0] = .5; T.neck[0] = .5; T.head[0] = .4; T.legL[0] = T.legR[0] = -.9; T.shinL[0] = T.shinR[0] = 1.7; arms((d, k) => { T['arm' + d][0] = .1; }); }
-    if (s.rush) pose(T, POSES.ram[1], s.side, 1); if (s.wind > 0) pose(T, POSES.wind[1], s.side, clamp(s.wind * 5)); if (s.grab) pose(T, POSES.hold[1], s.side, 1); let spun = 0; if (s.melee > 0 && s.mv) { spun = act(T, s.mv, 1 - s.melee, s.side); if (titan && s.mv === 'spin') for (let i = 0; i < 7; i++) T['t' + i][1] = s.side * .16; }
+    if (s.rush) pose(T, POSES.ram[1], s.side, 1); if (s.wind > 0) pose(T, POSES.wind[1], s.side, clamp(s.wind * 5)); if (s.grab) pose(T, POSES.hold[1], s.side, 1); let spun = 0; if (s.melee > 0 && s.mv) { spun = act(T, s.mv, 1 - s.melee, s.side, s.lowAim, p.hover); if (titan && s.mv === 'spin') for (let i = 0; i < 7; i++) T['t' + i][1] = s.side * .16; }
     direct(this,s); if(s.tech)gesture(this,s); const sp = s.tech ? 30 : s.morph ? 18 : s.melee > 0 && s.mv || s.rush ? 24 : s.stomp > 0 || s.firing ? 15 : 8.5; for (const n of BONES) { const o = this.c[n], t = T[n]; for (let i = 0; i < 3; i++) o[i] = damp(o[i], t[i], sp, dt); this.b[n].rotation.set(o[0], o[1], o[2]); }
-    this.b.hips.rotation.y += spun; this.b.hips.position.y = this.hipY + (air ? S(tm * 1.6) * .8 : 0);
+    this.b.hips.rotation.y += spun; this.b.hips.position.y = this.hipY + (air ? S(tm * 1.6) * .8 : 0) - dive(s, p);
     if (!air && world) {
       this.swing = s.stomp || s.melee || s.tech || s.rush || s.morph ? 1 : clamp(m * 4);
       this.plant(world);
@@ -157,6 +201,7 @@ vec3 N=normalize(objectNormal);float k=uP*(1.1+4.6*vF*vF);transformed+=N*k+vec3(
       this.mesh.position.set(0, this.lift, 0);
       this.mesh.updateMatrixWorld(true);
     }
+    if (s.lowTarget && s.melee > 0) aimLeadHand(this, s);
   }
   plant(world, repeat = false) {
     // Restore the animated pose before solving a second time after a late impact.
@@ -178,5 +223,5 @@ vec3 N=normalize(objectNormal);float k=uP*(1.1+4.6*vF*vF);transformed+=N*k+vec3(
     this.mesh.updateMatrixWorld(true);
   }
   point(name, x, y, z, out) { return out.set(x, y, z).applyMatrix4(this.b[name].matrixWorld); }
-  dispose() { clearAscent(this);this.aura.material.dispose(); this.extras.forEach(e => e.material.dispose()); this.mesh.material.dispose(); this.mesh.skeleton.dispose(); }
+  dispose() { clearAscent(this);this.aura.material.dispose(); this.mesh.customDepthMaterial?.dispose(); this.extras.forEach(e => {e.customDepthMaterial.dispose();e.material.dispose();}); this.mesh.material.dispose(); this.mesh.skeleton.dispose(); }
 }
