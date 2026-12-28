@@ -25,30 +25,92 @@ function buttons(p) {
   b.push([7, 0, 1].includes(k), [3, 4, 5].includes(k), [5, 6, 7].includes(k), [1, 2, 3].includes(k), down(p.buttons[12])); return b;
 }
 
+// Reserve existing owners before filling in new actions. The legacy roster
+// did not own the two horizontal D-pad buttons.
+export function bindings(saved, count=16) {
+  const map = {}, used = new Set(), src = saved || {};
+  const valid = i => Number.isInteger(i) && i>=0 && i<count && !used.has(i);
+  for (const [id] of ACTIONS) {
+    if (valid(src[id])) { map[id] = src[id]; used.add(src[id]); }
+  }
+  for (const [id,,def] of ACTIONS) if (!(id in map) && valid(def)) {
+    map[id] = def; used.add(def);
+  }
+  for (const [id] of ACTIONS) if (!(id in map)) {
+    let i = 0;
+    while (i<Math.min(count,16) && used.has(i)) i++;
+    map[id] = i<Math.min(count,16) ? i : -1;
+    if (map[id]>=0) used.add(i);
+  }
+  return map;
+}
+
 export class Pad {
   constructor(saved, onSave) {
-    this.save = onSave; this.map = Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])); this.rumbleOn = true; this.names = 'auto'; this.far = [0, 0, 0, 0, 0, 0]; if (saved) { for (const a of ACTIONS) if (Number.isInteger(saved.map && saved.map[a[0]])) this.map[a[0]] = saved.map[a[0]]; if (saved.rumble === false) this.rumbleOn = false; if (NAMES[saved.names]) this.names = saved.names; if (!saved.v && ACTIONS.every(a => this.map[a[0]] === OLD[a[0]])) this.map = Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])); }
+    this.save = onSave;
+    const legacy = !saved?.v && Object.keys(OLD).every(id => saved?.map?.[id]===OLD[id]);
+    this.profile = bindings(legacy ? null : saved?.map,18);
+    this.map = {...this.profile};
+    this.rumbleOn = saved?.rumble !== false;
+    this.names = Object.hasOwn(NAMES,saved?.names) ? saved.names : 'auto';
+    this.far = [0,0,0,0,0,0];
+    this.suppressed = new Set();
+    this.notice = '';
+    if (saved && (saved.v!==3 || ACTIONS.some(([id])=>saved.map?.[id]!==this.map[id]))) this.store();
     this.idx = -1; this.pad = null; this.active = false; this.prev = {}; this.held = {}; this.hit = {}; this.lx = this.ly = this.rx = this.ry = 0; this.wait = null; this.rep = 0; this.dir = ''; this.quakeT = 0; this.blocked = false; this.kind = 'xbox';
   }
-  store() { this.save({ v: 2, map: this.map, rumble: this.rumbleOn, names: this.names }); }
-  reset() { this.map = Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])); this.store(); }
-  name(i) { return NAMES[this.style][i] || 'Button ' + (i + 1); }
+  store(edit=false) {
+    if (edit) this.profile = bindings(this.map,18);
+    this.map = bindings(this.profile,this.b?.length ?? 18);
+    this.save({v:3, map:{...this.profile}, rumble:this.rumbleOn, names:this.names});
+  }
+  reset() { this.profile = bindings(); this.store(); }
+  name(i) { return i<0 ? 'Unbound' : NAMES[this.style][i] || 'Button ' + (i+1); }
+  cancelBinding() {
+    if (!this.wait) return;
+    this.wait = null;
+    this.notice = 'Button change canceled.';
+  }
+  releaseFirst() {
+    this.b?.forEach((v,i)=>{if(v)this.suppressed.add(i)});
+    this.held = {}; this.hit = {};
+  }
   get style() { return this.names === 'auto' ? this.kind : this.names; }
   label(a) { return this.name(this.map[a]); }
   title() { if (this.blocked) return 'This browser or page does not allow controllers.'; if (!this.pad) return 'No controller seen yet. Plug one in, click this page, then press any button on it.'; const n = this.pad.id.replace(/\s*\((STANDARD GAMEPAD|Vendor|.*Vendor:).*$/i, '').trim(); return `${n || 'Controller'} connected${this.style === 'lite' && !/lite/i.test(n) ? ', shown as an 8BitDo Lite 2' : ''}.`; }
   // Read the pads. Returns true when something changed that menus should redraw for.
   poll(dt) {
-    let l; try { l = navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected) : []; } catch { this.blocked = true; return false; }
-    const was = this.pad && this.pad.id, on = buttons; let cur = null;
+    let l; try { l = navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected) : []; } catch { this.blocked = true; l = []; }
+    const was = this.pad, on = buttons;
+    let cur = null;
+    this.lost = !!was && !l.some(p=>p.index===was.index && p.id===was.id);
+    if (this.lost) { this.cancelBinding(); this.active = false; this.prev = {}; this.suppressed.clear(); }
+    for (const i in this.prev) if (!l.some(p=>p.index===+i)) delete this.prev[i];
     for (const p of l) { const b = on(p), o = this.prev[p.index]; if (!o) { this.prev[p.index] = b; if (b.some(Boolean)) { this.idx = p.index; this.active = true; } continue; } if (b.some((v, i) => v && !o[i]) || p.axes.slice(0, 4).some(a => Math.abs(a) > .55 && Math.abs(a) <= 1.01)) { this.idx = p.index; if (b.some((v, i) => v && !o[i])) this.active = true; } }
     cur = l.find(p => p.index === this.idx) || l[0] || null; this.pad = cur; this.held = {}; this.hit = {}; this.raw = -1; this.dx = this.dy = 0;
-    if (!cur) { const lost = !!was; this.lx = this.ly = this.rx = this.ry = 0; this.active = false; this.lost = lost; return lost; }
+    if (!cur) {
+      this.lx = this.ly = this.rx = this.ry = 0;
+      this.active = false; this.b = this.o = null; this.step = this.dir = '';
+      this.map = {...this.profile};
+      return this.lost;
+    }
     this.idx = cur.index; this.kind = brand(cur.id); const b = on(cur), o = this.prev[cur.index] || b; for (const p of l) if (p !== cur) this.prev[p.index] = on(p); this.prev[cur.index] = b; for (let i = 0; i < b.length; i++) if (b[i] && !o[i] && this.raw < 0) this.raw = i;
     const ax = cur.axes, right = this.right(cur, b), stick = (x, y) => { x = x || 0; y = y || 0; const m = Math.hypot(x, y), k = m < .16 || m > 2 ? 0 : Math.min(1, (m - .16) / .8) / m; return [x * k, y * k]; }; [this.lx, this.ly] = stick(ax[0], ax[1]); [this.rx, this.ry] = stick(ax[right[0]], ax[right[1]]);
-    for (const a in this.map) { const i = this.map[a]; this.held[a] = !!b[i]; this.hit[a] = !!b[i] && !o[i]; }
+    const changed = cur.id!==was?.id || cur.index!==was?.index || b.length!==this.b?.length;
+    if (changed) {
+      this.map = bindings(this.profile,b.length);
+      this.suppressed.clear();
+      b.forEach((v,i)=>{if(v)this.suppressed.add(i)});
+    }
+    for (const i of this.suppressed) if (!b[i]) this.suppressed.delete(i);
+    for (const a in this.map) {
+      const i = this.map[a];
+      this.held[a] = !!b[i] && !this.suppressed.has(i);
+      this.hit[a] = this.held[a] && !o[i];
+    }
     this.b = b; this.o = o; // directions with key repeat, for menus
     const d = b[12] || this.ly < -.6 ? 'up' : b[13] || this.ly > .6 ? 'down' : b[14] || this.lx < -.6 ? 'left' : b[15] || this.lx > .6 ? 'right' : ''; this.step = ''; if (d !== this.dir) { this.dir = d; this.step = d; this.rep = .42; } else if (d && (this.rep -= dt) < 0) { this.rep = .13; this.step = d; } if (this.step) this.active = true;
-    return cur.id !== was;
+    return changed;
   }
   // Which axes the right stick is on. Unmapped pads differ, so watch which ones move while no trigger is down.
   right(p, b) {

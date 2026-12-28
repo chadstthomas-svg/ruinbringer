@@ -18,7 +18,7 @@ import { SCENARIOS } from './scenarios.js';
 import { gather, CITIES } from './real.js';
 import { Pad, ACTIONS, KINDS } from './pad.js';
 import { Title, TITLE } from './title.js';
-import { CHAPTERS, MISSIONS, UPGRADES, MAX, Progress, cloud, mission, stage } from './campaign.js';
+import { CHAPTERS, MISSIONS, UPGRADES, MAX, Progress, cloud, browserCampaign, mission, stage } from './campaign.js';
 import { makeBoss } from './boss.js';
 import { showTech, practice, rivalMove } from './loadout.js';
 import { morphCam, projectPulse } from './direction.js';
@@ -33,7 +33,7 @@ const QUAL = {
 };
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('ruin.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('ruin.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const opt = Object.assign({ quality: 'medium', vol: .8, sens: 1, inv: false, body: 'titan', scene: 'random', diff: 1, place: 'city', god: false, army: true, riv: false, prac: false, mode: 'camp', mission: '' }, store.get('opt', {})), best = store.get('best', {}), save = () => store.set('opt', opt); if (!(opt.seed >= 0)) opt.seed = newSeed();
-const camp = new Progress({ get: () => store.get('camp', null), set: v => store.set('camp', v) }), inCamp = () => opt.mode === 'camp', sceneId = () => inCamp() ? picked() : opt.scene, picked = () => (camp.open(opt.mission) ? opt.mission : (opt.mission = camp.next));
+const camp = new Progress(browserCampaign()), inCamp = () => opt.mode === 'camp', sceneId = () => inCamp() ? picked() : opt.scene, picked = () => (camp.open(opt.mission) ? opt.mission : (opt.mission = camp.next));
 const cards = () => { const w = rollWorld(opt.seed); return [{ ...w, name: 'New World', brief: `${w.name}. ${w.text}` }, ...SCENARIOS]; }, LEAK = { water: [.6, .66, .7], melt: [.66, .74, .8], mud: [.42, .33, .24] };
 
 const pad = new Pad(store.get('pad', null), v => store.set('pad', v));
@@ -71,7 +71,10 @@ class Game {
   scenario(id) { if (id === 'title') return { ...TITLE }; if (/^c\d+m\d+$/.test(id)) return stage(id); if (id === 'random') return rollWorld(opt.seed); let s = SCENARIOS.find(x => x.id === id) || SCENARIOS[0]; if (s.id === 'free') { const ct = opt.place.startsWith('city:') && CITIES[opt.place.slice(5)] ? opt.place.slice(5) : null, o = ct ? { ...s, city: ct } : opt.place === 'random' ? rollWorld(opt.seed) : SCENARIOS.find(x => x.id === { city: 'downfall', harbor: 'harbor', desert: 'sands', alien: 'hive', noon: 'free' }[opt.place]) || s; s = { ...o, id: 'free', name: s.name, place: s.place, text: s.text, goal: s.goal, time: 0, army: s.army, targets: 0, rival: opt.riv }; } return s; }
   async load(id, menu) {
     this.loading = true; document.body.classList.add('busy'); const tick = async (t, p) => { $('loadt').textContent = t; $('loadb').style.width = p + '%'; await new Promise(r => setTimeout(r, 16)); }; $('load').hidden = false; await tick('Loading surfaces', 4); await loadSurfaces(this.q.tex || 1024, k => { $('loadb').style.width = 4 + k * 24 + '%'; }, this.q.anis); await tick('Starting physics', 28); if (!joltReady()) await Promise.race([loadJolt().catch(e => console.warn('Jolt did not load, using the simple solver', e)), new Promise(r => setTimeout(r, 15000))]);
-    this.clear(); const sc = this.sc = this.scenario(id), bio = BIOMES[sc.biome]; if (bio) { await setNature(this.renderer, bio.nat, bio.rock); sc.fluid = bio.fluid; } else await setNature(this.renderer, sc.kind === 'alien' ? 'soil' : 'grass', 'rock'); this.nature(bio, sc.look, sc.kind); this.look(sc.look, sc.kind === 'city', await this.sky.load(chooseSky(sc.look, sc.seed ?? 0))); this.audio.city = sc.kind === 'city'; this.seed = sc.seed ?? (Math.random() * 1e9) | 0; await tick('Reading the map', 33); const real = await gather(sc, this.seed); await tick(real.city ? 'Raising ' + real.city.name : 'Raising the world', 35); const W = this.world = buildWorld(this.scene, sc, this.seed, this.q, this.renderer, real); W.fx = this.fx; W.onCollapse = (b, com, n) => { if (b) { if (b.mark && this.state === 'play') { this.score += 5000; this.toast(b.mark + ' has fallen', ''); } if (b.target && !b.done) { b.done = true; this.toast(b.target === 'reactor' ? 'Reactor destroyed' : 'Hive core shattered', ''); this.blast(V3((b.x0 + b.x1) / 2, 14, (b.z0 + b.z1) / 2), 58, 150, this.player, { col: 0x66ccff }); } } else { const d = com.distanceTo(this.camera.position); this.audio.collapse(clamp(n / 500) * clamp(1.2 - d / 700)); this.shake(clamp(n / 700) * clamp(1 - d / 600)); } };
+    this.clear(); this.cancelInput(); const sc = this.sc = this.scenario(id), bio = BIOMES[sc.biome];
+    this.campaignTicket = !menu && sc.camp ? camp.ticket() : null;
+    this.outcome = this.payout = null; this.attemptTick = 0;
+    if (bio) { await setNature(this.renderer, bio.nat, bio.rock); sc.fluid = bio.fluid; } else await setNature(this.renderer, sc.kind === 'alien' ? 'soil' : 'grass', 'rock'); this.nature(bio, sc.look, sc.kind); this.look(sc.look, sc.kind === 'city', await this.sky.load(chooseSky(sc.look, sc.seed ?? 0))); this.audio.city = sc.kind === 'city'; this.seed = sc.seed ?? (Math.random() * 1e9) | 0; await tick('Reading the map', 33); const real = await gather(sc, this.seed); await tick(real.city ? 'Raising ' + real.city.name : 'Raising the world', 35); const W = this.world = buildWorld(this.scene, sc, this.seed, this.q, this.renderer, real); W.fx = this.fx; W.onCollapse = (b, com, n) => { if (b) { if (b.mark && this.state === 'play') { this.score += 5000; this.toast(b.mark + ' has fallen', ''); } if (b.target && !b.done) { b.done = true; this.toast(b.target === 'reactor' ? 'Reactor destroyed' : 'Hive core shattered', ''); this.blast(V3((b.x0 + b.x1) / 2, 14, (b.z0 + b.z1) / 2), 58, 150, this.player, { col: 0x66ccff }); } } else { const d = com.distanceTo(this.camera.position); this.audio.collapse(clamp(n / 500) * clamp(1.2 - d / 700)); this.shake(clamp(n / 700) * clamp(1 - d / 600)); } };
     W.onGroan = (p, n) => { const k = clamp(1.15 - p.distanceTo(this.camera.position) / 520); this.audio.creak(k); this.shake(.25 * k); };
     W.onImpact = (p, v, h, body, kind) => {
       const k = clamp(1 - p.distanceTo(this.camera.position) / 650);
@@ -108,38 +111,115 @@ class Game {
   }
 
   // ---------- rules ----------
-  onKillUnit(u) { this.kills = this.army.kills; this.addScore(400); if (this.sc.camp && this.player) this.player.gain(50); }
-  addScore(n) { this.comboT = 3; this.score += n * (1 + Math.min(4, Math.floor(this.comboN / 60) * .25)); }
-  onDown(f) { this.audio.roar(f.key, 1); this.slowT = 1.6; this.fx.shock(f.center(_a), 300, 2, 1.2); this.blast(f.center(V3()), 26, 60, f, {}); if (!this.ending) this.ending = { t: f.machine ? 7 : 2.6, win: f !== this.player }; }
-  progress() { const g = this.sc.goal, W = this.world; if (g.type === 'level') return [W.dead / W.total * 100 / g.pct, `${(W.dead / W.total * 100).toFixed(1)}% of ${g.pct}% levelled`]; if (g.type === 'targets') { const n = W.targets.filter(b => b.done).length; return [n / g.n, `${n} of ${g.n} ${this.sc.kind === 'alien' ? 'hive cores' : 'reactors'} destroyed`]; } if (g.type === 'army') return [this.kills / g.n, `${Math.min(this.kills, g.n)} of ${g.n} units destroyed`]; if (g.type === 'towers') return [W.levelled / g.n, `${Math.min(W.levelled, g.n)} of ${g.n} buildings toppled`]; if (g.type === 'survive') return [this.levelTime / g.sec, 'Stay standing']; if (g.type === 'rival' || g.type === 'boss') return [this.rival ? 1 - this.rival.hp / this.rival.maxHp : 0, `Defeat ${this.rival ? this.rival.title || this.rival.plan.name : 'your rival'}`]; return [0, `${(W.dead / W.total * 100).toFixed(1)}% levelled`]; }
-  finish(win) {
-    if (this.over || this.state !== 'play') return; this.over = true; this.state = 'end'; this.audio.quiet(); document.exitPointerLock && document.exitPointerLock(); const W = this.world, gt = this.sc.goal.type, pct = W.dead / W.total * 100, tl = gt === 'survive' ? this.player.hp / this.player.maxHp : gt === 'boss' ? clamp(1.25 - this.levelTime / 400) : this.sc.time ? clamp(1 - this.levelTime / this.sc.time) : clamp(1 - this.levelTime / 240), hp = this.player.hp / this.player.maxHp, v = (win ? .45 : 0) + tl * .3 + hp * .15 + Math.min(.2, pct / 150), q = this.sc.camp ? (gt === 'survive' ? clamp(pct / 20) : clamp(2 - this.levelTime / this.sc.par)) * .6 + hp * .4 : 0, rank = !win ? 'D' : this.sc.camp ? q > .88 ? 'S' : q > .68 ? 'A' : q > .45 ? 'B' : 'C' : v > .82 ? 'S' : v > .7 ? 'A' : v > .58 ? 'B' : 'C';
-    const k = this.sc.id, cm = this.sc.camp, sc = Math.round(this.score), first = cm && !camp.s.done[k], prev = cm ? (camp.s.done[k] || {}).score || 0 : best[k] || 0; if (sc > prev && !cm) { best[k] = sc; store.set('best', best); } $('endh').textContent = win ? 'Nothing left standing' : this.player.dead ? 'You fell' : 'Out of time'; if (win) $('endh').textContent = { rival: 'The city is yours', survive: 'Still standing', boss: (this.rival && this.rival.title) + ' is down', targets: 'Every target destroyed', army: 'The army is gone' }[this.sc.goal.type] || (cm ? 'Mission complete' : 'Nothing left standing'); $('rank').textContent = rank;
-    const pay = cm ? camp.award(k, win, rank, W.dead, sc) : 0; endUI(win, first); $('stats').innerHTML = [...(cm ? [['Destruction points', '+' + pay]] : []), ['Damage', this.money()], ['Levelled', pct.toFixed(1) + '%'], ['Towers down', W.levelled], ['Units destroyed', this.kills], ['Best chain', this.maxCombo], ['Final form', FORMS[this.player.key][this.player.form].name], ['Power level', powerLevel(this.player.xp).toLocaleString()], ['Score', sc.toLocaleString() + (sc > prev && prev ? ' (new best)' : '')]].map(([a, b]) => `<li><span>${a}</span><b>${b}</b></li>`).join(''); show('end');
+  onKillUnit(u) { if (this.outcome) return; this.kills = this.army.kills; this.addScore(400); if (this.sc.camp && this.player) this.player.gain(50); }
+  addScore(n) { if (this.outcome) return; this.comboT = 3; this.score += n * (1 + Math.min(4, Math.floor(this.comboN / 60) * .25)); }
+  onDown(f) {
+    // The sinking animation and its secondary blast must not alter the grade.
+    if (this.state==='play') this.lockResult(f!==this.player,f.machine ? 7 : 2.6);
+    this.audio.roar(f.key,1); this.slowT = 1.6;
+    this.fx.shock(f.center(_a),300,2,1.2);
+    this.blast(f.center(V3()),26,60,f,{});
   }
-  money() { const m = this.world.dead * 1.35; return m > 1000 ? '$' + (m / 1000).toFixed(2) + ' billion' : '$' + m.toFixed(0) + ' million'; }
+  lockResult(win,delay) {
+    const P = this.player, W = this.world, sc = this.sc;
+    // An exchange that kills both fighters on the same simulation tick is a loss.
+    // Later damage belongs to the ending. Settlement runs once after this tick.
+    if (this.outcome && (win || !this.outcome.win || this.outcome.tick!==this.attemptTick || this.payout)) return;
+    const time = this.levelTime, hp = clamp(P.hp/P.maxHp);
+    const pct = 100*W.dead/Math.max(W.total,1), goal = sc.goal.type;
+    const tl = goal==='survive' ? hp : goal==='boss' ? clamp(1.25-time/400) : clamp(1-time/(sc.time||240));
+    const value = .45+tl*.3+hp*.15+Math.min(.2,pct/150);
+    const grade = (goal==='survive' ? clamp(pct/20) : clamp(2-time/sc.par))*.6+hp*.4;
+    win = !!win && !P.dead;
+    const rank = !win ? 'D' : sc.camp ? grade>.88?'S':grade>.68?'A':grade>.45?'B':'C'
+      : value>.82?'S':value>.7?'A':value>.58?'B':'C';
+    this.outcome = Object.freeze({
+      tick:this.attemptTick, win, time, hp, rank, pct, dead:W.dead, towers:W.levelled,
+      fell:!!P.dead, score:Math.round(this.score), kills:this.kills, combo:this.maxCombo,
+      form:FORMS[P.key][P.form].name, xp:P.xp
+    });
+    this.ending = {t:delay,win};
+    this.cancelInput();
+  }
+  settle() {
+    if (this.payout) return this.payout;
+    const k = this.sc.id, cm = this.sc.camp, {win,rank,dead,score} = this.outcome;
+    const first = cm && !camp.s.done[k], prev = cm ? camp.s.done[k]?.score||0 : best[k]||0;
+    if (score>prev && !cm) { best[k]=score; store.set('best',best); }
+    const pay = cm ? camp.award(k,win,rank,dead,score,this.campaignTicket) : 0;
+    return this.payout = {prev,first,pay:Promise.resolve(pay).catch(()=>null)};
+  }
+  progress() { const g = this.sc.goal, W = this.world; if (g.type === 'level') return [W.dead / W.total * 100 / g.pct, `${(W.dead / W.total * 100).toFixed(1)}% of ${g.pct}% levelled`]; if (g.type === 'targets') { const n = W.targets.filter(b => b.done).length; return [n / g.n, `${n} of ${g.n} ${this.sc.kind === 'alien' ? 'hive cores' : 'reactors'} destroyed`]; } if (g.type === 'army') return [this.kills / g.n, `${Math.min(this.kills, g.n)} of ${g.n} units destroyed`]; if (g.type === 'towers') return [W.levelled / g.n, `${Math.min(W.levelled, g.n)} of ${g.n} buildings toppled`]; if (g.type === 'survive') return [this.levelTime / g.sec, 'Stay standing']; if (g.type === 'rival' || g.type === 'boss') return [this.rival ? 1 - this.rival.hp / this.rival.maxHp : 0, `Defeat ${this.rival ? this.rival.title || this.rival.plan.name : 'your rival'}`]; return [0, `${(W.dead / W.total * 100).toFixed(1)}% levelled`]; }
+  async finish(win) {
+    if (this.over || this.state!=='play') return;
+    if (!this.outcome) this.lockResult(win,0);
+    this.over = true; this.state = 'end'; this.audio.quiet();
+    if (document.pointerLockElement) document.exitPointerLock();
+    const result = this.outcome, {prev,first,pay} = this.settle();
+    const earned = await pay;
+    if (this.outcome!==result || this.state!=='end') return;
+    const {rank,pct,score} = result, cm = this.sc.camp;
+    const titles = {rival:'The city is yours',survive:'Still standing',boss:this.rival?.title+' is down',targets:'Every target destroyed',army:'The army is gone'};
+    $('endh').textContent = result.win ? titles[this.sc.goal.type] || (cm?'Mission complete':'Nothing left standing')
+      : result.fell ? 'You fell' : 'Out of time';
+    $('rank').textContent = rank;
+    endUI(result.win && earned!==null, first);
+    const rows = [
+      ['Damage',this.money()],['Levelled',pct.toFixed(1)+'%'],['Towers down',result.towers],
+      ['Units destroyed',result.kills],['Best chain',result.combo],['Final form',result.form],
+      ['Power level',powerLevel(result.xp).toLocaleString()],
+      ['Score',score.toLocaleString()+(score>prev && prev?' (new best)':'')]
+    ];
+    if (cm) rows.unshift(['Destruction points',earned===null?'Save changed':'+'+earned]);
+    $('stats').innerHTML = rows.map(([a,b])=>`<li><span>${a}</span><b>${b}</b></li>`).join('');
+    show('end');
+  }
+  money() {
+    const m = (this.outcome?.dead ?? this.world.dead)*1.35;
+    return m>1000 ? '$'+(m/1000).toFixed(2)+' billion' : '$'+m.toFixed(0)+' million';
+  }
 
   // ---------- each frame ----------
+  cancelInput() {
+    this.keys = {}; this.mouse = [false,false,false]; this.edge = {};
+    this.padRun = false; this.mash = 0;
+    pad.releaseFirst();
+    const p = this.player;
+    if (p) p.held = p.charge = p.bomb = p.deep = p.wind = p.gripT = p.wantHit = 0;
+  }
   input(dt) {
     const k = this.keys, e = this.edge, m = this.mouse, f = V3(Math.sin(this.yaw), 0, Math.cos(this.yaw)); let a = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), s = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0); const l = Math.hypot(a, s) || 1; a /= l; s /= l;
     const p = pad, h = p.held, t = p.hit; if (p.pad) { // controller: left stick moves by as much as it is pushed, right stick aims
       const mg = Math.hypot(p.lx, p.ly); if (mg > 0) { a = -p.ly; s = p.lx; } if (t.run) this.padRun = !this.padRun; if (mg < .3) this.padRun = false; const cv = v => v * (.35 + .65 * Math.abs(v)), sl = opt.sens * (this.player.beam ? .55 : 1) * (this.lockOn ? .6 : 1); this.yaw -= cv(p.rx) * 2.9 * sl * dt; this.pitch = clamp(this.pitch + cv(p.ry) * 1.9 * sl * dt * (opt.inv ? -1 : 1), -.85, 1.3); if (t.fire) e.m0 = true; if (t.melee) e.m2 = true; if (t.nova) e.KeyE = true; if (t.rage) e.KeyR = true; if (t.change) e.KeyT = true; if (t.signature) e.KeyZ = true; if (t.special) e.KeyX = true; }
     if (this.freeLook && !p.active) { const x = this.mx / innerWidth, y = this.my / innerHeight; if (x < .1 || x > .9) this.yaw -= Math.sign(x - .5) * dt * 1.7; if (y < .08 || y > .92) this.pitch = clamp(this.pitch + Math.sign(y - .5) * dt * .8, -.8, 1.25); }
-    practice(this, e); const I = { signature: !!e.KeyZ, special: !!e.KeyX, mx: f.x * a - f.z * s, mz: f.z * a + f.x * s, run: !!(k.ShiftLeft || k.ShiftRight || this.padRun), up: !!(k.Space || h.up), down: !!(k.KeyC || h.down), fire: !!(m[0] || h.fire), melee: !!e.m2, meleeHold: !!(m[2] || h.melee), nova: !!e.KeyE, power: !!(k.KeyQ || h.power), bomb: !!(k.KeyF || h.bomb), deep: !!(k.KeyG || h.deep), rage: !!e.KeyR, change: !!e.KeyT, aim: this.aim }; if (this.clashS && e.m0) this.mash = Math.min(2.6, (this.mash || 0) + .55); if (this.clashS) I.fire = false; this.edge = {}; return I;
+    practice(this, e); const I = { signature: !!e.KeyZ, special: !!e.KeyX, mx: f.x * a - f.z * s, mz: f.z * a + f.x * s, run: !!(k.ShiftLeft || k.ShiftRight || this.padRun), up: !!(k.Space || h.up), down: !!(k.KeyC || h.down), fire: !!(e.m0 || m[0] || h.fire), melee: !!e.m2, meleeHold: !!(m[2] || h.melee), nova: !!e.KeyE, power: !!(k.KeyQ || h.power), bomb: !!(k.KeyF || h.bomb), deep: !!(k.KeyG || h.deep), rage: !!e.KeyR, change: !!e.KeyT, aim: this.aim }; if (this.clashS && e.m0) this.mash = Math.min(2.6, (this.mash || 0) + .55); if (this.clashS) I.fire = false; this.edge = {}; return I;
   }
   frame(dt, still) {
     const W = this.world, P = this.player, cam = this.camera; if (!W || !P) return; const rdt = dt; if (this.slowT > 0) { this.slowT -= dt; dt *= .35; } if (this.stopT > 0) { this.stopT -= rdt; dt *= .05; } this.time += dt; U.uTime.value = this.time; const play = this.state === 'play' || this.state === 'end';
     if (!still) {
-      if (this.state === 'play' && !this.over) this.levelTime += dt;
-      const idle = { mx: 0, mz: 0, aim: _d.set(P.pos.x + Math.sin(this.time * .35) * 60, P.pos.y + 72, P.pos.z + 130).clone() }; P.update(dt, this.title ? this.title.input(dt) : this.state === 'play' ? this.input(dt) : idle);
+      this.attemptTick++;
+      if (this.state==='play' && !this.outcome) this.levelTime += dt;
+      const idle = { mx: 0, mz: 0, aim: _d.set(P.pos.x + Math.sin(this.time * .35) * 60, P.pos.y + 72, P.pos.z + 130).clone() }; P.update(dt, this.title ? this.title.input(dt) : this.state === 'play' && !this.outcome ? this.input(dt) : idle);
       if (this.rival && this.rival.machine) this.rival.update(dt, this.state === 'play'); else if (this.rival) this.rival.update(dt, this.state === 'play' ? this.rival.brain.think(dt, P, this.diff) : { mx: 0, mz: 0, aim: this.rival.I0.aim });
       if (this.fighters.length > 1 && play && this.rival.machine) this.rival.push(P); else if (this.fighters.length > 1 && play) { const [a, b] = this.fighters, dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d = Math.hypot(dx, dz) || 1, m = (a.plan.rad + b.plan.rad) * .95; if (d < m && Math.abs(a.pos.y - b.pos.y) < 50) { const q = (m - d) / 2 / d; a.pos.x -= dx * q; a.pos.z -= dz * q; b.pos.x += dx * q; b.pos.z += dz * q; } }
       if (this.army && play && !(this.sc.id === 'free' && !opt.army)) this.army.update(dt); this.stepCombat(dt);
       for (const f of this.fighters) f.refreshGround?.();
       W.update(dt);
-      if (W.killedNow) { const n = W.killedNow; W.killedNow = 0; if (play) { this.comboN += n; this.maxCombo = Math.max(this.maxCombo, this.comboN); this.addScore(n * 10); P.gain(n); if (!this.o9k && P.pl > 9000) { this.o9k = true; if (!P.morph) this.toast("It's over 9,000", 'Power level ' + P.pl.toLocaleString()); } if (P.rageT <= 0) P.rage = Math.min(100, P.rage + n * .0065); } } if (this.comboT > 0) { this.comboT -= dt; if (this.comboT <= 0) this.comboN = 0; }
+      if (W.killedNow) { const n = W.killedNow; W.killedNow = 0; if (this.state==='play' && !this.outcome) { this.comboN += n; this.maxCombo = Math.max(this.maxCombo, this.comboN); this.addScore(n * 10); P.gain(n); if (!this.o9k && P.pl > 9000) { this.o9k = true; if (!P.morph) this.toast("It's over 9,000", 'Power level ' + P.pl.toLocaleString()); } if (P.rageT <= 0) P.rage = Math.min(100, P.rage + n * .0065); } } if (this.comboT > 0) { this.comboT -= dt; if (this.comboT <= 0) this.comboN = 0; }
       if (Math.random() < dt * .8 * Math.min(1, W.levelled / 6)) { const b = W.buildings[(Math.random() * W.buildings.length) | 0]; if (b.down) this.fx.smoke(_a.set((b.x0 + b.x1) / 2, 8, (b.z0 + b.z1) / 2), 20, 2, .12, 9); }
-      if (this.state === 'play' && !this.over) { const [p] = this.progress(); if (p >= 1 && this.sc.goal.type !== 'rival' && this.sc.goal.type !== 'boss') { this.over = false; if (!this.ending) { this.slowT = 1; this.ending = { t: 2.2, win: true }; } } else if (this.sc.time && this.levelTime >= this.sc.time && !this.ending) this.finish(false); if (this.ending && (this.ending.t -= rdt) <= 0) this.finish(this.ending.win); }
+      if (this.state==='play' && !this.over) {
+        if (!this.outcome) {
+          const [p] = this.progress();
+          if (P.dead) this.lockResult(false,2.6);
+          else if (p>=1 && !['rival','boss'].includes(this.sc.goal.type)) {
+            this.slowT = 1; this.lockResult(true,2.2);
+          } else if (this.sc.time && this.levelTime>=this.sc.time) this.lockResult(false,0);
+        }
+        if (this.outcome) {
+          this.settle();
+          if ((this.ending.t-=rdt)<=0) this.finish(this.outcome.win);
+        }
+      }
     } else { P.update(.016, { mx: 0, mz: 0, aim: V3(P.pos.x, 60, P.pos.z + 100) }); if (this.rival && this.rival.machine) this.rival.update(.016, false); else if (this.rival) this.rival.update(.016, { mx: 0, mz: 0, aim: this.rival.I0.aim }); W.update(.016); }
     this.cam(dt); this.fx.update(dt, cam); this.audio.hold('leak', !!W.under && W.under.loud > .04 && this.state === 'play', W.under ? W.under.loud : 0); this.audio.hold('rain', !!this.sc.look.wet && this.state === 'play', 1); this.audio.hold('wind', this.state === 'play', .8); this.storm(dt); this.audio.mood(dt, this.state === 'menu' || this.title ? 1 : this.heat());
     if (this.state === 'menu' || this.title) U.uCut.value.w = 0; else U.uCut.value.set(P.pos.x, P.pos.y + P.plan.h * .5, P.pos.z, (P.morph ? 40 : 24) * P.sc);
@@ -194,8 +274,11 @@ Object.assign(Game.prototype, Combat);
 function padFrame(dt) {
   const ch = pad.poll(dt); if (ch) drawPad(); if (document.body.classList.contains('pad') !== pad.active) { document.body.classList.toggle('pad', pad.active); drawPad(); }
   if (!$('help').hidden) litPad();
-  if (pad.wait) { if (pad.raw >= 0) { const a = pad.wait, old = pad.map[a], other = ACTIONS.find(x => x[0] !== a && pad.map[x[0]] === pad.raw); if (other) pad.map[other[0]] = old; pad.map[a] = pad.raw; pad.wait = null; pad.store(); drawPad(); const b = $('padmap').querySelector(`[data-a=${a}]`); b && b.focus({ focusVisible: true }); } return; }
-  if (!pad.pad) { if (pad.lost) { pad.lost = false; if (G.state === 'play') pause(); } return; }
+  if (pad.lost) { if (G.state==='play') pause(); return; }
+  if (pad.wait && $('help').hidden) pad.cancelBinding();
+  if (pad.wait && pad.raw===1 && !pad.bindBack) { $('helpx').click(); return; }
+  if (pad.wait) { if (pad.raw >= 0) { const a = pad.wait, old = pad.map[a], other = ACTIONS.find(x => x[0] !== a && pad.map[x[0]] === pad.raw); if (other) pad.map[other[0]] = old; pad.map[a] = pad.raw; pad.wait = null; pad.store(true); pad.notice = pad.label(a) + ' assigned to ' + ACTIONS.find(x=>x[0]===a)[1] + '.'; drawPad(); const b = $('padmap').querySelector(`[data-a=${a}]`); b && b.focus({ focusVisible: true }); } return; }
+  if (!pad.pad) return;
   if (G.state === 'play') { if (pad.hit.pause) pause(); else if (pad.hit.hide) $('hud').classList.toggle('off'); else { const P = G.player; pad.feel(dt, G.shakeA, P ? Math.max(P.charge, P.bomb, P.deep, P.beam ? 1 : 0) : 0); } return; }
   { const any = !!pad.b && pad.b.some(Boolean), hit = any && !G.anyP; G.anyP = any; if (G.title && !$('title').hidden && G.title.phase !== 'hold') { if (hit) onTitle(pad.b[1] && !pad.o[1]); return; } }
   const id = screens.find(s => !$(s).hidden); if (!id || busy) return; const r = pad.nav($(id)); if (r === 'back') { if (id === 'help') $('helpx').click(); else if (id === 'ups') $('upx').click(); else if (id === 'menu') opening(); else if (id === 'pause') resume(); else if (id === 'end') toMenu(); } else if (r === 'start') { if (id === 'pause') resume(); else if (id !== 'help' && id !== 'ups') (id === 'end' ? $('end').querySelector('.main') : $({ title: 'enter', menu: 'go' }[id])).click(); }
@@ -206,18 +289,28 @@ function litPad() {
   $('lsk').setAttribute('transform', `translate(${pad.lx * 7} ${pad.ly * 7})`); $('rsk').setAttribute('transform', `translate(${pad.rx * 7} ${pad.ry * 7})`);
 }
 function drawPad() {
-  $('padst').textContent = pad.title(); $('padmap').innerHTML = ACTIONS.map(([k, n]) => `<button data-a="${k}"><span>${n}</span><b>${pad.wait === k ? 'Press a button' : pad.label(k)}</b></button>`).join(''); $('rum').checked = pad.rumbleOn; $('pnames').value = pad.names; $('padhint').textContent = `Left stick moves, right stick aims. In menus, ${pad.name(0)} selects and ${pad.name(1)} goes back. To change a button, pick an action, then press the button you want.`; $('padpic').hidden = pad.style !== 'lite'; const K = k => `<kbd>${pad.label(k)}</kbd>`;
+  $('padst').setAttribute('role','status');
+  $('padst').textContent = [pad.title(),pad.notice,Object.values(pad.map).includes(-1) ? 'Unbound actions need a button. Select an action below.' : ''].join(' ');
+   $('padmap').innerHTML = ACTIONS.map(([k, n]) => `<button data-a="${k}"><span>${n}</span><b>${pad.wait === k ? 'Press a button' : pad.label(k)}</b></button>`).join(''); $('rum').checked = pad.rumbleOn; $('pnames').value = pad.names; $('padhint').textContent = `Left stick moves, right stick aims. In menus, ${pad.name(0)} selects and ${pad.name(1)} goes back. To change a button, pick an action, then press the button you want.`; $('padpic').hidden = pad.style !== 'lite'; const K = k => `<kbd>${pad.label(k)}</kbd>`;
   $('padkeys').innerHTML = `<p>${K('fire')} hold for a beam, let go to fire</p><p>${K('melee')} strike, hold to grab ${K('nova')} shockwave ${K('bomb')} hold for bomb</p><p>${K('melee')} with ${K('run')} to rush, ${K('up')} to launch, ${K('down')} to slam, ${K('power')} to vanish</p><p>${K('deep')} hold, then release to blow the ground open</p><p>${K('change')} transform when ready ${K('rage')} ascend</p><p>${K('signature')} signature ${K('special')} special</p><p>${K('power')} power up ${K('run')} run ${K('up')} leap or fly ${K('down')} down</p>`;
 }
 let G; const screens = ['title', 'menu', 'help', 'ups', 'pause', 'end'], calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Letters that arrive behind three sliding shutters
 function shutter(e, t) { if (e._t === t) return; e._t = t; e.setAttribute('aria-label', t); e.innerHTML = [...t].map((c, i) => `<span aria-hidden="true" style="--i:${i}" data-c="${c}"><b data-c="${c}">${c === ' ' ? '&nbsp;' : c}</b></span>`).join(''); }
-function show(id) { for (const s of screens) $(s).hidden = s !== id; $('hud').hidden = !!id && id !== 'end'; document.body.dataset.s = id || 'play'; if (id === 'end') $('hud').hidden = true; }
+function show(id) {
+  if (id==='help') { drawSettings(); drawPad(); }
+  else if (pad.wait) { pad.cancelBinding(); drawPad(); }
+  for (const s of screens) $(s).hidden = s !== id; $('hud').hidden = !!id && id !== 'end'; document.body.dataset.s = id || 'play'; if (id === 'end') $('hud').hidden = true; }
+function drawSettings() {
+  $('vol').value = opt.vol; $('sens').value = opt.sens; $('inv').checked = opt.inv;
+  $('mus').value = opt.mus ?? .7;
+}
 function drawMenu() {
+  drawSettings();
   const p = PLANS[opt.body], bk = Object.keys(PLANS), F = FORMS[opt.body]; $('bodies').innerHTML = bk.map(k => `<button data-b="${k}" aria-pressed="${k === opt.body}">${PLANS[k].name}</button>`).join(''); document.querySelector('.pick').style.setProperty('--c', '#' + new THREE.Color(p.col).getHexString()); shutter($('tname'), p.name); $('trole').textContent = p.role; $('tnum').textContent = `${bk.indexOf(opt.body) + 1} of ${bk.length}`; $('forms').innerHTML = F.slice(1).map(f => `<li style="--f:#${f.col.toString(16).padStart(6, '0')}">${f.name.split(', ')[1]}</li>`).join(''); $('blurb').textContent = p.blurb;
   const S = (n, v) => `<li><span>${n}</span><i style="--v:${v * 100}%"></i></li>`; $('traits').innerHTML = S('Strength', p.melee / 1.4) + S('Toughness', p.hp / 1350) + S('Speed', p.fly ? p.run / 76 : .55) + `<li><span>Movement</span><b>${p.fly ? (p.hover ? 'Always airborne' : 'Walks and flies') : 'Walks and leaps'}</b></li>`;
   const C = inCamp(); $('mcamp').setAttribute('aria-pressed', C); $('mfree').setAttribute('aria-pressed', !C); $('chaps').hidden = !C; $('scenes').classList.toggle('camp', C); $('pts').textContent = camp.s.pts.toLocaleString(); $('go').textContent = C ? 'Start mission' : 'Start rampage'; $('diff').value = opt.diff; $('quality').value = opt.quality; if (C) return drawCamp();
-  const all = cards(); $('scenes').innerHTML = all.map(s => `<button data-s="${s.id}" aria-pressed="${s.id === opt.scene}"><b>${s.name}</b><span>${s.place}</span>${best[s.id] ? `<small>Best ${best[s.id].toLocaleString()}</small>` : ''}</button>`).join(''); const s = all.find(x => x.id === opt.scene) || all[0]; $('brief').textContent = s.brief || s.text; $('rndopt').hidden = !(s.id === 'random' || (s.id === 'free' && opt.place === 'random')); $('code').value = toCode(opt.seed); $('freeopt').hidden = s.id !== 'free'; $('place').value = opt.place; $('god').checked = opt.god; $('army').checked = opt.army; $('riv').checked = opt.riv; $('prac').checked = opt.prac; $('diff').value = opt.diff; $('quality').value = opt.quality; for (const [a, b] of [['vol', opt.vol], ['sens', opt.sens]]) $(a).value = b; $('inv').checked = opt.inv;
+  const all = cards(); $('scenes').innerHTML = all.map(s => `<button data-s="${s.id}" aria-pressed="${s.id === opt.scene}"><b>${s.name}</b><span>${s.place}</span>${best[s.id] ? `<small>Best ${best[s.id].toLocaleString()}</small>` : ''}</button>`).join(''); const s = all.find(x => x.id === opt.scene) || all[0]; $('brief').textContent = s.brief || s.text; $('rndopt').hidden = !(s.id === 'random' || (s.id === 'free' && opt.place === 'random')); $('code').value = toCode(opt.seed); $('freeopt').hidden = s.id !== 'free'; $('place').value = opt.place; $('god').checked = opt.god; $('army').checked = opt.army; $('riv').checked = opt.riv; $('prac').checked = opt.prac;
 }
 // The campaign's half of the menu: chapters, then the missions of the one that is open
 function drawCamp() {
@@ -225,13 +318,19 @@ function drawCamp() {
   $('scenes').innerHTML = row(m.ch).map(x => { const on = camp.open(x.id), d = camp.s.done[x.id]; return `<button data-m="${x.id}" aria-pressed="${x.id === id}" ${on ? '' : 'disabled'}><b>${x.name}</b><span>${on ? stage(x.id).place : 'Win the mission before it to unlock'}</span><small>${d ? 'Won, rank ' + (/^[SABCD]$/.test(d.rank) ? d.rank : 'C') : (x.boss ? 'Boss, ' : '') + x.pay + ' points'}</small></button>`; }).join('');
   $('brief').textContent = (m.n ? '' : CHAPTERS[m.ch].text + ' ') + m.text; $('rndopt').hidden = $('freeopt').hidden = true;
 }
-function pick(id) { if (id === opt.mission && inCamp()) return; opt.mission = id; opt.mode = 'camp'; save(); drawMenu(); G.audio.ui(1); preview(); }
+function pick(id) { opt.replay = camp.s.done[id] ? id : ''; if (id === opt.mission && inCamp()) { save(); return; } opt.mission = id; opt.mode = 'camp'; save(); drawMenu(); G.audio.ui(1); preview(); }
 function mode(k) { if (opt.mode === k) return; opt.mode = k; save(); drawMenu(); G.audio.ui(1); $(k === 'camp' ? 'mcamp' : 'mfree').focus(); preview(); }
 // Upgrades: what each one gives now and at the next level
 let from = 'menu', sure = false;
 function drawUps() {
   $('uppts').textContent = camp.s.pts.toLocaleString(); $('uplist').innerHTML = UPGRADES.map(u => { const l = camp.level(u.id), c = camp.cost(u.id); return `<li><div><b>${u.name}</b><span>${u.what}: ${[l && '+' + l * u.step + '% now', c !== null && '+' + (l + 1) * u.step + '% next'].filter(Boolean).join(', ')}</span></div><i aria-label="Level ${l} of ${MAX}">${'<u class="on"></u>'.repeat(l)}${'<u></u>'.repeat(MAX - l)}</i><button data-u="${u.id}" aria-label="${c === null ? u.name + ' is at its highest level' : 'Upgrade ' + u.name + ' for ' + c + ' points'}" ${c === null || c > camp.s.pts ? 'disabled' : ''}>${c === null ? 'Full' : c + ' points'}</button></li>`; }).join('');
   $('uprefund').disabled = !camp.spent; $('upreset').textContent = sure ? 'Press again to erase all progress' : 'Start the campaign over'; $('upreset').disabled = !camp.s.earn;
+  $('upimport').hidden = !camp.canImport;
+  const info = $('saveinfo');
+  info.textContent = camp.issue || (camp.local.temporary ? 'Browser storage is disabled. Progress lasts for this session.' :
+    camp.local.owner ? 'Signed-in campaign. Guest progress stays separate until you import it.' :
+    window.claude?.use ? 'Playing as a guest. Progress stays in this browser.' : '');
+  info.hidden = !info.textContent;
 }
 function upgrades(back) { from = back; sure = false; drawUps(); show('ups'); $('upx').focus({ focusVisible: false }); }
 // The end screen of a campaign mission offers the next step
@@ -245,31 +344,98 @@ function roll(n) { if (busy) return; opt.seed = n; save(); drawMenu(); G.audio.u
 const tune = sc => sc.rival || sc.boss ? 'm_duel' : (G.seed || 0) % 2 ? 'm_rampage' : 'm_chase';
 async function start() { if (busy) return; busy = true; G.audio.start(); lock(); await G.load(sceneId(), false); busy = false; G.god = !inCamp() && opt.scene === 'free' && opt.god; G.prac = !inCamp() && opt.scene === 'free' && opt.prac; G.state = 'play'; show(null); G.audio.heat = .5; G.audio.music(tune(G.sc)); G._pf = -1; $('restart').textContent = inCamp() ? 'Restart this mission' : opt.scene === 'random' ? 'Restart this world' : 'Restart in a new world'; G.toast(G.sc.name, G.sc.text); G.audio.roar(opt.body, 1); G.player.roarT = 1.2; $('keys').classList.add('on'); clearTimeout(G.kt); G.kt = setTimeout(() => $('keys').classList.remove('on'), 14000); if (!document.pointerLockElement) G.freeLook = true; }
 function lock() { if (pad.active) { G.freeLook = true; return; } try { const p = canvas.requestPointerLock && canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { G.freeLook = true; }); } catch { G.freeLook = true; } }
-function pause() { if (G.state !== 'play') return; G.state = 'pause'; G.edge = {}; if (document.pointerLockElement) document.exitPointerLock(); G.audio.quiet(); G.audio.suspend(true); show('pause'); G.keys = {}; G.mouse = [false, false, false]; }
-function resume() { G.audio.suspend(false); G.state = 'play'; show(null); lock(); G.last = performance.now(); }
+function pause() { if (G.state !== 'play') return; if (G.outcome) { G.finish(G.outcome.win); return; } G.state = 'pause'; G.cancelInput(); if (document.pointerLockElement) document.exitPointerLock(); G.audio.quiet(); G.audio.suspend(true); show('pause'); }
+function resume() { G.cancelInput(); G.audio.suspend(false); G.state = 'play'; show(null); lock(); G.last = performance.now(); }
 // The opening, then the title. Any press moves it along.
 function onTitle(skip) { const T = G.title; if (!T || busy) return; if (!G.audio.on) { G.audio.start(); G.audio.music('m_menu'); } if (skip ? T.skip() : T.press()) toMenu(); titleUI(); }
 function titleUI() { const T = G.title, end = !!T && (T.phase === 'hold' || T.phase === 'reveal'), was = $('tmenu').hidden; $('tmenu').hidden = !end; $('skip').hidden = end; if (T) { const p = T.phase; $('tform').textContent = p === 'rise' || p === 'ready' ? FORMS[G.player.key][3].name : ''; $('skipt').textContent = p === 'idle' ? 'Press any button to transform' : p === 'ready' ? 'Press any button to unleash' : ''; $('skipk').textContent = (pad.active ? pad.name(1) : 'Esc') + ' to skip'; } if (end && was && !$('title').hidden) $('enter').focus({ focusVisible: false }); }
 async function opening() { if (busy) return; busy = true; G.audio.suspend(false); G.state = 'title'; $('tmenu').hidden = $('skip').hidden = true; show('title'); await G.load('title', true); G.title.onPhase = titleUI; busy = false; titleUI(); }
-async function toMenu() { if (ahead) { opt.mission = ahead; ahead = ''; save(); } G.audio.suspend(false); G.audio.music('m_menu'); G.state = 'menu'; show('menu'); drawMenu(); await preview(); }
+async function toMenu() { if (ahead) { opt.mission = ahead; opt.replay = ''; ahead = ''; save(); } G.audio.suspend(false); G.audio.music('m_menu'); G.state = 'menu'; show('menu'); drawMenu(); await preview(); }
 
 try { G = new Game(); } catch (e) { $('load').hidden = false; $('loadt').textContent = 'This browser could not start 3D graphics. Turn on hardware acceleration and reload.'; throw e; }
+function resolveCampaign() {
+  if (!camp.open(opt.mission) || (camp.s.done[opt.mission] && opt.replay !== opt.mission)) {
+    opt.mission = camp.next; opt.replay = ''; save();
+  }
+}
+resolveCampaign();
 $('cities').innerHTML = Object.entries(CITIES).map(([k, c]) => `<option value="city:${k}">${c.name}</option>`).join(''); $('pnames').innerHTML = KINDS.map(([v, n]) => `<option value="${v}">${n}</option>`).join(''); window.__game = G; window.__pad = pad; window.__camp = camp; drawPad(); loadJolt().catch(() => {}); G.audio.mvol = opt.mus ?? .7; $('mus').value = G.audio.mvol; $('mus').oninput = e => { opt.mus = G.audio.mvol = +e.target.value; save(); }; setTimeout(() => G.audio.preload(), 1500); shutter($('logo'), 'Ruinbringer'); drawMenu(); requestAnimationFrame(t => G.loop(t)); { let direct = false; try { direct = sessionStorage.getItem('ruin.direct') === '1'; sessionStorage.removeItem('ruin.direct'); } catch { /* private mode */ } if (direct) { show('menu'); preview(); } else opening(); }
 
 $('bodies').onclick = async e => { const b = e.target.closest('[data-b]'); if (!b || b.dataset.b === opt.body) return; opt.body = b.dataset.b; save(); drawMenu(); G.audio.ui(1); $('bodies').querySelector(`[data-b=${opt.body}]`).focus(); const pick = opt.body; await loadCast(pick, opt.quality); if (!busy && G.state === 'menu' && G.player && opt.body === pick && G.player.key !== pick) { const p = G.player; p.dispose(); G.player = new Fighter(G, opt.body, { up: camp.s.up }); G.fighters[0] = G.player; G.player.spawn(G.world.spawn, 0); G.lane(); if (G.world.phys) G.world.phys.titan(G.player); } };
 $('scenes').onclick = e => { const m = e.target.closest('[data-m]'); if (m) { pick(m.dataset.m); $('scenes').querySelector(`[data-m=${opt.mission}]`).focus(); return; } const b = e.target.closest('[data-s]'); if (!b || b.dataset.s === opt.scene) return; opt.scene = b.dataset.s; save(); drawMenu(); G.audio.ui(1); $('scenes').querySelector(`[data-s=${opt.scene}]`).focus(); preview(); };
 $('mcamp').onclick = () => mode('camp'); $('mfree').onclick = () => mode('free'); $('chaps').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const l = MISSIONS.filter(m => m.ch === +b.dataset.c && camp.open(m.id)); pick((l.find(m => !camp.s.done[m.id]) || l[0]).id); $('chaps').querySelector(`[data-c="${b.dataset.c}"]`).focus(); };
-$('upb').onclick = () => upgrades('menu'); $('eups').onclick = () => upgrades('end'); $('upx').onclick = () => { show(from); if (from === 'menu') { drawMenu(); $('upb').focus(); } else $('eups').focus(); }; $('next').onclick = () => { if (busy || !ahead) return; opt.mission = ahead; ahead = ''; save(); start(); };
-$('uplist').onclick = e => { const b = e.target.closest('[data-u]'); if (!b) return; const k = b.dataset.u; sure = false; if (camp.buy(k)) { G.audio.ui(1); drawUps(); const n = $('uplist').querySelector(`[data-u=${k}]`); (n.disabled ? $('uplist').querySelector('[data-u]:not(:disabled)') || $('upx') : n).focus(); } }; $('uprefund').onclick = () => { camp.refund(); G.audio.ui(0); drawUps(); $('upx').focus(); }; $('upreset').onclick = () => { if (!sure) { sure = true; drawUps(); return; } sure = false; camp.restart(); opt.mission = ahead = ''; from = 'menu'; save(); drawUps(); preview(); $('upx').focus(); };
-if (camp.s.done[opt.mission] && !camp.complete) { opt.mission = camp.next; save(); }
-cloud().then(r => r && camp.join(r)).then(took => { if (took && G.state === 'menu') { opt.mission = ''; drawMenu(); if (!$('ups').hidden) drawUps(); if (inCamp()) preview(); } }).catch(e => console.warn('Progress is saved in this browser only.', e));
+$('upb').onclick = () => upgrades('menu'); $('eups').onclick = () => upgrades('end'); $('upx').onclick = () => { show(from); if (from === 'menu') { drawMenu(); $('upb').focus(); } else $('eups').focus(); }; $('next').onclick = () => { if (busy || !ahead) return; opt.mission = ahead; opt.replay = ''; ahead = ''; save(); start(); };
+$('uplist').onclick = async e => {
+  const b = e.target.closest('[data-u]');
+  if (!b || b.disabled) return;
+  const k = b.dataset.u;
+  sure = false;
+  if (!await camp.buy(k) || $('ups').hidden) return;
+  G.audio.ui(1); drawUps();
+  const n = $('uplist').querySelector('[data-u='+k+']');
+  (n.disabled ? $('uplist').querySelector('[data-u]:not(:disabled)') || $('upx') : n).focus();
+};
+$('uprefund').onclick = async () => {
+  sure = false;
+  if (!await camp.refund()) return;
+  G.audio.ui(0); drawUps(); $('upx').focus();
+};
+$('upreset').onclick = async () => {
+  if (!sure) { sure = camp.ticket(); drawUps(); return; }
+  const ticket = sure;
+  sure = false;
+  if (!await camp.restart(ticket)) return;
+  opt.mission = opt.replay = ahead = ''; from = 'menu';
+  save(); drawUps(); preview(); $('upx').focus();
+};
+function syncCampaignUI() {
+  sure = false;
+  if (ahead && !camp.open(ahead)) { ahead = ''; $('next').hidden = true; }
+  if (!$('ups').hidden) drawUps();
+  if (G.state !== 'menu') return;
+  const prev = opt.mission;
+  resolveCampaign();
+  drawMenu();
+  if (inCamp() && prev !== opt.mission) preview();
+}
+camp.onchange = syncCampaignUI;
+$('upimport').onclick = async () => {
+  if (!camp.canImport || !window.confirm('Merge guest progress into this signed-in campaign? Both copies are kept. The latest spending plan wins if upgrades differ.')) return;
+  if (await camp.importGuest()) syncCampaignUI();
+};
+let connecting = 0;
+async function connectCampaign() {
+  if (!window.claude?.use && !camp.remote) return;
+  const connection = ++connecting;
+  try {
+    const remote = await cloud();
+    if (connection !== connecting) return;
+    if ((camp.remote && remote && camp.remote.owner === remote.owner)) await camp.push();
+    else await camp.join(remote);
+    if (!$('ups').hidden) drawUps();
+  } catch {
+    if (connection !== connecting) return;
+    await camp.join(null);
+    console.warn('Account unavailable. Playing as a guest in this browser.');
+  }
+}
+connectCampaign();
+window.addEventListener('online',connectCampaign);
+window.addEventListener('focus',connectCampaign);
 $('go').onclick = start; $('retry').onclick = () => { if (busy) return; if (!inCamp() && opt.scene === 'random') { opt.seed = newSeed(); save(); } start(); }; $('roll').onclick = () => roll(newSeed()); $('code').onchange = e => { const n = fromCode(e.target.value); if (n >= 0) roll(n); else e.target.value = toCode(opt.seed); }; $('code').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); }; $('resume').onclick = resume; $('restart').onclick = start; $('quit').onclick = $('back').onclick = toMenu; $('helpb').onclick = () => show('help'); $('helpx').onclick = () => { show(G.title ? 'title' : 'menu'); if (G.title) $('enter').focus(); }; $('thelp').onclick = () => show('help'); $('replay').onclick = opening; $('title').onclick = e => { if (!e.target.closest('#thelp')) onTitle(); };
 $('place').onchange = e => { opt.place = e.target.value; save(); drawMenu(); preview(); }; $('god').onchange = e => { opt.god = e.target.checked; save(); }; $('army').onchange = e => { opt.army = e.target.checked; save(); }; $('riv').onchange = e => { opt.riv = e.target.checked; save(); }; $('prac').onchange = e => { opt.prac = e.target.checked; save(); }; $('diff').onchange = e => { opt.diff = +e.target.value; save(); }; $('inv').onchange = e => { opt.inv = e.target.checked; save(); };
 $('quality').onchange = e => { opt.quality = e.target.value; save(); try { sessionStorage.setItem('ruin.direct', '1'); } catch { /* private mode */ } location.reload(); }; $('vol').oninput = e => { opt.vol = +e.target.value; G.audio.volume(opt.vol); save(); }; $('sens').oninput = e => { opt.sens = +e.target.value; save(); };
-$('padmap').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; pad.wait = pad.wait === b.dataset.a ? null : b.dataset.a; drawPad(); $('padmap').querySelector(`[data-a=${b.dataset.a}]`).focus(); }; $('pnames').onchange = e => { pad.names = e.target.value; pad.store(); drawPad(); }; $('padreset').onclick = () => { pad.wait = null; pad.reset(); drawPad(); }; $('rum').onchange = e => { pad.rumbleOn = e.target.checked; pad.store(); if (pad.rumbleOn) pad.rumble(.6, .6, 200); };
+$('padmap').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; pad.wait = pad.wait === b.dataset.a ? null : b.dataset.a; pad.bindBack = !pad.active; pad.notice = pad.wait ? (pad.bindBack ? 'Press a button or Escape to cancel.' : 'Press a button. Back closes Help. Use the mouse to assign Back.') : 'Button change canceled.'; drawPad(); $('padmap').querySelector(`[data-a=${b.dataset.a}]`).focus(); }; $('pnames').onchange = e => { pad.names = e.target.value; pad.store(); drawPad(); }; $('padreset').onclick = () => { pad.wait = null; pad.notice = 'Default buttons restored.'; pad.reset(); drawPad(); }; $('rum').onchange = e => { pad.rumbleOn = e.target.checked; pad.store(); if (pad.rumbleOn) pad.rumble(.6, .6, 200); };
 for (const t of ['mousedown', 'keydown']) addEventListener(t, e => { if (!e.isTrusted) return; pad.active = false; if (!G.audio.on && (G.state === 'menu' || G.state === 'title')) { G.audio.start(); G.audio.music('m_menu'); } if (G.audio.on) G.audio.suspend(G.state === 'pause'); }, true);
-addEventListener('resize', () => { G.res = 1; G.resize(); }); addEventListener('blur', () => { if (G.state === 'play') pause(); });
-addEventListener('keydown', e => { if (G.state === 'play') { if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat) G.edge[e.code] = true; G.keys[e.code] = true; if (e.code === 'KeyP' || e.code === 'Escape') pause(); if (e.code === 'KeyH') $('hud').classList.toggle('off'); } else if (G.state === 'pause' && (e.code === 'KeyP') && !e.repeat) resume(); });
+addEventListener('resize', () => { G.res = 1; G.resize(); }); addEventListener('blur', () => {
+  if (pad.wait) { pad.cancelBinding(); drawPad(); }
+  if (G.state === 'play') pause();
+});
+document.addEventListener('visibilitychange',()=>{ if (document.hidden) { pad.cancelBinding(); pause(); } });
+addEventListener('keydown', e => {
+  if (!$('help').hidden && e.code==='Escape') { e.preventDefault(); $('helpx').click(); return; }
+  if (G.state === 'play') {
+    if (e.repeat && !G.keys[e.code]) return; if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat) G.edge[e.code] = true; G.keys[e.code] = true; if (e.code === 'KeyP' || e.code === 'Escape') pause(); if (e.code === 'KeyH') $('hud').classList.toggle('off'); } else if (G.state === 'pause' && (e.code === 'KeyP') && !e.repeat) resume(); });
 addEventListener('keydown', e => { if (!G.title || $('title').hidden || e.repeat || e.ctrlKey || e.altKey || e.metaKey || ['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key) || /^F\d+$/.test(e.key)) return; if (!$('tmenu').hidden && (e.key === 'Enter' || e.key === ' ') && document.activeElement.closest('#tmenu button')) return; e.preventDefault(); onTitle(e.key === 'Escape' && $('tmenu').hidden); });
 addEventListener('keyup', e => { G.keys[e.code] = false; });
 canvas.addEventListener('mousedown', e => { if (G.state !== 'play') return; e.preventDefault(); if (!document.pointerLockElement && !G.freeLook) { lock(); return; } G.mouse[e.button] = true; G.edge['m' + e.button] = true; }); addEventListener('mouseup', e => { G.mouse[e.button] = false; }); addEventListener('contextmenu', e => { if (G.state === 'play') e.preventDefault(); });

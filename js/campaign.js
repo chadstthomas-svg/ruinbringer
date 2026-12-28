@@ -56,39 +56,299 @@ export const UPGRADES = [
 export const boosts = (up = {}) => Object.fromEntries(UPGRADES.map(u => [u.id, 1 + (up[u.id] || 0) * u.step / 100]));
 
 // ---------- progress ----------
-// run goes up when the campaign is started over, earn only ever rises, t is the time of the last change.
-export const fresh = (run = 0) => ({ v: 1, run, earn: 0, pts: 0, up: {}, done: {}, t: 0 });
-// Two copies of the save (this browser, the page's own storage): keep whichever got further.
-export function further(a, b) { if (!ok(b)) return a; if (!ok(a)) return b; for (const k of ['run', 'earn', 't']) if (a[k] !== b[k]) return a[k] > b[k] ? a : b; return a; }
-const ok = s => !!s && s.v === 1 && Number.isFinite(s.earn) && Number.isFinite(s.pts) && typeof s.up === 'object' && !!s.up && typeof s.done === 'object' && !!s.done;
+import { newId } from './saves.js';
+export { browserCampaign, cloud } from './saves.js';
+
+const ranks = 'SABCD';
+const validInt = n=>Number.isSafeInteger(n) && n>=0;
+const object = o=>!!o && typeof o==='object' && !Array.isArray(o);
+const validId = id=>typeof id==='string' && /^[a-f0-9]{32}$/.test(id);
+const isMission = id=>MISSIONS.some(m=>m.id===id);
+const isUpgrade = id=>UPGRADES.some(u=>u.id===id);
+const sum = values=>Object.values(values).reduce((a,b)=>a+b,0);
+const spent = up=>UPGRADES.reduce((n,u)=>n+sum(COSTS.slice(0,up[u.id] || 0)),0);
+const same = (a,b)=>JSON.stringify(a)===JSON.stringify(b);
+
+// Each installation has a cumulative income counter. Shared history is
+// merged with max per writer. A first-clear premium is paid once per mission.
+// Legacy saves had no receipts, so only their largest verified base survives.
+export const fresh = (run=0)=>({
+  v:2, run, rev:0, t:0, earn:0, pts:0, up:{}, done:{},
+  base:0, income:{}, premium:{}, plan:[0,0,'']
+});
+
+function checked(raw) {
+  if (raw==null) return fresh();
+  if (!object(raw) || (raw.v!==1 && raw.v!==2) || !validInt(raw.run ?? 0) ||
+      !validInt(raw.earn) || !validInt(raw.pts) || !validInt(raw.t ?? 0) ||
+      !object(raw.done) || !object(raw.up)) throw Error('Invalid progress');
+  const s = fresh(raw.run ?? 0);
+  s.t = raw.t ?? 0;
+  for (const id of Object.keys(raw.done).sort()) {
+    const d = raw.done[id];
+    if (!isMission(id) || !object(d) || !/^[SABCD]$/.test(d.rank) || !validInt(d.score)) throw Error('Invalid mission');
+    s.done[id] = {rank:d.rank,score:d.score};
+  }
+  for (const id of Object.keys(raw.up).sort()) {
+    const level = raw.up[id];
+    if (!isUpgrade(id) || !validInt(level) || level>MAX) throw Error('Invalid upgrade');
+    if (level) s.up[id] = level;
+  }
+  if (raw.v===1) {
+    s.base = raw.earn;
+    s.plan = [0,s.t,''];
+  } else {
+    if (!validInt(raw.run) || !validInt(raw.rev) || !validInt(raw.base) ||
+        !Array.isArray(raw.plan) || raw.plan.length!==3 || !validInt(raw.plan[0]) ||
+        !validInt(raw.plan[1]) || !(raw.plan[2]==='' || validId(raw.plan[2])) ||
+        !object(raw.income) || !object(raw.premium)) throw Error('Invalid campaign ledger');
+    s.rev = raw.rev;
+    s.base = raw.base;
+    s.plan = raw.plan.slice();
+    for (const key of ['income','premium']) for (const id of Object.keys(raw[key]).sort()) {
+      if (!(key==='income' ? validId(id) : isMission(id) && s.done[id]) ||
+          !validInt(raw[key][id])) throw Error('Invalid receipt');
+      s[key][id] = raw[key][id];
+    }
+  }
+  s.earn = s.base+sum(s.income)+sum(s.premium);
+  s.pts = s.earn-spent(s.up);
+  if (s.earn!==raw.earn || s.pts!==raw.pts) throw Error('Invalid point balance');
+  return s;
+}
+
+function best(old,rank,score) {
+  return {rank:old && ranks.indexOf(old.rank)<ranks.indexOf(rank) ? old.rank : rank,
+          score:Math.max(old?.score || 0,score)};
+}
+
+function merge(a,b) {
+  if (a.run!==b.run) return a.run>b.run ? a : b;
+  const s = fresh(a.run);
+  s.t = Math.max(a.t,b.t);
+  s.rev = Math.max(a.rev,b.rev);
+  s.base = Math.max(a.base,b.base);
+  for (const key of ['income','premium']) {
+    for (const id of Object.keys({...a[key],...b[key]}).sort()) s[key][id] = Math.max(a[key][id] || 0,b[key][id] || 0);
+  }
+  for (const id of Object.keys({...a.done,...b.done}).sort()) {
+    const d = b.done[id];
+    s.done[id] = d ? best(a.done[id],d.rank,d.score) : a.done[id];
+  }
+  // Spending is one complete loadout. Never union incompatible purchases.
+  // A refund is also a spending edit. Unselected costs remain available.
+  const order = a.plan[0]-b.plan[0] || a.plan[1]-b.plan[1] ||
+    a.plan[2].localeCompare(b.plan[2]) || JSON.stringify(a.up).localeCompare(JSON.stringify(b.up));
+  const wallet = order>0 ? a : b;
+  s.plan = wallet.plan;
+  s.up = wallet.up;
+  s.earn = s.base+sum(s.income)+sum(s.premium);
+  s.pts = s.earn-spent(s.up);
+  if (!same(s,a) && !same(s,b)) s.rev++;
+  return checked(s);
+}
+
+export function further(a,b) {
+  let left,right;
+  try { left = checked(a); } catch { return checked(b); }
+  try { right = checked(b); } catch { return left; }
+  return merge(left,right);
+}
 
 export class Progress {
-  // local: { get(), set(v) }. remote is joined later, if the page has storage of its own.
-  constructor(local) { this.local = local; const s = local.get(); this.s = ok(s) ? s : fresh(); this.remote = null; this.saving = null; }
-  open(id) { const i = MISSIONS.findIndex(m => m.id === id); return i === 0 || (i > 0 && !!this.s.done[MISSIONS[i - 1].id]); }
-  // The first mission not yet won
-  get next() { return (MISSIONS.find(m => !this.s.done[m.id]) || MISSIONS[MISSIONS.length - 1]).id; }
-  get complete() { return MISSIONS.every(m => this.s.done[m.id]); }
+  // Memory stores support synchronous unit tests. Browser stores provide
+  // atomic commits and subscriptions for every tab of the current account.
+  constructor(local) {
+    this.guest = local;
+    this.remote = this.saving = null;
+    this.issue = '';
+    this.attach(local);
+  }
+  attach(local) {
+    this.unwatch?.();
+    this.local = local;
+    this.issue = '';
+    this.s = fresh();
+    this.refresh();
+    this.unwatch = local.watch?.(()=>{if (this.local===local) this.refresh(true);});
+  }
+  refresh(notify=false) {
+    try {
+      const next = checked(this.local.get());
+      if (same(this.s,next)) return;
+      this.s = next;
+    } catch { this.issue = 'Could not read the campaign. The original save is untouched.'; }
+    if (notify) this.onchange?.();
+  }
+  ticket() { return {owner:this.local.owner,run:this.s.run,rev:this.s.rev}; }
+  open(id) { const i = MISSIONS.findIndex(m=>m.id===id); return i===0 || (i>0 && !!this.s.done[MISSIONS[i-1].id]); }
+  get next() { return (MISSIONS.find(m=>!this.s.done[m.id]) || MISSIONS[MISSIONS.length-1]).id; }
+  get complete() { return MISSIONS.every(m=>this.s.done[m.id]); }
   level(k) { return this.s.up[k] || 0; }
   cost(k) { return COSTS[this.level(k)] ?? null; }
-  buy(k) { const c = this.cost(k); if (c === null || c > this.s.pts) return false; this.s.pts -= c; this.s.up[k] = this.level(k) + 1; this.save(); return true; }
-  get spent() { return UPGRADES.reduce((n, u) => n + COSTS.slice(0, this.level(u.id)).reduce((a, b) => a + b, 0), 0); }
-  refund() { this.s.pts += this.spent; this.s.up = {}; this.save(); }
-  // Points for one attempt. Losing still pays for what was wrecked, so a hard mission can always be out-levelled.
-  award(id, win, rank, dead, score) {
-    const m = mission(id), old = this.s.done[id], pay = win ? m.pay * ({ S: 1.5, A: 1.3, B: 1.15 }[rank] || 1) * (old ? 1 / 3 : 1) : 0, n = Math.round((pay + Math.min(old || !win ? 60 : 120, dead / 100)) / 5) * 5; this.s.pts += n; this.s.earn += n;
-    if (win) this.s.done[id] = { rank: old && 'SABCD'.indexOf(old.rank) < 'SABCD'.indexOf(rank) ? old.rank : rank, score: Math.max(score, old ? old.score : 0) }; this.save(); return n;
+  get spent() { return spent(this.s.up); }
+  atomic(fn) { return this.local.atomic ? this.local.atomic(fn) : fn(); }
+
+  mutate(apply,ticket=this.ticket(),exact=false) {
+    const local = this.local;
+    const failed = ()=>{
+      if (local===this.local) {
+        this.issue = 'Campaign change was not saved. Check browser storage and try again.';
+        this.onchange?.();
+      }
+      return null;
+    };
+    const commit = ()=>{
+      if (local!==this.local || ticket.owner!==local.owner) return null;
+      const raw = local.get(), latest = checked(raw);
+      const stale = latest.run!==ticket.run || latest.rev<ticket.rev || (exact && latest.rev!==ticket.rev);
+      const next = checked(latest);
+      const value = stale ? null : apply(next);
+      if (value===null || value===false) {
+        this.s = latest;
+        this.issue = 'Progress changed. Review the current campaign before trying again.';
+        this.onchange?.();
+        return value;
+      }
+      next.t = Math.max(latest.t+1,Date.now());
+      next.rev = latest.rev+1;
+      const saved = checked(next);
+      if (raw?.v===1) local.backup?.(raw,null);
+      local.set(saved);
+      this.s = saved;
+      this.issue = '';
+      if (this.remote) this.push();
+      return value;
+    };
+    try {
+      const pending = this.atomic(commit);
+      this.pending = pending?.then ? pending.catch(failed) : null;
+      return this.pending || pending;
+    } catch { return failed(); }
   }
-  restart() { this.s = fresh(this.s.run + 1); this.save(); }
-  save() { this.s.t = Date.now(); this.local.set(this.s); this.push(); }
-  // One write at a time; the latest state always goes last.
-  push() { if (!this.remote) return; if (this.saving) { this.again = true; return; } const s = JSON.parse(JSON.stringify(this.s)); this.saving = this.remote.set(s).catch(() => {}).then(() => { this.saving = null; if (this.again) { this.again = false; this.push(); } }); }
-  // Join the page's own storage. Returns true if the copy there was further along and has replaced this one.
-  async join(remote) { const r = await remote.get(); this.remote = remote; const w = further(this.s, r), took = w !== this.s; if (took) { this.s = JSON.parse(JSON.stringify(w)); this.local.set(this.s); } else if (this.s.earn && (!ok(r) || r.t !== this.s.t)) this.push(); return took; }
-}
-// The page's private storage for whoever is playing, or null when there is none (playing locally, signed out).
-export async function cloud() {
-  const c = window.claude; if (!c || !c.use) return null; const [db, user] = await Promise.all([c.use('db'), c.use('user')]); if (!db || !user) return null; const id = await user.id(); if (!id) return null; const d = db.doc(`data/users/${id}/campaign`);
-  // A cached answer may be older than what another device saved, so wait for a real one before ever writing.
-  return { async get() { for (let i = 0; i < 4; i++) { const s = await d.get(); if (!s.metadata || !s.metadata.fromCache) return s.exists ? s.data() : null; await new Promise(r => setTimeout(r, 2500)); } throw new Error('storage not reached'); }, set: v => d.set(v) };
+  writer() { return this.local.writer?.() || (this.id ??= newId()); }
+  plan(s) { s.plan = [s.plan[0]+1,Math.max(Date.now(),s.plan[1]+1),this.writer()]; }
+  buy(k) {
+    if (!isUpgrade(k)) return false;
+    const quote = this.cost(k);
+    return this.mutate(s=>{
+      const level = s.up[k] || 0, c = COSTS[level];
+      if (c===undefined || quote!==c || c>s.pts) return false;
+      s.pts -= c; s.up[k] = level+1;
+      this.plan(s);
+      return true;
+    });
+  }
+  refund() {
+    return this.mutate(s=>{
+      s.pts = s.earn; s.up = {};
+      this.plan(s);
+      return true;
+    },this.ticket(),true);
+  }
+  restart(ticket=this.ticket()) {
+    return this.mutate(s=>{Object.assign(s,fresh(s.run+1)); return true;},ticket,true);
+  }
+  award(id,win,rank,dead,score,ticket=this.ticket()) {
+    if (!isMission(id) || !/^[SABCD]$/.test(rank) || !validInt(dead) || !validInt(score)) return null;
+    return this.mutate(s=>{
+      const pay = win ? mission(id).pay*({S:1.5,A:1.3,B:1.15}[rank] || 1) : 0;
+      const repeat = Math.round((pay/3+Math.min(60,dead/100))/5)*5;
+      const first = win && !s.done[id];
+      const n = first ? Math.round((pay+Math.min(120,dead/100))/5)*5 : repeat;
+      if (first) s.premium[id] = n-repeat;
+      if (repeat) {
+        const id = this.writer();
+        s.income[id] = (s.income[id] || 0)+repeat;
+      }
+      s.earn += n;
+      s.pts += n;
+      if (win) s.done[id] = best(s.done[id],rank,score);
+      return n;
+    },ticket);
+  }
+
+  get canImport() {
+    if (this.local===this.guest || !this.remote || !this.confirmed) return false;
+    try {
+      const guest = checked(this.guest.get());
+      return guest.earn>0 && (!this.s.earn || guest.run===this.s.run);
+    } catch { return false; }
+  }
+  importGuest() {
+    if (!this.canImport) return false;
+    return this.mutate(s=>{
+      const raw = this.guest.get(), guest = checked(raw);
+      if (!guest.earn || (s.earn && guest.run!==s.run)) return false;
+      this.local.backup?.(this.local.get(),raw);
+      // Import never changes the signed-in account's reset generation.
+      guest.run = s.run;
+      Object.assign(s,merge(s,guest));
+      return true;
+    },this.ticket(),true);
+  }
+
+  // Cloud reads never hold the local write lock. Re-read local progress
+  // inside the commit so a win during a slow fetch is included in the merge.
+  async sync(remote) {
+    for (let attempt=0; attempt<3; attempt++) {
+      const rawRemote = await remote.get();
+      if (this.remote!==remote) return;
+      const server = checked(rawRemote);
+      const target = await this.atomic(()=>{
+        if (this.remote!==remote) return null;
+        const raw = this.local.get(), here = checked(raw);
+        const merged = merge(here,server);
+        const migrate = raw?.v===1 || rawRemote?.v===1;
+        if (migrate || (raw && rawRemote && !same(here,server))) this.local.backup?.(raw,rawRemote);
+        if (!same(here,merged) || raw?.v===1) this.local.set(merged);
+        const changed = !same(this.s,merged);
+        this.s = merged;
+        this.confirmed = true;
+        this.issue = '';
+        if (changed) this.onchange?.();
+        // A reset is a real write, even when it has zero lifetime earnings.
+        return (rawRemote?.v===1 || !same(server,merged)) ? merged : null;
+      });
+      if (this.remote!==remote || !target) return;
+      if (await remote.set(target,rawRemote)!==false) return;
+    }
+    throw Error('Campaign changed during cloud sync');
+  }
+
+  push() {
+    const remote = this.remote;
+    if (!remote) return;
+    if (this.saving) { this.again = true; return this.saving; }
+    const send = async()=>{
+      do {
+        this.again = false;
+        try {
+          const run = ()=>this.sync(remote);
+          await (remote.serialize ? remote.serialize(run) : run());
+        } catch {
+          if (this.remote===remote) {
+            this.issue = 'Cloud sync paused. Your browser copy is still available.';
+            this.onchange?.();
+          }
+        }
+      } while (this.again && remote===this.remote);
+    };
+    const job = send().finally(()=>{ if (this.saving===job) this.saving = null; });
+    return this.saving = job;
+  }
+  async join(remote) {
+    const before = this.s, owner = remote?.owner ?? null;
+    const switched = owner!==(this.local.owner ?? null);
+    if (switched) {
+      if (owner && !this.guest.scope) throw Error('Account-scoped storage required');
+      this.attach(owner ? this.guest.scope(owner) : this.guest);
+    }
+    this.remote = remote;
+    this.saving = null;
+    this.confirmed = false;
+    if (switched) this.onchange?.();
+    if (remote) await this.push();
+    return switched || !same(before,this.s);
+  }
 }
