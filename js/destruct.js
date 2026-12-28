@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { clamp, lerp, rand, hash3, V3 } from './util.js';
 import { Herd, Sight } from './crowd.js';
 import { Phys, joltReady } from './physics.js';
+import { contacts, collideSections, land, wake } from './collapse.js';
 import { Strike } from './strike.js';
 import { STYLE, HALF, GN, buildingMaterial, buildingDepth, skinDepth, orgDepth, leafDepth, plainMaterial } from './materials.js';
 
@@ -85,7 +86,7 @@ export class World {
   }
   constructor(scene, q, org = false) {
     this.scene = scene; this.q = q; this.group = new THREE.Group(); scene.add(this.group);
-    this.buildings = []; this.far = []; /* the skyline: breakable, but not part of the score */ this.grid = new Map(); this.fc = null; this.gmax = 14; this.bodies = []; this.total = 0; this.dead = 0; this.levelled = 0; this.killedNow = 0; this.style = 'city';
+    this.buildings = []; this.far = []; /* the skyline: breakable, but not part of the score */ this.grid = new Map(); this.fc = null; this.gmax = 14; this.bodies = []; this.pendingFalls = []; this.total = 0; this.dead = 0; this.levelled = 0; this.killedNow = 0; this.style = 'city';
     // building boxes, pooled by area so whatever is off screen or too far to see is never drawn
     this.org = org; this.pools = []; this.regions = new Map(); this.wide = new Map(); this.herds = []; this.sight = new Sight(this); this.pk = 1; this.fine = 290; this.mats = [buildingMaterial(org), buildingMaterial(org), buildingMaterial(false, true)]; this.mats[1].depthWrite = this.mats[2].depthWrite = true; this.skinDepth = skinDepth(); this.preMat = buildingDepth(org); this.depthMat = org ? orgDepth(org) : null;
     // ground: R height, G char, B rubble, A grass
@@ -261,7 +262,7 @@ export class World {
     if (style === STYLE.GLASS && Math.random() < .5) this.fx.glass(p, push);
   }
   // Damage every cell inside a sphere. Returns how many were destroyed.
-  damage(c, r, dmg, push = null, skip = null) {
+  damage(c, r, dmg, push = null, skip = null, touched = null) {
     let n = 0, hs = 1; this.chip = clamp(14 / (r * r * r / 40 + 1), .06, .8);
     const seen = new Set();
     for (let gi = Math.floor((c.x - r) / 64); gi <= Math.floor((c.x + r) / 64); gi++) for (let gk = Math.floor((c.z - r) / 64); gk <= Math.floor((c.z + r) / 64); gk++) {
@@ -281,6 +282,13 @@ export class World {
     }
     // a breach throws whole wall panels and a rolling cloud, not just crumbs
     if (n > 3 && this.fx && r > 5) { const k = Math.min(1, n / 40), P = push ? _v2.copy(push).multiplyScalar(.5) : _v2.set(0, 0, 0), sl = this.phys && this.phys.awake < this.phys.cap * .8 ? 1 + Math.floor(k * 5) : 0; for (let i = 0; i < sl; i++) { const a = rand(6.283); this.slab(c.x + Math.cos(a) * r * .7, c.y + rand(-.4, .5) * r, c.z + Math.sin(a) * r * .7, P.x + Math.cos(a) * rand(5, 18), P.y + rand(4, 18), P.z + Math.sin(a) * rand(5, 18), hs, rand(1, 1.7)); } this.fx.dust(_v.copy(c), r * rand(.6, .9), 1 + Math.floor(k * 4), 9 + k * 14); }
+    // Tear cells in each moving section's local frame. They already earned
+    // their destruction credit when they detached from the building.
+    if (r > 0 && dmg > 0) for (const o of this.bodies) {
+      if (!o.n || o === skip || o.b === skip) continue;
+      if (o.pos.distanceToSquared(c) > (o.reach + r + 2) ** 2) continue;
+      n += this.tear(o, c, r, dmg, push, touched);
+    }
     this.hitProps(c, r * 1.15, push, dmg); return n;
   }
 
@@ -412,7 +420,28 @@ export class World {
       const seen = new Uint8Array(v.n), st = []; for (let o = 0; o < full; o++) if (hp[o] && (!bearing || bearing[o])) { seen[o] = 1; st.push(o); }
       const flood = list => { while (st.length) { const o = st.pop(); if (list) list.push(o); const j = (o / full) | 0, r = o - j * full, k = (r / nx) | 0, i = r - k * nx; const t = q => { if (hp[q] && !seen[q]) { seen[q] = 1; st.push(q); } }; if (i) t(o - 1); if (i < nx - 1) t(o + 1); if (k) t(o - nx); if (k < nz - 1) t(o + nx); if (j) t(o - full); if (j < ny - 1) t(o + full); } };
       flood(null);
-      for (let o = 0; o < v.n; o++) if (hp[o] && !seen[o]) { const l = []; seen[o] = 1; st.push(o); flood(l); if (l.length < 5 || this.bodies.length > 22) { this.chip = .7; for (const q of l) this.kill(v, q); } else this.detach(b, [[v, 0, l]], 0, 0); }
+      for (let o = 0; o < v.n; o++) if (hp[o] && !seen[o]) {
+        const l = []; seen[o] = 1; st.push(o); flood(l);
+        if (this.bodies.length <= 22) this.detach(b, [[v, 0, l]], 0, 0);
+        else {
+          // Beyond the detailed section budget, preserve a ballistic landing
+          // even if all of the visual debris slots are recycled in flight.
+          const p = V3(), feet = [];
+          this.chip = .7;
+          for (const q of l) {
+            v.local(q, _v); p.add(_v);
+            // Keep each small island's footprint. For larger islands track
+            // the lowest occupied cell to bound work at the section limit.
+            if (l.length < 5 || !feet.length) feet.push(_v.clone());
+            else if (_v.y < feet[0].y) feet[0].copy(_v);
+            this.kill(v, q);
+          }
+          p.divideScalar(l.length);
+          for (const foot of feet) foot.sub(p);
+          p.add(_v.set(v.x, v.y, v.z));
+          this.pendingFalls.push({ p, feet, count: l.length, vy: 0 });
+        }
+      }
       for (const kid of v.kids) if (kid.alive && (!v.alive || this.joint(kid) < kid.joint0 * .34)) {
         this.detach(b, [[kid, 0]], 0, 0);
       }
@@ -434,17 +463,47 @@ export class World {
     if (!n) return; com.divideScalar(n);
     let lo = 1e9, hi = -1e9; for (const v of vols) { const f = v.nx * v.nz; for (let o = 0; o < v.n; o++) if (v.hp[o]) { const j = (o / f) | 0; lo = Math.min(lo, v.y + j * CY); break; } hi = Math.max(hi, v.y + v.H); }
     const til = Math.hypot(tx, tz), h = hi - lo, w = Math.max(vols[0].W, vols[0].D);
-    const body = { vols, n0: n, n, pos: com.clone(), quat: new THREE.Quaternion(), vel: V3(), w: V3(tz, 0, -tx).normalize().multiplyScalar(til > .02 ? .02 + til * .08 : 0), matrix: new THREE.Matrix4(), age: 0, r: Math.max(h, w) / 2, b, hinge: null, still: 0, fall: 0 };
+    const body = { vols, n0: n, n, pos: com.clone(), quat: new THREE.Quaternion(), vel: V3(), w: V3(tz, 0, -tx).normalize().multiplyScalar(til > .02 ? .02 + til * .08 : 0), matrix: new THREE.Matrix4(), age: 0, r: Math.max(h, w) / 2, b, hinge: null };
     if (til > .16 && h > w * 1.1) { const dx = tx / til, dz = tz / til; body.hinge = { p: V3(com.x + dx * w * .4, lo, com.z + dz * w * .4), arm: null, axis: V3(dz, 0, -dx), a: .03, wa: .1 + til * .14, h: Math.max(8, com.y - lo) }; body.hinge.arm = com.clone().sub(body.hinge.p); }
-    for (const v of vols) { v.rel = V3(v.x - com.x, v.y - com.y, v.z - com.z); v.body = body; } body.matrix.makeTranslation(com); vols.forEach(v => this.rebuild(v));
+    body.reach = 0;
+    for (const v of vols) {
+      v.rel = V3(v.x - com.x, v.y - com.y, v.z - com.z); v.body = body;
+      body.reach = Math.max(body.reach, Math.hypot(Math.abs(v.rel.x) + v.W / 2,
+        Math.max(Math.abs(v.rel.y), Math.abs(v.rel.y + v.H)), Math.abs(v.rel.z) + v.D / 2));
+    }
+    body.matrix.makeTranslation(com);
+    body.previous = body.matrix.clone();
+    vols.forEach(v => this.rebuild(v));
     // big pieces groan and sag before they go
     if (n > 45) { body.sag = { t: 0, dur: .55 + Math.min(1.25, n / 700), n, lo, w }; this.onGroan(com, n); }
     this.bodies.push(body);
   }
+  // The developer probes also step individual sections out of band.
   stepBody(o, dt) {
+    this.advanceBody(o, dt);
+    return this.finishBody(o);
+  }
+  advanceBody(o, dt) {
+    o.previous.copy(o.matrix);
+    if (!o.n) return;
+    if (o.sleep) {
+      const s = o.sleep;
+      if (s.v.hp[s.id] && s.count === o.n && !o.vel.lengthSq() && !o.w.lengthSq()) return;
+      wake(o);
+    }
+    if (o.n < 5 && o.sag) {
+      o.sag = null;
+      o.pos.setFromMatrixPosition(o.matrix);
+      o.quat.setFromRotationMatrix(o.matrix);
+    }
+    if (o.n < 5 && o.hinge) {
+      o.w.copy(o.hinge.axis).multiplyScalar(o.hinge.wa);
+      o.vel.crossVectors(o.w, _v.subVectors(o.pos, o.hinge.p));
+      o.hinge = null;
+    }
     if (o.sag) {
       const s = o.sag; s.t += dt; const k = s.t / s.dur, e = k * k; if (k < 1) {
-        const a = o.hinge ? o.hinge.axis : null, sh = Math.sin(s.t * 47) * .004 * k; _q.identity(); if (a) _q.setFromAxisAngle(a, e * .03 + sh); else _q.setFromAxisAngle(_v.set(1, 0, 0), sh * .6); if (a) _v2.copy(o.hinge.arm).applyQuaternion(_q).add(o.hinge.p); else _v2.copy(o.pos); _v2.y -= e * 1.1; o.matrix.makeRotationFromQuaternion(_q).setPosition(_v2); for (const v of o.vols) this.place(v);
+        const a = o.hinge ? o.hinge.axis : null, sh = Math.sin(s.t * 47) * .004 * k; _q.identity(); if (a) _q.setFromAxisAngle(a, e * .03 + sh); else _q.setFromAxisAngle(_v.set(1, 0, 0), sh * .6); if (a) _v2.copy(o.hinge.arm).applyQuaternion(_q).add(o.hinge.p); else _v2.copy(o.pos); _v2.y -= e * 1.1; o.matrix.makeRotationFromQuaternion(_q).setPosition(_v2);
         if (this.fx && Math.random() < dt * (10 + 40 * k)) { const x = o.pos.x + rand(-.55, .55) * s.w, z = o.pos.z + rand(-.55, .55) * s.w; this.fx.dust(_v.set(x, s.lo + rand(-2, 6), z), rand(6, 12), 2, 9); if (Math.random() < .5) this.chunk(x, s.lo + rand(0, 8), z, rand(-9, 9), rand(-2, 5), rand(-9, 9), rand(.7, 2.4), o.vols[0].style); }
         return true;
       }
@@ -460,35 +519,34 @@ export class World {
       o.vel.y -= GRAV * dt; o.pos.addScaledVector(o.vel, dt); const a = o.w.length(); if (a > 1e-4) o.quat.premultiply(_q.setFromAxisAngle(_v.copy(o.w).divideScalar(a), a * dt));
     }
     o.matrix.makeRotationFromQuaternion(o.quat).setPosition(o.pos);
-    let hits = 0, tested = 0, dusty = 0; const skip = o.hinge ? o.b : null, sp = o.vel.length() + (o.hinge ? o.hinge.wa * 20 : 0), stride = o.n > 900 ? 3 : o.n > 450 ? 2 : 1, ph = (o.tick = (o.tick || 0) + 1) % stride, e = o.matrix.elements; let rx = 0, rz = 0; this.chip = .12;
-    for (const v of o.vols) {
-      if (v.alive <= 0) continue; const { nx, ny, nz, hp } = v; let ch = 0; const hw = v.W / 2, hd = v.D / 2, R = v.rel;
-      for (let j = 0, id = 0; j < ny; j++) for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++, id++) {
-        if (!hp[id] || (stride > 1 && (id + j) % stride !== ph)) continue; tested++;
-        const lx = (i + .5) * CX - hw + R.x, ly = (j + .5) * CY + R.y, lz = (k + .5) * CZ - hd + R.z;
-        const x = e[0] * lx + e[4] * ly + e[8] * lz + e[12], y = e[1] * lx + e[5] * ly + e[9] * lz + e[13], z = e[2] * lx + e[6] * ly + e[10] * lz + e[14];
-        let brk = false, gnd = false;
-        if (y < 16 && y - 1.8 < this.height(x, z)) brk = gnd = true;
-        else if (this.solid(x, y - 1, z, skip)) { const H = this.hit; if (Math.random() < .55 + sp * .012) this.kill(H.v, H.id, o.vel); if (Math.random() < .62) brk = true; hits++; rx += x - o.pos.x; rz += z - o.pos.z; }
-        if (brk) {
-          hits++; hp[id] = 0; v.alive--; o.n--; ch++; v.hurt = true; rx += x - o.pos.x; rz += z - o.pos.z;
-          if (gnd && Math.random() < .5) this.rubble(x, z, .5);
-          if (this.fx) { if (Math.random() < .16) this.chunk(x, y, z, o.vel.x * .3 + rand(-14, 14), rand(2, 16), o.vel.z * .3 + rand(-14, 14), rand(.8, 3), v.style); if (dusty < 5 && Math.random() < .2) { dusty++; this.fx.dust(_v.set(x, y, z), rand(10, 22), 1, 6 + sp * .5); } }
-        }
-      }
-      if (ch) v.redo = true;
-    }
-    if (hits) {
-      const f = Math.min(.5, hits / Math.max(tested, 1)); o.vel.multiplyScalar(1 - f * .9); o.w.multiplyScalar(1 - f * .3);
-      const c = f * sp / (o.r * o.r) * 3 / hits; o.w.x += -rz * c; o.w.z += rx * c; if (!o.thud || o.age - o.thud > .22) { o.thud = o.age; this.onImpact(o.pos, sp, hits, o); }
-      if (sp > 9 && hits > 3) this.hitProps(_v.set(o.pos.x, this.height(o.pos.x, o.pos.z), o.pos.z), o.r * .8, null, 50);
-    }
-    if (sp < 3 && o.age > 1 && !o.hinge) { o.still += dt; }
-    for (const v of o.vols) { if (v.redo && (o.tick & 1)) { v.redo = false; this.rebuild(v); } else this.place(v); }
-    if (o.n < o.n0 * .05 || o.n < 5 || o.age > 15 || o.still > .7 || o.pos.y < -30) {
-      this.chip = .5; for (const v of o.vols) { for (let id = 0; id < v.n; id++) if (v.hp[id]) { v.local(id, _v).add(v.rel).applyMatrix4(o.matrix); const p = _v; if (Math.random() < .3) this.chunk(p.x, p.y, p.z, rand(-6, 6), rand(0, 5), rand(-6, 6), rand(1, 3), v.style); if (Math.random() < .5) this.rubble(p.x, p.z, .5); } this.release(v); }
+  }
+  finishBody(o) {
+    if (o.sleep && o.n) return true;
+    if (!o.n || (!o.sag && !contacts(this, o)) || o.pos.y + o.reach < -70 || o.age > 15) {
+      // Expiry only frees the draw slots. Only a real landing can change terrain.
+      for (const v of o.vols) this.release(v);
       return false;
-    } return true;
+    }
+    for (const v of o.vols) {
+      if (v.redo) { v.redo = false; this.rebuild(v); } else this.place(v);
+    }
+    return true;
+  }
+  stepFalls(dt) {
+    for (let i = this.pendingFalls.length - 1; i >= 0; i--) {
+      const f = this.pendingFalls[i], p = f.p;
+      f.vy -= GRAV * dt; p.y += f.vy * dt;
+      let depth = -Infinity, wet = false;
+      for (const foot of f.feet) {
+        const x = p.x + foot.x, z = p.z + foot.z, water = this.waterAt(x, z);
+        const flooded = !!water && water.d > .4, y = flooded ? water.y : this.height(x, z);
+        const d = y - (p.y + foot.y - CY / 2);
+        if (d > depth) { depth = d; wet = flooded; _v.set(x, y, z); }
+      }
+      if (depth < 0) continue;
+      land(this, _v, wet, f.count, -f.vy, null);
+      this.pendingFalls.splice(i, 1);
+    }
   }
 
   // ---------- loose chunks ----------
@@ -565,13 +623,16 @@ export class World {
 
   update(dt) {
     let n = 0; for (const l of [this.buildings, this.far]) for (const b of l) if (b.dirty) { b.check -= dt; if (b.check <= 0 && n < 5) { n++; b.dirty = false; b.check = .1; for (const v of b.vols) if (v.hurt || v.peeled) { v.peeled = false; this.rebuild(v); } this.inspect(b); } }
-    for (let i = this.bodies.length - 1; i >= 0; i--) if (!this.stepBody(this.bodies[i], dt)) this.bodies.splice(i, 1);
+    for (const o of this.bodies) this.advanceBody(o, dt);
+    collideSections(this);
+    for (let i = this.bodies.length - 1; i >= 0; i--) if (!this.finishBody(this.bodies[i])) this.bodies.splice(i, 1);
+    this.stepFalls(dt);
     if (this.under) this.under.update(dt); if (this.phys) this.phys.step(dt); this.stepDebris(dt); this.stepProps(dt); this.flush();
   }
   flush() {
     for (const p of this.pools) p.flush();
     if (this.gdirty) { this.gtex.needsUpdate = true; this.gdirty = false; }
   }
-  dispose() { if (this.phys) { this.phys.dispose(); this.phys = null; } if (this.under) this.under.dispose(); for (const h of this.herds) h.dispose(); if (this.streets) this.streets.dispose(); this.scene.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (o.dispose) o.dispose(); }); this.gtex.dispose(); }
+  dispose() { this.pendingFalls.length = 0; if (this.phys) { this.phys.dispose(); this.phys = null; } if (this.under) this.under.dispose(); for (const h of this.herds) h.dispose(); if (this.streets) this.streets.dispose(); this.scene.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (o.dispose) o.dispose(); }); this.gtex.dispose(); }
 }
 Object.assign(World.prototype, Strike);

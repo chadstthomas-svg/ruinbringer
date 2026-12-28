@@ -54,7 +54,7 @@ export const Strike = {
       while (t <= best && t < max) { const l = this.grid.get(this.key(i, k)); if (l) for (const b of l) if (b.seen !== n) { b.seen = n; test(b); } if (tx > 1e8 && tz > 1e8) break; if (tx < tz) { t = tx; tx += ax; i += sx; } else { t = tz; tz += az; k += sz; } }
     }
     for (const B of this.bodies) { // pieces of a tower on the way down
-      _q.copy(B.pos).sub(o); const s = _q.dot(d), R = B.r * 1.5 + 8; if (s < start - R || s > best + R || _q.lengthSq() - s * s > R * R) continue; _m.copy(B.matrix).invert(); _o.copy(o).applyMatrix4(_m); _d.copy(d).transformDirection(_m);
+      _q.copy(B.pos).sub(o); const s = _q.dot(d), R = B.reach + 8; if (s < start - R || s > best + R || _q.lengthSq() - s * s > R * R) continue; _m.copy(B.matrix).invert(); _o.copy(o).applyMatrix4(_m); _d.copy(d).transformDirection(_m);
       for (const v of B.vols) if (v.alive > 0) best = this.pieces(v, _p.copy(_o).sub(v.rel), _d, start, best, H, null, B);
     }
     if (H.v) this.rayKind = 1; return best;
@@ -89,17 +89,36 @@ export const Strike = {
     let n = 0; const B = v.boxes, F = v.from, x = c.x - v.x, y = c.y - v.y, z = c.z - v.z; for (let i = 0; i < B.length; i++) { const t = F[i]; if (!t || t.gone || t.tall) continue; const m = B[i], a = x - m[12], e = y - m[13], g = z - m[14], q = Math.abs(m[0]) + Math.abs(m[5]) + Math.abs(m[10]); if (a * a + e * e + g * g > (r + Math.min(2.5, q * .15)) ** 2 || Math.max(len(m, 0), len(m, 4), len(m, 8)) > 13) continue; n += this.peel(v, t, _p.set(m[12] + v.x, m[13] + v.y, m[14] + v.z), push); } return n;
   },
   // Burn away part of something that is already falling.
-  tear(B, c, r, dmg, push) {
-    let n = 0; _m.copy(B.matrix).invert(); _o.copy(c).applyMatrix4(_m); for (const v of B.vols) {
-      if (v.alive <= 0) continue; const x = _o.x - v.rel.x + v.W / 2, y = _o.y - v.rel.y, z = _o.z - v.rel.z + v.D / 2; let k0 = 0;
-      for (let j = Math.max(0, Math.floor((y - r) / 4)); j <= Math.min(v.ny - 1, Math.floor((y + r) / 4)); j++) for (let k = Math.max(0, Math.floor((z - r) / 5)); k <= Math.min(v.nz - 1, Math.floor((z + r) / 5)); k++) for (let i = Math.max(0, Math.floor((x - r) / 5)); i <= Math.min(v.nx - 1, Math.floor((x + r) / 5)); i++) { const id = v.idx(i, j, k); if (!v.hp[id] || Math.hypot((i + .5) * 5 - x, (j + .5) * 4 - y, (k + .5) * 5 - z) > r + 1.5) continue; const h = v.hp[id] - dmg; if (h > 0) { v.hp[id] = Math.max(1, h); continue; } this.kill(v, id, push); B.n--; k0++; }
-      if (k0) { v.redo = true; n += k0; }
-    } if (n && push && !B.hinge && !B.sag) B.vel.addScaledVector(push, Math.min(.3, n / Math.max(B.n, 8))); return n;
+  tear(B, c, r, dmg, push, touched = null) {
+    let n = 0;
+    _m.copy(B.matrix).invert(); _o.copy(c).applyMatrix4(_m);
+    for (const v of B.vols) {
+      if (v.alive <= 0) continue;
+      const x = _o.x - v.rel.x + v.W / 2, y = _o.y - v.rel.y, z = _o.z - v.rel.z + v.D / 2;
+      // Share the visited cells across the direct hit and its blast or wave.
+      // Wider radii may still reach fresh cells in the same section.
+      let seen = touched?.get(v);
+      for (let j = Math.max(0, Math.floor((y - r) / 4)); j <= Math.min(v.ny - 1, Math.floor((y + r) / 4)); j++)
+        for (let k = Math.max(0, Math.floor((z - r) / 5)); k <= Math.min(v.nz - 1, Math.floor((z + r) / 5)); k++)
+          for (let i = Math.max(0, Math.floor((x - r) / 5)); i <= Math.min(v.nx - 1, Math.floor((x + r) / 5)); i++) {
+            const id = v.idx(i, j, k);
+            if (!v.hp[id] || seen?.has(id) || Math.hypot((i + .5) * 5 - x, (j + .5) * 4 - y, (k + .5) * 5 - z) > r + 1.5) continue;
+            if (touched) {
+              if (!seen) touched.set(v, seen = new Set());
+              seen.add(id);
+            }
+            const h = v.hp[id] - dmg;
+            if (h > 0) { v.hp[id] = Math.max(1, h); continue; }
+            this.kill(v, id, push); B.n--; v.redo = true; n++;
+          }
+    }
+    if (n && push && !B.hinge && !B.sag) B.vel.addScaledVector(push, Math.min(.3, n / Math.max(B.n, 8)));
+    return n;
   },
   // A blow landing exactly where a trace ended, whatever is there.
-  strike(H, c, r, dmg, push) {
-    let n = 0; for (let i = 0; i < H.thin.length; i += 2) this.peel(H.thin[i], H.thin[i + 1], c, push); this.chip = .5; if (H.body) return n + this.tear(H.body, c, r, dmg, push);
+  strike(H, c, r, dmg, push, touched = null) {
+    let n = 0; for (let i = 0; i < H.thin.length; i += 2) this.peel(H.thin[i], H.thin[i + 1], c, push); this.chip = .5; if (H.body) return this.tear(H.body, c, r, dmg, push, touched);
     if (H.v && H.id < 0) { const id = H.v.alive > 0 ? this.closest(H.v, c) : -1; if (H.piece) n += this.peel(H.v, H.piece, c, push); if (id >= 0 && H.v.hp[id]) { const h = H.v.hp[id] - dmg; if (h <= 0) { this.kill(H.v, id, push); n++; } else H.v.hp[id] = Math.max(1, h); } }
-    return n + this.damage(c, r, dmg, push);
+    return n + this.damage(c, r, dmg, push, null, touched);
   },
 };

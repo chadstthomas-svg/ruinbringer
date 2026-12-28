@@ -15,6 +15,9 @@ Pass a different game root as the first argument to verify.mjs to check another 
 | 63–64 | Ground and crater support, diagonal and mirrored cuts, sloping terrain, carried loads through nested stories, collapse credit |
 | 63–65 | All 45 authored sites on flat ground, pristine inspections, scorch stability and Jolt volume coverage |
 | 65 | Fresh breaches and intact lanes at 30, 60 and 120 Hz, tall walls, 48 simultaneous breaches, 128 grid reconstructions and 900 shape swaps |
+| 66 | Falling tower contact centroid, normal speed, car below the strike, strength of four materials, wall slides and a tilted ground strike |
+| 67 | Head-on and glancing contacts, openings, near misses, unequal mass, fast crossings, three sections, moving blast targets and attack credit |
+| 68 | Airborne and supported roofs, support loss after 16 seconds, dry and flooded cuts, limited debris slots and 23 detached sections above a severed overhang |
 | 70 | Launch near ground, both sides of the 56–57 Hz cutoff, normal Jolt and the real body limit |
 | 71 | Parking on flat and freshly cut ground, six stock models, no explosion |
 | 76, 77 | Active flood sources and requested jet forces vs visible sprays, overload and hidden particle time |
@@ -22,3 +25,7 @@ Pass a different game root as the first argument to verify.mjs to check another 
 Each named probe also takes a checkout path and writes JSON. Pass --record after the path to structural-gate.mjs, landmark-gate.mjs, wall-gate.mjs or Pool and resize.mjs to measure an older build without requiring a pass. The military observations are diagnostics for other open issues. Debris mass uses Jolt inverse mass, and the box inertia comparison uses Jolt's inverse inertia diagonal. Renderer disposal is counted through Three events without a GPU. The leak tests run real flow updates with counters for kicks and FX. This suite does not certify mission scores, GPU speed or the visual quality of a collapse.
 
 The structural tests use one unit of weight per occupied cell. They compare the standing count immediately after a failure and count each collapse once. Later debris can destroy more cells. The diagonal fixtures prescribe a bearing mask through the ground sampler. The other excavation cases use World.crater. The landmark test measures total shape volume. The grid and projectile tests check placement and openings separately.
+
+For tickets 66–68, use impact-gate.mjs, pair-gate.mjs and rubble-gate.mjs. Each accepts a game path and the optional --record flag. Both simulation modes use the same building section solver. The fixtures check interaction with the game with and without Jolt. Flooded fixtures supply a water surface after excavation. The strip fixture puts two dry banks under the actual footprint with water under the center. Tests capture callbacks, score counters and draw slot release.
+
+The moving section sweep is exact for straight translation at fixed orientation. Rotation uses the current orientation and the chord between frame centers. Pair impulses run once per candidate per update. This is a gameplay approximation for breakable sections. High spin and long stacks still warrant visual review.

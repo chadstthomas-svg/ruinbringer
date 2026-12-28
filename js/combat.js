@@ -187,10 +187,12 @@ export class Fighter {
     }
     _c.copy(_o).addScaledVector(d, len); B.end = B.end || V3(); B.end.copy(_c); B.tick -= dt;
     if (B.tick <= 0) {
+      // A beam tick can visit the same moving section via its core, back blast and side rays.
+      const touched = W.bodies?.length ? new Map() : null;
       B.tick = .05; const R = r * 1.5 + 3, hot = this.col, pw = this.mul() * this.k.beam, hard = (45 + 75 * B.pow) * pw; _b.copy(d).multiplyScalar(45); _b.y += 10; const sp = [.4 + hot.r * .6, .4 + hot.g * .6, .4 + hot.b * .6];
       if (hitKind) {
-        if (hitKind === 1) { W.strike(H, _c, R, hard, _b); _a.copy(_c).addScaledVector(d, R * .6); W.damage(_a, R * .85, hard * .8, _b); }
-        if (hitKind === 2) { W.crater(_c.x, _c.z, R * .8, .55 + B.pow * .9); W.damage(_c, R, 50 * pw, _b); }
+        if (hitKind === 1) { W.strike(H, _c, R, hard, _b, touched); _a.copy(_c).addScaledVector(d, R * .6); W.damage(_a, R * .85, hard * .8, _b, null, touched); }
+        if (hitKind === 2) { W.crater(_c.x, _c.z, R * .8, .55 + B.pow * .9); W.damage(_c, R, 50 * pw, _b, null, touched); }
         if (hitKind === 4) { for (let i = 0; i < 5; i++) fx.add(_c.x + rand(-R, R) * .6, -2, _c.z + rand(-R, R) * .6, R * .3, rand(-20, 20), rand(26, 64), rand(-20, 20), 4, rand(.8, 1.5), .5, -30, .62, .68, .72, .5, 0); fx.smoke(_c, R * 1.5, 2, .7, 3); }
         if (foe) { foe.hurt((4.5 + 7 * B.pow) * pw * (foe.ai ? 1 : .28), d); foe.vel.addScaledVector(d, 3.5 + 4 * B.pow); }
         W.hitProps(_c, R * 1.3, _b, 60); if (hitKind !== 4) fx.heat(_c, R * 1.25, 1, 1); fx.flash(_a.copy(_c).addScaledVector(d, -r * 1.6), hot, (900 + 1700 * B.pow) * clamp(len / 90, .3, 1), .14); fx.spray(_c, d, 4 + Math.round(7 * B.pow), 55 + 60 * B.pow, sp, .55 + r * .06);
@@ -199,7 +201,7 @@ export class Fighter {
       G.army && G.army.line(_o, d, len, r + 6, 60 * pw, this); G.shake((hitKind ? .12 : .07) + .2 * B.pow, true);
       // It is as wide as it looks: whatever its sides brush past burns too.
       if (!B.clash && r > 1.5) {
-        _u.set(d.z, 0, -d.x).normalize(); _w.crossVectors(d, _u); for (let i = 0; i < 2; i++) { const a = (B.ga = (B.ga || 0) + 2.4), q = r * .85; _a.copy(_o).addScaledVector(_u, Math.cos(a) * q).addScaledVector(_w, Math.sin(a) * q); const t = W.trace(_a, d, Math.max(8, len - R), 6, SIDE); if (W.rayKind !== 1) continue; _a.addScaledVector(d, t + r * .3); W.strike(SIDE, _a, r * .7 + 2.5, hard * .8, _b); fx.heat(_a, r * .9 + 3, 1, 1); fx.spray(_a, d, 3, 60, sp, .5); if (Math.random() < .4) fx.fire(_a, r * .7 + 2, 1, 18); if (Math.random() < .3) fx.dust(_a, r + 3, 1, 14); }
+        _u.set(d.z, 0, -d.x).normalize(); _w.crossVectors(d, _u); for (let i = 0; i < 2; i++) { const a = (B.ga = (B.ga || 0) + 2.4), q = r * .85; _a.copy(_o).addScaledVector(_u, Math.cos(a) * q).addScaledVector(_w, Math.sin(a) * q); const t = W.trace(_a, d, Math.max(8, len - R), 6, SIDE); if (W.rayKind !== 1) continue; _a.addScaledVector(d, t + r * .3); W.strike(SIDE, _a, r * .7 + 2.5, hard * .8, _b, touched); fx.heat(_a, r * .9 + 3, 1, 1); fx.spray(_a, d, 3, 60, sp, .5); if (Math.random() < .4) fx.fire(_a, r * .7 + 2, 1, 18); if (Math.random() < .3) fx.dust(_a, r + 3, 1, 14); }
         B.gn = (B.gn || 0) + 1; const s = rand(12, len); if (B.gn % 3 === 0) _a.copy(_o).addScaledVector(d, s); if (B.gn % 3 === 0 && Math.abs(_a.x) < 630 && Math.abs(_a.z) < 630) { const g = W.height(_a.x, _a.z), up = _a.y - g; if (up < r * 2.6) { const sea = W.sea(_a.x); _a.y = sea ? -2 : g + 1; if (!sea) W.scorch(_a.x, _a.z, r * 1.5 + 3, .6); if (up < r * .9 && !sea) W.crater(_a.x, _a.z, r * .9 + 2, .5); W.hitProps(_a, r + 6, _b, 40); if (sea) fx.smoke(_a, r, 1, .6, 2); else fx.dust(_a, r * .8 + 3, 1, 22); } }
       }
     }
@@ -236,27 +238,28 @@ export const Combat = {
   },
   hitFighters(p, r, dmg, own, dir) { let h = false; for (const f of this.fighters) { if (f === own || f.dead || (f.machine && own && own.kind)) continue; const d = f.near(p) - f.plan.rad; if (d < r) { h = true; const q = dir || _b.copy(f.pos).sub(p).setY(0).normalize(); f.hurt(dmg * (1 - clamp(d / r) * .6) * (f.ai ? 1 : .6), q.clone(), dmg > 60); } } return h; },
   // Expanding pressure wave: damages in rings so walls fail from the inside out
-  wave(p, r0, r1, dmg, own, dur) { this.jobs.push({ p: p.clone(), r0, r1, dmg, own, dur, t: 0, last: 0, hit: new Set() }); },
+  wave(p, r0, r1, dmg, own, dur, touched = null) { this.jobs.push({ touched: touched ?? new Map(), p: p.clone(), r0, r1, dmg, own, dur, t: 0, last: 0, hit: new Set() }); },
   blast(p, r, dmg, own, o = {}) {
     const W = this.world, fx = this.fx, near = clamp(1 - p.distanceTo(this.camera.position) / 700); const push = o.push || null; const gy = W.height(p.x, p.z);
     if (r > 30) {
-      this.wave(p, r * .2, r, dmg, own, .55 + r * .006); W.crater(p.x, p.z, r * .55, r * .13); fx.flash(p, o.col || 0xffaa66, r * 260, 1.3); fx.shock(p, r * 5, 3, 1.5); fx.shock(p, r * 2, 2, .6); this.flash = 1.1; this.domes.push({ o: o.orb, p: p.clone(), r, t: 0 }); fx.ring(_a.set(p.x, gy, p.z), r * .4, 60, r * 2.1, r * .3); fx.heat(p, r * .8, 1, 1); fx.heat(_a, r * .65, 1, 1); this.shake(3.2 * near + .8); this.audio.boom(2); this.plumes.push({ p: V3(p.x, gy, p.z), r, t: 0 });
-    } else { W.damage(p, r, dmg, push); if (p.y - gy < r * .6) W.crater(p.x, p.z, r * .65, r * .14); fx.boom(p, r); fx.dust(p, r, 3, r); fx.shock(p, r * 4, .5, .45); fx.heat(p, r * .9, .8, 1); this.shake(r * .035 * near); this.army && this.army.area(p, r * 1.3, dmg, own); this.hitFighters(p, r, dmg * (o.fm ?? 1), own); }
+      this.wave(p, r * .2, r, dmg, own, .55 + r * .006, o.touched); W.crater(p.x, p.z, r * .55, r * .13); fx.flash(p, o.col || 0xffaa66, r * 260, 1.3); fx.shock(p, r * 5, 3, 1.5); fx.shock(p, r * 2, 2, .6); this.flash = 1.1; this.domes.push({ o: o.orb, p: p.clone(), r, t: 0 }); fx.ring(_a.set(p.x, gy, p.z), r * .4, 60, r * 2.1, r * .3); fx.heat(p, r * .8, 1, 1); fx.heat(_a, r * .65, 1, 1); this.shake(3.2 * near + .8); this.audio.boom(2); this.plumes.push({ p: V3(p.x, gy, p.z), r, t: 0 });
+    } else { W.damage(p, r, dmg, push, null, o.touched); if (p.y - gy < r * .6) W.crater(p.x, p.z, r * .65, r * .14); fx.boom(p, r); fx.dust(p, r, 3, r); fx.shock(p, r * 4, .5, .45); fx.heat(p, r * .9, .8, 1); this.shake(r * .035 * near); this.army && this.army.area(p, r * 1.3, dmg, own); this.hitFighters(p, r, dmg * (o.fm ?? 1), own); }
   },
   stepCombat(dt) {
     const W = this.world, fx = this.fx; this.stepQuakes(dt);
-    for (let i = this.jobs.length - 1; i >= 0; i--) { const j = this.jobs[i]; j.t += dt / j.dur; const r = j.r0 + (j.r1 - j.r0) * Math.sqrt(Math.min(1, j.t)); if (r - j.last > 5 || j.t >= 1) { j.last = r; W.damage(j.p, r, j.dmg * (1.15 - .75 * Math.min(1, j.t)), null); this.army && this.army.area(j.p, r, 200, j.own); for (const f of this.fighters) if (f !== j.own && !j.hit.has(f) && !(f.machine && j.own && j.own.kind) && f.near(j.p) < r + f.plan.rad) { j.hit.add(f); f.hurt(j.dmg * (1.1 - .4 * Math.min(1, j.t)) * (f.ai ? 1 : .6), _b.copy(f.pos).sub(j.p).setY(.2).normalize().clone(), true); } } if (j.t >= 1) this.jobs.splice(i, 1); }
+    for (let i = this.jobs.length - 1; i >= 0; i--) { const j = this.jobs[i]; j.t += dt / j.dur; const r = j.r0 + (j.r1 - j.r0) * Math.sqrt(Math.min(1, j.t)); if (r - j.last > 5 || j.t >= 1) { j.last = r; W.damage(j.p, r, j.dmg * (1.15 - .75 * Math.min(1, j.t)), null, null, j.touched); this.army && this.army.area(j.p, r, 200, j.own); for (const f of this.fighters) if (f !== j.own && !j.hit.has(f) && !(f.machine && j.own && j.own.kind) && f.near(j.p) < r + f.plan.rad) { j.hit.add(f); f.hurt(j.dmg * (1.1 - .4 * Math.min(1, j.t)) * (f.ai ? 1 : .6), _b.copy(f.pos).sub(j.p).setY(.2).normalize().clone(), true); } } if (j.t >= 1) this.jobs.splice(i, 1); }
     for (let i = this.domes.length - 1; i >= 0; i--) { const d = this.domes[i]; d.t += dt / 1.5; if (d.o) { d.o.visible = true; d.o.position.copy(d.p); d.o.scale.setScalar(d.r * (.25 + .8 * Math.sqrt(Math.min(1, d.t * 1.6)))); d.o.material.uniforms.uPow.value = clamp(1.3 - d.t * 1.3); } if (d.t >= 1) { if (d.o) { fx.scene.remove(d.o); d.o.material.dispose(); d.o.geometry.dispose(); } this.domes.splice(i, 1); } }
     for (let i = this.plumes.length - 1; i >= 0; i--) { const q = this.plumes[i]; q.t += dt; if (Math.random() < dt * 34) { const a = rand(6.28), u = q.t < 2.4, h = q.t * 34; fx.add(q.p.x + Math.cos(a) * q.r * .16, q.p.y + rand(0, 14), q.p.z + Math.sin(a) * q.r * .16, q.r * .22, Math.cos(a) * 4, rand(30, 52), Math.sin(a) * 4, q.r * .06, rand(3.4, 5.5), .28, 0, .14, .12, .11, .85, u ? 1 : 0); if (q.t > .6) { const R = q.r * .25 + q.t * 7; fx.add(q.p.x + Math.cos(a) * R, q.p.y + Math.min(140, 30 + h), q.p.z + Math.sin(a) * R, q.r * .3, Math.cos(a) * 9, rand(3, 10), Math.sin(a) * 9, q.r * .07, rand(3, 5), .3, 0, .15, .13, .12, .8, u ? 1 : 0); } } if (q.t > 4.5) this.plumes.splice(i, 1); }
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i]; s.t += dt; if (s.home && s.t > .35 && !s.home.dead) { s.home.center(_a).sub(s.p).normalize(); const v = s.v.length(); s.v.addScaledVector(_a, v * 1.7 * dt).setLength(v + 26 * dt); } if (s.grav) s.v.y -= s.grav * dt;
-      let L = s.v.length() * dt, hit = s.t > s.life; _d.copy(s.v).normalize(); { const t = W.trace(s.p, _d, L, 0, SIDE); if (t < L) { L = t; s.end = true; if (SIDE.v && s.dmg > 30) W.strike(SIDE, _c.copy(s.p).addScaledVector(_d, t), 3, s.dmg, _b.copy(_d).multiplyScalar(30)); } } const k = Math.max(1, Math.ceil(L / 3));
+      let touched = null;
+      let L = s.v.length() * dt, hit = s.t > s.life; _d.copy(s.v).normalize(); { const t = W.trace(s.p, _d, L, 0, SIDE); if (t < L) { L = t; s.end = true; if (SIDE.v && s.dmg > 30) W.strike(SIDE, _c.copy(s.p).addScaledVector(_d, t), 3, s.dmg, _b.copy(_d).multiplyScalar(30), touched = new Map()); } } const k = Math.max(1, Math.ceil(L / 3));
       for (let q = 0; q < k && !hit; q++) { s.p.addScaledVector(_d, L / k); for (const f of this.fighters) if (f !== s.own && !f.dead && !(s.army && f.ai && !this.armyHitsRival) && f.near(s.p) < f.plan.rad * .85 + (s.size || 0)) { hit = true; if (s.fd) { f.hurt(s.fd, _d.clone()); } } if (this.army && !s.army && this.army.touch(s.p, 6 + (s.size || 0))) hit = true; } if (s.end) hit = true;
       if (s.kind === 'bolt') { fx.glow(s.p, 5.5, _c2.copy(s.col).multiplyScalar(2.2), .05); fx.glow(s.p, 2.4, _c2.setRGB(3, 3, 3), .05); fx.add(s.p.x, s.p.y, s.p.z, 2.6, 0, 0, 0, -3, .3, 0, 0, s.col.r, s.col.g, s.col.b, 1, 3); }
       else if (s.kind === 'bomb') { s.orb.visible = true; s.orb.position.copy(s.p); s.orb.scale.setScalar(s.size); fx.glow(s.p, s.size * 2.4, _c2.copy(s.col).multiplyScalar(.8), .05); if (Math.random() < .5) fx.sparks(s.p, 3, 60, [s.col.r, s.col.g, s.col.b], .9); }
       else if (s.kind === 'missile') { fx.glow(s.p, 1.9, _c2.setRGB(3, 1.5, .5), .05); s.sm = (s.sm || 0) - dt; if (s.sm < 0) { s.sm = .045; fx.add(s.p.x, s.p.y, s.p.z, 1.4, rand(-1, 1), rand(0, 2), rand(-1, 1), 2.6, 1.7, .5, .4, .5, .5, .5, .5, 0); } }
       else { fx.add(s.p.x, s.p.y, s.p.z, .5, s.v.x * .5, s.v.y * .5, s.v.z * .5, 0, .05, 0, 0, 8, 5, 1.6, 1, 2); }
-      if (hit) { this.shots.splice(i, 1); if (s.kind === 'bomb') this.blast(s.p, s.r, s.dmg, s.own, { col: s.col, orb: s.orb }); else this.blast(s.p, s.r, s.dmg, s.own, { fm: s.fm ?? (s.army ? 0 : .55), push: _b.copy(_d).multiplyScalar(30).clone() }); }
+      if (hit) { this.shots.splice(i, 1); if (s.kind === 'bomb') this.blast(s.p, s.r, s.dmg, s.own, { touched, col: s.col, orb: s.orb }); else this.blast(s.p, s.r, s.dmg, s.own, { touched, fm: s.fm ?? (s.army ? 0 : .55), push: _b.copy(_d).multiplyScalar(30).clone() }); }
     }
     this.clash(dt);
   },

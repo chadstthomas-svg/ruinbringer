@@ -60,7 +60,7 @@ export class FX {
   }
   shock(p, size, str = 1, dur = .7) { if (this.shocks.length > 3) this.shocks.shift(); this.shocks.push({ p: p.clone(), size, str, t: 0, dur }); }
   boom(p, r) { this.fire(p, r, r > 12 ? 9 : 4, r * 1.3); this.sparks(p, Math.min(26, 5 + r), 18 + r * 2.2); this.smoke(p, r * .9, r > 9 ? 3 : 1, .1); this.flash(p, 0xff9040, 90 * r, .3); this.onBoom && this.onBoom(p, r); }
-  ring(p, r, n = 26, sp = 55, s = 12) { const c = this.dustCol; for (let i = 0; i < n; i++) { const a = i / n * 6.283 + rand(.2), t = rand(.75, 1.1), v = sp * rand(.8, 1.1); this.add(p.x + Math.cos(a) * r, p.y + rand(1, 3), p.z + Math.sin(a) * r, s * rand(.6, 1), Math.cos(a) * v, rand(1, 6), Math.sin(a) * v, s * .5, rand(1.6, 3.4), 1.7, .3, c[0] * t, c[1] * t, c[2] * t, .55, 0); } }
+  ring(p, r, n = 26, sp = 55, s = 12, c = this.dustCol) { for (let i = 0; i < n; i++) { const a = i / n * 6.283 + rand(.2), t = rand(.75, 1.1), v = sp * rand(.8, 1.1); this.add(p.x + Math.cos(a) * r, p.y + rand(1, 3), p.z + Math.sin(a) * r, s * rand(.6, 1), Math.cos(a) * v, rand(1, 6), Math.sin(a) * v, s * .5, rand(1.6, 3.4), 1.7, .3, c[0] * t, c[1] * t, c[2] * t, .55, 0); } }
 
   // Sparks thrown back off whatever a beam strikes, or forward out of its mouth.
   spray(p, d, n, sp, c = [1, .55, .18], s = .6, fwd = 0) { for (let i = 0; i < n; i++) { const a = rand(6.28), u = fwd ? rand(.55, 1) : -rand(-.15, .85), k = Math.sqrt(1 - u * u), v = sp * rand(.35, 1); _v.set(Math.cos(a), Math.sin(a * 1.7 + i), Math.sin(a)); _v.addScaledVector(d, -_v.dot(d)).normalize(); this.add(p.x, p.y, p.z, s * rand(.5, 1.2), (d.x * u + _v.x * k) * v, (d.y * u + _v.y * k) * v + 6, (d.z * u + _v.z * k) * v, 0, rand(.35, 1.1), 1.1, -26, 1.4 + c[0] * 6, 1.4 + c[1] * 6, 1.4 + c[2] * 6, 1, 2); } }
