@@ -8,6 +8,19 @@ function run(test) {
  const output=execFileSync(process.execPath,[resolve(dir,test+'.mjs'),game],{cwd:dir,encoding:'utf8',maxBuffer:16*1024*1024});
  return JSON.parse(output);
 }
+const structure=run('structural-gate');
+assert.equal(structure.splits.length+structure.moments.length+structure.ground.length+structure.terrain.length,31);
+assert.deepEqual(structure.failures,[]);
+console.log('PASS  31 support, load, lean and scoring cases, including both ground solvers.');
+const landmarks=run('landmark-gate');
+assert.equal(landmarks.summary.sites,45);
+assert.equal(landmarks.summary.missingCellVolume,0);
+console.log('PASS  45 authored sites, 129 intact collision shapes, no spurious collapses.');
+const walls=run('wall-gate');
+assert.equal(walls.rows.reduce((n,r)=>n+r.passed,0),309);
+assert.equal(walls.packing.cases,128);
+assert.equal(walls.churn.swaps,900);
+console.log('PASS  309 collision routes, 128 grid reconstructions and 900 in-place Jolt shape swaps.');
 const pool=run('Pool and resize');
 assert.equal(pool.pool.length,9);assert.equal(pool.resize.length,2);
 console.log('PASS  Mass and inertia match newly created Jolt bodies. Render targets stay bounded.');

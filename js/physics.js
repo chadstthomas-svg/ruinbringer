@@ -26,14 +26,49 @@ export function loadJolt() {
 
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 const cache = new Map(), keep = (k, f) => { let s = cache.get(k); if (!s) { s = f(); s.AddRef(); cache.set(k, s); } return s; };
-const box = (x, y, z) => new J.BoxShape(new J.Vec3(x, y, z), Math.min(.05, x * .4, y * .4, z * .4));
+// BoxShape copies its half extents. Reuse the scratch vector rather than
+// allocating a native Vec3 for every subshape of every breach.
+const box = (x, y, z) => {
+  V2.Set(x, y, z);
+  return new J.BoxShape(V2, Math.min(.05, x * .4, y * .4, z * .4));
+};
 
 // The same shape, shifted and turned. s: shape settings
 const moved = (x, y, z, rot, s) => { const m = new J.RotatedTranslatedShapeSettings(new J.Vec3(x, y, z), rot, s), r = m.Create(), o = r.Get(); o.AddRef(); J.destroy(m); return o; };
 
+// Pack the live grid independently of the renderer's decorative runs. Each
+// extension must fill the entire new face, so a hole can never be bridged.
+export function wallBoxes(v) {
+  const { nx, ny, nz, W, H, D } = v;
+  if (v.alive === v.n) return [[0, H / 2, 0, W, H, D]];
+  const cells = v.hp.slice(), layer = nx * nz, out = [];
+  const dx = W / nx, dy = H / ny, dz = D / nz;
+  for (let j = 0; j < ny; j++) for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+    const start = j * layer + k * nx + i;
+    if (!cells[start]) continue;
+    let w = 1, d = 1, h = 1;
+    while (i + w < nx && cells[start + w]) w++;
+    depth: while (k + d < nz) {
+      for (let x = 0; x < w; x++) if (!cells[start + d * nx + x]) break depth;
+      d++;
+    }
+    height: while (j + h < ny) {
+      for (let z = 0; z < d; z++) for (let x = 0; x < w; x++)
+        if (!cells[start + h * layer + z * nx + x]) break height;
+      h++;
+    }
+    for (let y = 0; y < h; y++) for (let z = 0; z < d; z++) {
+      const a = start + y * layer + z * nx;
+      cells.fill(0, a, a + w);
+    }
+    out.push([(i + w / 2) * dx - W / 2, (j + h / 2) * dy, (k + d / 2) * dz - D / 2, w * dx, h * dy, d * dz]);
+  }
+  return out;
+}
+
 export class Phys {
   constructor(W, q) {
-    this.W = W; this.cap = q.phys; this.list = []; this.stat = []; this.kin = []; this.pend = new Set(); this.awake = 0; this.ms = 0; this.ground();
+    this.W = W; this.cap = q.phys; this.list = []; this.stat = []; this.kin = []; this.pend = new Set(); this.changed = new Set(); this.awake = 0; this.ms = 0; this.ground();
   }
   // ---------- the ground ----------
   ground() {
@@ -56,14 +91,52 @@ export class Phys {
     }
   }
   // ---------- buildings ----------
-  wall(v) { this.pend.add(v); v.pt = 0; }
-  crack(v) { if (v.pb) { I.RemoveBody(v.pb.GetID()); I.DestroyBody(v.pb.GetID()); v.pb = null; } v.pt = .22; this.pend.add(v); }
-  walls(dt) {
-    let n = 0; for (const v of this.pend) {
-      v.pt -= dt; if (v.pt > 0) continue; if (++n > 40) break; this.pend.delete(v); if (v.pb) { I.RemoveBody(v.pb.GetID()); I.DestroyBody(v.pb.GetID()); v.pb = null; } if (v.alive <= 0 || v.body || !v.core.length || (v.b && v.b.ghost) || this.full()) continue;
-      if (v.core.length === 1) { const c = v.core[0]; v.pb = this.fixed(box(c[3] / 2, c[4] / 2, c[5] / 2), v.x + c[0], v.y + c[1], v.z + c[2]); }
-      else { const s = new J.StaticCompoundShapeSettings(); for (const c of v.core.slice(0, 110)) { V.Set(c[0], c[1], c[2]); s.AddShapeShape(V, Q0, box(c[3] / 2, c[4] / 2, c[5] / 2), 0); } const r = s.Create(); if (r.HasError()) { J.destroy(s); continue; } const sh = r.Get(); sh.AddRef(); J.destroy(s); v.pb = this.fixed(sh, v.x, v.y, v.z); sh.Release(); }
+  // Only intact, newly loaded walls wait for the startup budget. A breach must be
+  // visible to the next Jolt step even if that building's mesh hasn't rebuilt yet.
+  wall(v) { if (!v.pb && !this.changed.has(v)) this.pend.add(v); }
+  crack(v) {
+    if (v.b?.ghost || this.changed.has(v)) return;
+    this.pend.delete(v);
+    this.changed.add(v);
+  }
+  walls() {
+    for (const v of this.changed) if (this.syncWall(v)) this.changed.delete(v);
+    let budget = 40;
+    for (const v of this.pend) {
+      if (!budget-- || this.full()) break;
+      if (this.syncWall(v)) this.pend.delete(v);
     }
+  }
+  syncWall(v) {
+    if (!v.alive || v.body || v.b?.ghost) {
+      if (v.pb) { const id = v.pb.GetID(); I.RemoveBody(id); I.DestroyBody(id); v.pb = null; }
+      return true;
+    }
+    if (!v.pb && this.full()) return false;
+    const boxes = wallBoxes(v);
+    let shape, x = v.x, y = v.y, z = v.z;
+    if (boxes.length === 1) {
+      const c = boxes[0];
+      shape = box(c[3] / 2, c[4] / 2, c[5] / 2);
+      x += c[0]; y += c[1]; z += c[2];
+    } else {
+      const s = new J.StaticCompoundShapeSettings();
+      for (const c of boxes) {
+        V.Set(c[0], c[1], c[2]);
+        s.AddShapeShape(V, Q0, box(c[3] / 2, c[4] / 2, c[5] / 2), 0);
+      }
+      const r = s.Create();
+      if (r.HasError()) { J.destroy(s); return false; }
+      shape = r.Get(); shape.AddRef(); J.destroy(s);
+    }
+    if (v.pb) {
+      // Keep the body ID and broad-phase slot. A single surviving box can be off-center.
+      const id = v.pb.GetID();
+      I.SetShape(id, shape, false, J.EActivation_DontActivate);
+      P.Set(x, y, z); I.SetPosition(id, P, J.EActivation_DontActivate);
+    } else v.pb = this.fixed(shape, x, y, z);
+    if (boxes.length !== 1) shape.Release();
+    return true;
   }
   fixed(sh, x, y, z) { P.Set(x, y, z); const c = new J.BodyCreationSettings(sh, P, Q0, J.EMotionType_Static, ST); c.mFriction = .8; const b = I.CreateBody(c); J.destroy(c); I.AddBody(b.GetID(), J.EActivation_DontActivate); return b; }
   full(prop) { return ps.GetNumBodies() >= (prop ? PROPS : BODIES - 200); }
@@ -113,7 +186,7 @@ export class Phys {
   feet(dt) { for (const f of [...this.fs]) { { const d = Math.abs(f.kin.s / (f.sc || 1) - 1); if (d > .04 || d && !f.morph) this.titan(f); /* while it grows, new solids only every few percent */ } const k = f.kin, s = f.sc || 1; Q.Set(0, Math.sin(f.yaw / 2), 0, Math.cos(f.yaw / 2)); ['footL', 'footR'].forEach((n, i) => { f.body.point(n, 0, 0, 3, _p); P.Set(_p.x, Math.max(_p.y, f.pos.y) + .5 * s * (f.ratio || 1), _p.z); I.MoveKinematic(k.b[i].GetID(), P, Q, dt); }); P.Set(f.pos.x, f.pos.y + f.plan.h * .58, f.pos.z); I.MoveKinematic(k.b[2].GetID(), P, Q, dt); } }
   // ---------- each frame ----------
   step(dt) {
-    if (dt <= 0) return; const t0 = performance.now(), W = this.W, wet = W.under && W.under.flow.wet; this.dig(); this.walls(dt); this.feet(dt); let n = 0;
+    if (dt <= 0) return; const t0 = performance.now(), W = this.W, wet = W.under && W.under.flow.wet; this.dig(); this.walls(); this.feet(dt); let n = 0;
     for (const h of this.list) { // floating and drifting
       if (!h.on) continue; h.age += dt; const act = h.b.IsActive(); if (act) n++; if (!wet && !(W.coast && h.x > 434)) continue; const w = W.waterAt(h.x, h.z); if (!w || w.d < .12 || h.y - h.half > w.y) continue; const sp = Math.hypot(w.vx, w.vz); if (!act) { if (sp < 1.1 || w.d < h.half * .45 || n > this.cap) continue; I.ActivateBody(h.id); n++; }
       P.Set(h.x, w.y, h.z); V.Set(w.vx * 1.5, 0, w.vz * 1.5); V2.Set(0, -GRAVITY, 0); h.b.ApplyBuoyancyImpulse(P, N0, h.buoy, 1.1, .12, V, V2, dt); h.wetT = (h.wetT || 0) + dt; if (h.prop && h.wetT > 14 && h.buoy > .8) h.buoy -= dt * .05;
@@ -133,6 +206,6 @@ export class Phys {
   vy(h) { return h.b.GetLinearVelocity().GetY(); }
   dispose() {
     const kill = (b, added) => { if (added) I.RemoveBody(b.GetID()); I.DestroyBody(b.GetID()); }; for (const h of this.list) kill(h.b, h.on); for (const b of this.W.buildings) for (const v of b.vols) if (v.pb) { kill(v.pb, true); v.pb = null; } for (const f of this.fs) f.kin = null; this.fs = [];
-    for (const b of this.kin) { kill(b, true); } kill(this.gb, true); this.hfs.Release(); J.destroy(this.buf); this.list = []; this.kin = [];
+    for (const b of this.kin) { kill(b, true); } kill(this.gb, true); this.pend.clear(); this.changed.clear(); this.hfs.Release(); J.destroy(this.buf); this.list = []; this.kin = [];
   }
 }

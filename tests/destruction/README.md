@@ -12,8 +12,13 @@ Pass a different game root as the first argument to verify.mjs to check another 
 | Handoff | What the gate checks |
 | --- | --- |
 | 06, 69 | Render target lifetimes, quality changes, reused box mass and inertia, recycled slab and hull mass |
+| 63–64 | Ground and crater support, diagonal and mirrored cuts, sloping terrain, carried loads through nested stories, collapse credit |
+| 63–65 | All 45 authored sites on flat ground, pristine inspections, scorch stability and Jolt volume coverage |
+| 65 | Fresh breaches and intact lanes at 30, 60 and 120 Hz, tall walls, 48 simultaneous breaches, 128 grid reconstructions and 900 shape swaps |
 | 70 | Launch near ground, both sides of the 56–57 Hz cutoff, normal Jolt and the real body limit |
 | 71 | Parking on flat and freshly cut ground, six stock models, no explosion |
 | 76, 77 | Active flood sources and requested jet forces vs visible sprays, overload and hidden particle time |
 
-Each named probe also takes a checkout path and writes JSON. Pass --record after the checkout path to Pool and resize.mjs to measure an older build without requiring a pass. The wall and military observations in the probes are diagnostics for other open issues. Debris mass uses Jolt inverse mass, and the box inertia comparison uses Jolt's inverse inertia diagonal. Renderer disposal is counted through Three events without a GPU. The leak tests run real flow updates with counters for kicks and FX. This suite does not certify mission scores, GPU speed or the visual quality of a collapse.
+Each named probe also takes a checkout path and writes JSON. Pass --record after the path to structural-gate.mjs, landmark-gate.mjs, wall-gate.mjs or Pool and resize.mjs to measure an older build without requiring a pass. The military observations are diagnostics for other open issues. Debris mass uses Jolt inverse mass, and the box inertia comparison uses Jolt's inverse inertia diagonal. Renderer disposal is counted through Three events without a GPU. The leak tests run real flow updates with counters for kicks and FX. This suite does not certify mission scores, GPU speed or the visual quality of a collapse.
+
+The structural tests use one unit of weight per occupied cell. They compare the standing count immediately after a failure and count each collapse once. Later debris can destroy more cells. The diagonal fixtures prescribe a bearing mask through the ground sampler. The other excavation cases use World.crater. The landmark test measures total shape volume. The grid and projectile tests check placement and openings separately.

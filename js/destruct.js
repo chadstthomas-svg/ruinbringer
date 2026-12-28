@@ -12,6 +12,33 @@ const HPS = [55, 90, 70, 55, 120, 100, 80, 40, 75, 40, 40, 20, 150, 40, 40, 60, 
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _v = V3(), _v2 = V3(), _q = new THREE.Quaternion(), _s = V3(), _e = new THREE.Euler();
 const ZERO = new Float32Array(16);
 
+// The load must project inside the convex hull of the supported cell footprints.
+// A diagonal cut can leave both X and Z ranges intact while removing a whole corner.
+function carriesLoad(mask, nx, cx, cz) {
+  const points = [];
+  for (let row = 0; row < mask.length; row += nx) {
+    let left = 0, right = nx;
+    while (left < nx && !mask[row + left]) left++;
+    if (left === nx) continue;
+    while (!mask[row + right - 1]) right--;
+    const z = row / nx;
+    points.push([left, z], [right, z], [left, z + 1], [right, z + 1]);
+  }
+  points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  const center = [cx, cz];
+  for (let pass = 0; pass < 2; pass++) {
+    const chain = [];
+    for (const p of points) {
+      while (chain.length > 1 && cross(chain[chain.length - 2], chain[chain.length - 1], p) <= 0) chain.pop();
+      chain.push(p);
+    }
+    for (let i = 1; i < chain.length; i++) if (cross(chain[i - 1], chain[i], center) <= 0) return false;
+    points.reverse();
+  }
+  return true;
+}
+
 export class Volume {
   constructor(x, y, z, nx, ny, nz, style, seed, base = false) {
     Object.assign(this, { x, y, z, nx, ny, nz, style, seed, base });
@@ -98,11 +125,17 @@ export class World {
   // Dig a bowl. floor: how far down this kind of blow can reach.
   crater(x, z, r, depth, floor = -10.5) {
     const g = this.gd; if (this.sea(x)) return;
+    let i0 = GN, j0 = GN, i1 = -1, j1 = -1;
     this.paint(x, z, r * 1.7, (o, d0, i, j) => {
+      const before = g[o];
       const d = d0 * 1.7, n = hash3(i, j, 3);
       if (d < 1) g[o] = Math.min(g[o], Math.max(g[o] - depth * (1 - d * d) * (.75 + n * .5), floor - n * 1.5)); else g[o] = Math.min(g[o] + depth * .22 * (1.7 - d) * n, 9);
+      if (g[o] < before) {
+        i0 = Math.min(i, i0); i1 = Math.max(i, i1); j0 = Math.min(j, j0); j1 = Math.max(j, j1);
+      }
       g[o + 1] = Math.min(1, g[o + 1] + (1.7 - d) * .55); g[o + 2] = Math.min(1, g[o + 2] + (d > .6 ? .45 : .15) * n);
     });
+    if (i1 >= 0) this.undermine(i0, j0, i1, j1);
     if (this.under && depth > 1.2) this.under.dig(x, z, r, depth);
   }
   scorch(x, z, r, a) { const g = this.gd; this.paint(x, z, r, (o, d) => { g[o + 1] = Math.min(1, g[o + 1] + a * (1 - d)); }); }
@@ -121,7 +154,14 @@ export class World {
       b.x0 = Math.min(b.x0, v.x - v.W / 2); b.x1 = Math.max(b.x1, v.x + v.W / 2); b.z0 = Math.min(b.z0, v.z - v.D / 2); b.z1 = Math.max(b.z1, v.z + v.D / 2);
       b.top = Math.max(b.top, v.y + v.H); b.total += v.alive;
     });
-    for (let i = vols.length - 1; i >= 0; i--) { const v = vols[i], f = v.nx * v.nz; let up = v.kids.reduce((a, k) => a + k.above, 0); v.m0 = new Float32Array(v.ny); for (let j = v.ny - 1; j >= 0; j--) { v.m0[j] = up / f; up += f; } v.above = up; }
+    for (const v of vols) {
+      if (v.parent) v.joint0 = this.joint(v);
+      else {
+        this.capacity(v);
+        // Elevated, separately authored pieces (e.g. roof sails) have no terrain footing.
+        if (!b.ghost && (v.y <= 0 || v.base || Math.abs(this.height(v.x, v.z) - v.y) < .5)) v.bed = this.footing(v, true);
+      }
+    }
     b.left = b.total; b.h0 = b.top; if (opts.ghost) this.far.push(b); else { this.total += b.total; this.buildings.push(b); if (b.target) this.targets.push(b); }
     vols.forEach(v => this.rebuild(v)); this.fit(b); {
       const x0 = Math.min(b.x0, b.q[0]), x1 = Math.max(b.x1, b.q[3]), z0 = Math.min(b.z0, b.q[2]), z1 = Math.max(b.z1, b.q[5]);
@@ -151,7 +191,7 @@ export class World {
   }
   rebuild(v) {
     this.release(v); const { nx, ny, nz, hp, W, D } = v, core = v.core = [], solid = (...a) => { this.pk = 0; this.fc = 0; if (!v.hide) this.box(v, ...a); this.fc = null; this.pk = 1; core.push(a); };
-    if (this.phys && !v.body && v.b && !v.b.ghost) this.phys.pend.add(v);
+    if (this.phys && !v.body && v.b && !v.b.ghost) this.phys.wall(v);
     if (v.alive <= 0) return;
     if (!v.hurt) { solid(0, v.H / 2, 0, W, v.H, D); for (const t of v.trim) this.part(v, t); }
     else {
@@ -208,7 +248,7 @@ export class World {
   }
   kill(v, id, push) {
     v.hp[id] = 0; v.alive--; v.hurt = true; const b = v.b;
-    if (!v.body && b) { if (this.phys && (v.pb || v.pt === undefined)) this.phys.crack(v); b.left--; b.dirty = true; if (!b.ghost) this.dead++; this.killedNow++; }
+    if (!v.body && b) { if (this.phys) this.phys.crack(v); b.left--; b.dirty = true; if (!b.ghost) this.dead++; this.killedNow++; }
     if (this.fx && Math.random() < this.chip) {
       v.local(id, _v); if (v.body) _v.add(v.rel).applyMatrix4(v.body.matrix); else _v.add(_v2.set(v.x, v.y, v.z));
       this.shed(_v, v.style, push);
@@ -245,19 +285,118 @@ export class World {
   }
 
   // ---------- structural checks ----------
-  inspect(b) {
-    for (const v of b.vols) {
-      if (v.alive <= 0) { for (const kid of v.kids) if (kid.alive > 0) this.detach(b, [[kid, 0]], 0, 0); continue; }
-      const { nx, ny, nz, hp } = v, full = nx * nz;
-      if (v.parent) { // is anything left underneath?
-        const p = v.parent; let ok = 0, tot = 0; const jt = p.ny - 1;
-        for (let k = 0; k < p.nz; k++) for (let i = 0; i < p.nx; i++) { const x = p.x + (i + .5) * CX - p.W / 2, z = p.z + (k + .5) * CZ - p.D / 2; if (Math.abs(x - v.x) < v.W / 2 + 1 && Math.abs(z - v.z) < v.D / 2 + 1) { tot++; if (hp && p.hp[p.idx(i, jt, k)]) ok++; } }
-        if (ok < tot * .34) { this.detach(b, [[v, 0]], rand(-.15, .15), rand(-.15, .15)); continue; }
+  // Mark only foundations within the changed height samples and their interpolation border.
+  undermine(i0, j0, i1, j1) {
+    const x0 = (i0 - .5) * TEX - HALF, x1 = (i1 + 1.5) * TEX - HALF;
+    const z0 = (j0 - .5) * TEX - HALF, z1 = (j1 + 1.5) * TEX - HALF;
+    for (let i = Math.floor(x0 / 64); i <= Math.floor(x1 / 64); i++) {
+      for (let k = Math.floor(z0 / 64); k <= Math.floor(z1 / 64); k++) {
+        const list = this.grid.get(this.key(i, k));
+        if (!list) continue;
+        for (const b of list) {
+          if (b.ghost || !b.left || b.x1 < x0 || b.x0 > x1 || b.z1 < z0 || b.z0 > z1) continue;
+          for (const v of b.vols) if (v.bed && v.alive && v.x + v.W / 2 >= x0 && v.x - v.W / 2 <= x1 && v.z + v.D / 2 >= z0 && v.z - v.D / 2 <= z1) {
+            v.dug = true;
+            b.dirty = true;
+          }
+        }
       }
-      if (!v.hurt) continue;
+    }
+  }
+  // Preserve the original bearing level on authored slopes and buried footings.
+  // A half-metre gap allows for quantization and minor surface irregularities.
+  footing(v, initial) {
+    const mask = initial ? new Float32Array(v.nx * v.nz) : new Uint8Array(v.bed.length);
+    let lost = false;
+    for (let k = 0, o = 0; k < v.nz; k++) for (let i = 0; i < v.nx; i++, o++) {
+      if (!v.hp[o]) continue;
+      const ground = this.height(v.x + (i + .5) * CX - v.W / 2, v.z + (k + .5) * CZ - v.D / 2);
+      if (initial) mask[o] = Math.min(v.y, ground);
+      else if (ground >= v.bed[o] - .5) mask[o] = 1;
+      else lost = true;
+    }
+    return initial || lost ? mask : null;
+  }
+  // Count the original occupied cells, including all connected upper stories.
+  // The design capacity stays fixed while live load changes after each hit.
+  capacity(v) {
+    const full = v.nx * v.nz;
+    let up = 0;
+    for (const kid of v.kids) up += this.capacity(kid);
+    v.m0 = new Float32Array(v.ny);
+    for (let j = v.ny - 1; j >= 0; j--) {
+      let count = full;
+      if (v.n0 !== v.n) {
+        count = 0;
+        for (let o = j * full; o < (j + 1) * full; o++) if (v.hp[o]) count++;
+      }
+      v.m0[j] = up / Math.max(1, count);
+      up += count;
+    }
+    return v.above = up;
+  }
+  // Joints can rest on a narrow pier or the rim of an authored opening.
+  joint(v) {
+    const p = v.parent, top = (p.ny - 1) * p.nx * p.nz;
+    let n = 0;
+    for (let k = 0, o = top; k < p.nz; k++) for (let i = 0; i < p.nx; i++, o++) {
+      if (!p.hp[o]) continue;
+      const x = p.x + (i + .5) * CX - p.W / 2, z = p.z + (k + .5) * CZ - p.D / 2;
+      if (Math.abs(x - v.x) < v.W / 2 + 1 && Math.abs(z - v.z) < v.D / 2 + 1) n++;
+    }
+    return n;
+  }
+  // Carry world-space first moments up the tree. Recount after detachment so
+  // unsupported islands and children removed this tick cannot load the parent.
+  weigh(v) {
+    let mass = v.alive, mx = v.x * mass, mz = v.z * mass;
+    if (mass && mass < v.n) {
+      const full = v.nx * v.nz;
+      for (let o = 0; o < v.n; o++) if (v.hp[o]) {
+        mx += (o % v.nx + .5) * CX - v.W / 2;
+        mz += (Math.floor((o % full) / v.nx) + .5) * CZ - v.D / 2;
+      }
+    }
+    for (const kid of v.kids) if (kid.alive) {
+      mass += kid.mass; mx += kid.mx; mz += kid.mz;
+    }
+    v.mass = mass; v.mx = mx; v.mz = mz;
+  }
+  inspect(b) {
+    // Deal with disconnected joints before passing any weight down through them.
+    for (const v of b.vols) if (v.alive && v.parent && (!v.parent.alive || this.joint(v) < v.joint0 * .34)) {
+      this.detach(b, [[v, 0]], rand(-.15, .15), rand(-.15, .15));
+    }
+    // Children are processed first. A story carries only the load still attached to it.
+    for (let index = b.vols.length - 1; index >= 0; index--) {
+      const v = b.vols[index];
+      if (!v.alive) continue;
+      const { nx, ny, nz, hp } = v, full = nx * nz;
+      const bearing = v.dug ? this.footing(v, false) : null;
+      if (!v.hurt && !bearing) { this.weigh(v); continue; }
       const cnt = new Float32Array(ny), sx = new Float32Array(ny), sz = new Float32Array(ny), ext = [];
       for (let j = 0, o = 0; j < ny; j++) { let a = 99, c = -1, d = 99, e = -1; for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++, o++) if (hp[o]) { cnt[j]++; sx[j] += i + .5; sz[j] += k + .5; if (i < a) a = i; if (i > c) c = i; if (k < d) d = k; if (k > e) e = k; } ext.push([a, c + 1, d, e + 1]); }
-      let m = 0, mx = 0, mz = 0; for (const kid of v.kids) if (kid.alive > 0) { m += kid.alive; mx += kid.alive * ((kid.x - v.x + v.W / 2) / CX); mz += kid.alive * ((kid.z - v.z + v.D / 2) / CZ); }
+      let m = 0, mx = 0, mz = 0;
+      for (const kid of v.kids) if (kid.alive) {
+        m += kid.mass;
+        mx += (kid.mx - kid.mass * (v.x - v.W / 2)) / CX;
+        mz += (kid.mz - kid.mass * (v.z - v.D / 2)) / CZ;
+      }
+      if (bearing) {
+        // Unsupported bottom cells still weigh something. Only cells on soil resist tipping.
+        let n = 0, ax = 0, az = 0;
+        let mass = m, wx = mx, wz = mz;
+        for (let j = 0; j < ny; j++) { mass += cnt[j]; wx += sx[j]; wz += sz[j]; }
+        for (let o = 0; o < full; o++) if (bearing[o]) {
+          const i = o % nx, k = Math.floor(o / nx);
+          n++; ax += i + .5; az += k + .5;
+        }
+        const cx = wx / mass, cz = wz / mass;
+        if (!n || n < cnt[0] * .34 || !carriesLoad(bearing, nx, cx, cz)) {
+          this.detach(b, [[v, 0]], n ? (cx - ax / n) * 2 / nx : 0, n ? (cz - az / n) * 2 / nz : 0);
+          continue;
+        }
+      }
       let fail = -1, tx = 0, tz = 0;
       for (let j = ny - 1; j >= 0; j--) {
         if (m >= 2) {
@@ -268,12 +407,16 @@ export class World {
         m += cnt[j]; mx += sx[j]; mz += sz[j];
       }
       if (fail < 0 && !v.parent && ny > 1 && v.alive < v.n0 * .5 && v.alive > 10) { fail = 0; tx = rand(-.12, .12); tz = rand(-.12, .12); }
-      if (fail >= 0) { this.detach(b, [[v, fail + 1], ...v.kids.map(k => [k, 0])], tx / nx * 2, tz / nz * 2); if (v.alive <= 0) continue; }
+      if (fail >= 0) { this.detach(b, [[v, fail + 1]], tx / nx * 2, tz / nz * 2); if (v.alive <= 0) continue; }
       // loose pieces with no path to the ground
-      const seen = new Uint8Array(v.n), st = []; for (let o = 0; o < full; o++) if (hp[o]) { seen[o] = 1; st.push(o); }
+      const seen = new Uint8Array(v.n), st = []; for (let o = 0; o < full; o++) if (hp[o] && (!bearing || bearing[o])) { seen[o] = 1; st.push(o); }
       const flood = list => { while (st.length) { const o = st.pop(); if (list) list.push(o); const j = (o / full) | 0, r = o - j * full, k = (r / nx) | 0, i = r - k * nx; const t = q => { if (hp[q] && !seen[q]) { seen[q] = 1; st.push(q); } }; if (i) t(o - 1); if (i < nx - 1) t(o + 1); if (k) t(o - nx); if (k < nz - 1) t(o + nx); if (j) t(o - full); if (j < ny - 1) t(o + full); } };
       flood(null);
       for (let o = 0; o < v.n; o++) if (hp[o] && !seen[o]) { const l = []; seen[o] = 1; st.push(o); flood(l); if (l.length < 5 || this.bodies.length > 22) { this.chip = .7; for (const q of l) this.kill(v, q); } else this.detach(b, [[v, 0, l]], 0, 0); }
+      for (const kid of v.kids) if (kid.alive && (!v.alive || this.joint(kid) < kid.joint0 * .34)) {
+        this.detach(b, [[kid, 0]], 0, 0);
+      }
+      this.weigh(v);
     }
     const was = b.down; if (!was && b.left < b.total * .3) { b.down = true; if (!b.ghost) this.levelled++; this.onCollapse(b); }
     if (b.left <= 0) b.vols.forEach(v => this.release(v));
