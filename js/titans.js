@@ -2,6 +2,12 @@
 // armour that is fitted by casting its outline onto the muscles, ridged horns, claws, cloth and eyes.
 import * as THREE from 'three';
 import { pack, simplify } from './crowd.js';
+import { install as hrimnar } from './hrimnar.js';
+import { install as vespera } from './vespera.js';
+import { install as nhalos } from './nhalos.js';
+import { install as orren } from './orren.js';
+import { install as kest } from './kest.js';
+import { install as lyra } from './lyra.js';
 import { clamp, lerp, noise3, hash3, rng, V3 } from './util.js';
 
 const TAIL = ['t0', 't1', 't2', 't3', 't4', 't5', 't6'];
@@ -48,7 +54,7 @@ export const PLANS = {
     },
   },
   astral: {
-    name: 'Vael', role: 'Astral warrior', blurb: 'A stone giant with a star for a heart. Flies fast, hits hard and throws the longest beam of the three.', col: 0xffc234, rage: 0xff3d6e, h: 64, rad: 8.5, k: .42, fly: true, speed: 34, run: 72, air: 78, hp: 1000, melee: 1.1, emit: ['hands', 0, 0, 0], stride: .72, knee: 1.1,
+    name: 'Vael', role: 'Astral warrior', blurb: 'A stone giant with a star for a heart. Flies fast, hits hard and throws a beam from both hands.', col: 0xffc234, rage: 0xff3d6e, h: 64, rad: 8.5, k: .42, fly: true, speed: 34, run: 72, air: 78, hp: 1000, melee: 1.1, emit: ['hands', 0, 0, 0], stride: .72, knee: 1.1,
     j: { hips: [0, 33, 0], spine: [0, 38, 0], chest: [0, 46, 0], neck: [0, 54.5, 0], head: [0, 58.5, .5], jaw: [0, 57.5, 2], armL: [9.8, 51.5, 0], foreL: [13.6, 41.5, 0], handL: [15.6, 32.5, 1.6], legL: [4.6, 32, 0], shinL: [5.9, 18, .8], footL: [6.1, 4, -1], t0: [0, 34.5, -4.6], t1: [0, 30.5, -5.6], t2: [0, 26.5, -6.5], t3: [0, 22.5, -7.3], t4: [0, 18.5, -8], t5: [0, 14.5, -8.7], t6: [0, 10.5, -9.4] },
     p: [['hips', -2.6, 33.2, 0, 2.6, 33.2, 0, 4.9, 4.9], ['hips', 2.7, 32, -2.2, 3.2, 30.6, -2.2, 3.7, 3.2, 1], ['spine', 0, 35.6, 0, 0, 41, .2, 4.7, 5.1], ['spine', 1.6, 36.6, 3.6, 1.7, 42.6, 4.3, 1.6, 1.8, 1], ['spine', 4, 35.8, .8, 4.8, 42, .4, 2.1, 2.5, 1], ['chest', 0, 44, 0, 0, 50, -.2, 6, 6.2], ['chest', 3.6, 45, 0, 4.6, 49.8, -.2, 5.2, 5.1, 1], ['chest', 2.9, 48.4, 4, 6.4, 49.8, 3, 3, 2.5, 1], ['chest', 6.6, 48.4, -1.6, 4, 39.4, -1.4, 3.3, 1.8, 1], ['chest', 1.8, 54, -1.4, 7.6, 53.2, -.8, 2.5, 2.4, 1], ['chest', 4, 49.4, -4, 4.6, 46, -3.6, 2.5, 2, 1], ['neck', 0, 52.5, -.3, 0, 57.6, .4, 2.8, 2.5], ['neck', 1.4, 53, 1.7, 1.7, 57, .2, .9, .8, 1],
       ['armL', 10, 52, 0, 11.3, 49, .1, 3.8, 2.9], ['armL', 11.3, 48.6, 1, 12.9, 43.6, 1, 2.2, 1.9], ['armL', 11.7, 48.6, -1.2, 13.2, 43.4, -1, 2.2, 1.7], ['foreL', 13.6, 41.8, 0, 14.4, 38, .5, 2.4, 2.6], ['foreL', 14.4, 38, .5, 15.5, 33.6, 1.5, 2.5, 1.5], ['handL', 15.5, 32.8, 1.6, 15.7, 31.2, 2, 1.5, 1.6],
@@ -193,6 +199,7 @@ function kit(parts, plan, body, sd = 1) {
   const field = (x, y, z) => { let s = 0; for (const p of near) s += Math.exp(-Math.max(-6, capsule(p, x, y, z)) / .55); return s > 1e-9 ? -.55 * Math.log(s) : 12; };
   const grid = (P, I) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); return g; };
   return {
+    castPart(b, P, I, G, K, root) { rigid(grid(P, I), b, 0, i => G[i], i => K[i], root); },
     // Armour fitted to the body. at: a point near its centre, n: which way it faces, w and h: half its size.
     // box: 1 is an ellipse, .5 nearly square. top, bot: how wide each end is. tip, tipT: how pointed. t: how far it stands off.
     plate(b, at, n, u, w, h, o = {}) {
@@ -248,4 +255,8 @@ export function geometry(key) {
 
 // Lighter copies of a finished mesh: one for the middle distance, one for shadows, the aura and far away.
 const light = new WeakMap();
+export const setLevels = (g, l) => light.set(g, l);
 export const levels = g => { let l = light.get(g); if (!l) { const mid = simplify(g, .5); light.set(g, l = [g, mid, simplify(mid, 1.05)]); } return l; };
+
+// The six fighters that joined later, each in a file of its own.
+for (const add of [hrimnar, vespera, nhalos, orren, kest, lyra]) add(PLANS, FORMS);

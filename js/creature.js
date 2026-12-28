@@ -1,3 +1,6 @@
+import {gesture} from './gesture.js';
+import {direct,clearAscent,growAt} from './ascent.js';
+import {castBase,castLayer,markOpponent} from './cast.js';
 // The titans in motion: the skeleton, the skin shader, and the acting (walk, fly, aim, charge, strike). The bodies are built in titans.js.
 import * as THREE from 'three';
 import { SURF_GLSL } from './surfaces.js';
@@ -49,7 +52,7 @@ export class Body {
     }; m.customProgramCacheKey = () => 'body' + key + grow; return m; }, m = skinMat(false);
     this.b = {}; const list = BONES.map(n => { const o = new THREE.Bone(); o.name = n; this.b[n] = o; return o; });
     for (const n of BONES) { const p = plan.j[n], q = PAR[n] ? plan.j[PAR[n]] : [0, 0, 0]; this.b[n].position.set(p[0] - q[0], p[1] - q[1], p[2] - q[2]); this.b[n].rotation.order = 'YXZ'; if (PAR[n]) this.b[PAR[n]].add(this.b[n]); }
-    this.group = new THREE.Group(); this.mesh = new THREE.SkinnedMesh(geometry(key), m); this.lod = 0; this.ball = new THREE.Sphere(new THREE.Vector3(0, plan.h * .5, 0), plan.h * 1.25); this.mesh.castShadow = this.mesh.receiveShadow = true; this.level(this.mesh); this.mesh.add(this.b.hips); this.group.add(this.mesh); this.group.updateMatrixWorld(true); this.mesh.bind(new THREE.Skeleton(list));
+    this.group = new THREE.Group(); this.mesh = new THREE.SkinnedMesh(castBase(key), m); this.lod = 0; this.ball = new THREE.Sphere(new THREE.Vector3(0, plan.h * .5, 0), plan.h * (key==="vespera"?1.85:1.35)); this.mesh.castShadow = this.mesh.receiveShadow = true; this.level(this.mesh); this.mesh.add(this.b.hips); this.group.add(this.mesh); this.group.updateMatrixWorld(true); this.mesh.bind(new THREE.Skeleton(list)); markOpponent(this,tint);
     // a skin of flame that streams up off the body: power made visible
     const au = this.au = { uP: { value: 0 }, uCol: this.u.uCol, uTime: U.uTime, tNoise: U.tNoise }; const am = new THREE.ShaderMaterial({ uniforms: au, transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending,
       vertexShader: `#include <common>\n#include <skinning_pars_vertex>\nuniform float uP,uTime;uniform sampler2D tNoise;varying vec3 vN,vV;varying float vY,vF;void main(){vec3 objectNormal=normal;#include <skinbase_vertex>
@@ -62,11 +65,11 @@ vec3 N=normalize(objectNormal);float k=uP*(1.1+4.6*vF*vF);transformed+=N*k+vec3(
     this.t = {}; this.c = {}; for (const n of BONES) { this.t[n] = [0, 0, 0]; this.c[n] = [0, 0, 0]; } this.hipY = plan.j.hips[1]; this.foot0 = plan.j.footL[1] - plan.k * .75; this.lift = 0; this.lean = V3(); this.leanT = V3(); this.phase = 0;
   }
   // Pick the detail level for this distance, and swap in the light meshes while shadows are drawn.
-  detail(d) { const s = this.group.scale.x || 1, k = d < 170 * s ? 0 : d < 420 * s ? 1 : 2; if (k === this.lod) return; this.lod = k; for (const m of [this.mesh, ...this.extras]) m.geometry = m.userData.lv[k]; }
-  shade(on) { for (const m of [this.mesh, ...this.extras]) m.geometry = m.userData.lv[on ? 2 : this.lod]; }
+  detail(d) { const s = this.group.scale.x || 1, k = d < 170 * s ? 0 : d < 420 * s ? 1 : 2; if (k === this.lod) return; this.lod = k; for (const m of [this.mesh, ...this.extras, this.badge]) if(m) m.geometry = m.userData.lv[k]; }
+  shade(on) { for (const m of [this.mesh, ...this.extras, this.badge]) if(m) m.geometry = m.userData.lv[on ? 2 : this.lod]; }
   level(m) { m.userData.lv = levels(m.geometry); m.geometry = m.userData.lv[this.lod]; m.frustumCulled = true; m.boundingSphere = this.ball; }
   // Sprout the parts for every form up to this one; they grow out over the next moments.
-  setForm(n) { for (let i = this.form + 1; i <= n; i++) { const F = FORMS[this.key][i]; if (!F.add) continue; const e = new THREE.SkinnedMesh(growth(this.key, i), this.skinMat(true)); e.castShadow = true; this.level(e); this.mesh.add(e); e.bind(this.mesh.skeleton, this.mesh.bindMatrix); this.extras.push(e); } this.form = n; }
+  setForm(n) { for (let i = this.form + 1; i <= n; i++) { const F = FORMS[this.key][i]; if (!F.add) continue; const e = new THREE.SkinnedMesh(castLayer(this.key, i), this.skinMat(true)); e.castShadow = true; this.level(e); this.mesh.add(e); e.bind(this.mesh.skeleton, this.mesh.bindMatrix); this.extras.push(e); } this.form = n; }
   glowUp(dt, power) { const F = FORMS[this.key][this.form], u = this.u, k = 1 - Math.exp(-2.4 * dt); for (const e of this.extras) { const g = e.material.userData.grow; g.value = Math.min(1, g.value + dt * .75); } u.uCrack.value = lerp(u.uCrack.value, (this.plan.crack || 0) + F.ck * .55, k); const s = u.uSkin.value; s.r = lerp(s.r, F.skin[0], k); s.g = lerp(s.g, F.skin[1], k); s.b = lerp(s.b, F.skin[2], k); this.au.uP.value = damp(this.au.uP.value, power, 5, dt); this.aura.visible = this.au.uP.value > .03; }
   // s: what the fighter is doing. Sets target joint angles; the joints ease towards them.
   animate(dt, s) {
@@ -96,11 +99,11 @@ vec3 N=normalize(objectNormal);float k=uP*(1.1+4.6*vF*vF);transformed+=N*k+vec3(
     if (s.roar > 0) { T.neck[0] = -.4; T.head[0] = -.4; T.jaw[0] = .75; T.chest[0] = -.2; arms((d, k) => { T['arm' + d][2] = k * .5; T['arm' + d][0] = .3; }); }
     if (s.dead) { T.spine[0] = .5; T.neck[0] = .5; T.head[0] = .4; T.legL[0] = T.legR[0] = -.9; T.shinL[0] = T.shinR[0] = 1.7; arms((d, k) => { T['arm' + d][0] = .1; }); }
     if (s.rush) pose(T, POSES.ram[1], s.side, 1); if (s.wind > 0) pose(T, POSES.wind[1], s.side, clamp(s.wind * 5)); if (s.grab) pose(T, POSES.hold[1], s.side, 1); let spun = 0; if (s.melee > 0 && s.mv) { spun = act(T, s.mv, 1 - s.melee, s.side); if (titan && s.mv === 'spin') for (let i = 0; i < 7; i++) T['t' + i][1] = s.side * .16; }
-    const sp = s.melee > 0 && s.mv || s.rush ? 24 : s.stomp > 0 || s.firing ? 15 : 8.5; for (const n of BONES) { const o = this.c[n], t = T[n]; for (let i = 0; i < 3; i++) o[i] = damp(o[i], t[i], sp, dt); this.b[n].rotation.set(o[0], o[1], o[2]); }
+    direct(this,s); if(s.tech)gesture(this,s); const sp = s.tech ? 30 : s.morph ? 18 : s.melee > 0 && s.mv || s.rush ? 24 : s.stomp > 0 || s.firing ? 15 : 8.5; for (const n of BONES) { const o = this.c[n], t = T[n]; for (let i = 0; i < 3; i++) o[i] = damp(o[i], t[i], sp, dt); this.b[n].rotation.set(o[0], o[1], o[2]); }
     this.b.hips.rotation.y += spun; this.b.hips.position.y = this.hipY + (air ? S(tm * 1.6) * .8 : 0);
     // Keep the lowest foot planted on the ground whatever the pose.
     this.mesh.updateMatrixWorld(true); const gy = this.group.matrixWorld.elements[13], sc = this.group.scale.y; let lf = 1e9; for (const f of ['footL', 'footR']) lf = Math.min(lf, (this.b[f].matrixWorld.elements[13] - gy) / sc); this.lift = damp(this.lift, air ? 0 : this.lift + (this.foot0 - lf) , 30, dt); this.lift = clamp(this.lift, -26, 8); this.mesh.position.y = this.lift; this.mesh.updateMatrixWorld(true);
   }
   point(name, x, y, z, out) { return out.set(x, y, z).applyMatrix4(this.b[name].matrixWorld); }
-  dispose() { this.aura.material.dispose(); this.extras.forEach(e => e.material.dispose()); this.mesh.material.dispose(); this.mesh.skeleton.dispose(); }
+  dispose() { clearAscent(this);this.aura.material.dispose(); this.extras.forEach(e => e.material.dispose()); this.mesh.material.dispose(); this.mesh.skeleton.dispose(); }
 }

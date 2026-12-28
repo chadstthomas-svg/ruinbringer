@@ -356,3 +356,52 @@ window.beamCompany = async () => {
 window.campaignRun = async body => { window.RS = []; window.HC = null; try { const C = await import('./campaign.js'); for (const m of C.MISSIONS) RS.push(...(await play([m.id], { body, budget: 900 })).out); window.HC = 'done'; } catch (e) { window.HC = String(e && e.stack || e); } };
 // One mission several times over, no upgrades: how often is it won, and with how much health to spare?
 window.oddsRun = async (id, body, n = 4) => { window.RS = []; window.HC = null; try { for (let i = 0; i < n; i++) RS.push(...(await play([id], { body, budget: 900, spend: false })).out); window.HC = 'done'; } catch (e) { window.HC = String(e && e.stack || e); } };
+// Bake the character library into cast/*.bin. `src` serves the pack's own .rb files; the bytes go to a small local receiver that deflates and writes them.
+window.bakeCast = async (src, to, keys) => {
+  const L = await import(src + 'cast-loader.js'), T = await import('three'), { WIDE } = await import('./cast.js'), { BONES } = await import('./titans.js'), out = {}; L.usePacking(null);
+  const enc = (key, parts) => {
+    const bytes = [], head = { key, bones: BONES.join(), parts: [] }, p2 = f => (n => { const lo = new Uint8Array(n), hi = new Uint8Array(n); let v = 0; for (let i = 0; i < n; i++) { const x = f(i), d = (x - v) & 65535; lo[i] = d & 255; hi[i] = d >> 8; v = x; } bytes.push(lo, hi); }), p1 = f => (n => { const o = new Uint8Array(n); let v = 0; for (let i = 0; i < n; i++) { const x = f(i); o[i] = (x - v) & 255; v = x; } bytes.push(o); });
+    for (const g of parts) {
+      const n = g.attributes.position.count, h = { n, i: g.index.count, has: Object.keys(WIDE).filter(k => g.attributes[k]), range: {} }; head.parts.push(h);
+      for (const k of h.has) {
+        const a = g.attributes[k], w = WIDE[k], C = ['getX', 'getY', 'getZ', 'getW'];
+        if (k === 'normal') { const X = new Uint16Array(n), Y = new Uint16Array(n); for (let i = 0; i < n; i++) { let x = a.getX(i), y = a.getY(i), z = a.getZ(i); const l = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1; x /= l; y /= l; if (z < 0) { const t = x; x = (1 - Math.abs(y)) * (t >= 0 ? 1 : -1); y = (1 - Math.abs(t)) * (y >= 0 ? 1 : -1); } X[i] = Math.round((x + 1) * 2047.5); Y[i] = Math.round((y + 1) * 2047.5); } p2(i => X[i])(n); p2(i => Y[i])(n); }
+        else if (k === 'skinIndex') for (let c = 0; c < 4; c++) p1(i => a[C[c]](i))(n);
+        else if (k === 'skinWeight') { const W = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { let t = 0, b = 0; for (let j = 0; j < 4; j++) { t += W[i * 4 + j] = Math.round(a[C[j]](i) * 255); if (W[i * 4 + j] > W[i * 4 + b]) b = j; } W[i * 4 + b] += 255 - t; } for (let c = 0; c < 4; c++) p1(i => W[i * 4 + c])(n); }
+        else { const R = h.range[k] = []; for (let c = 0; c < w; c++) { let lo = 1e9, hi = -1e9; for (let i = 0; i < n; i++) { const v = a[C[c]](i); lo = Math.min(lo, v); hi = Math.max(hi, v); } R.push([lo, hi]); } if (k === 'color') { const m = Math.max(...R.map(r => r[1]), 1e-6); R[0] = [0, m]; for (let c = 0; c < 3; c++) p2(i => Math.round(Math.sqrt(Math.max(0, a[C[c]](i)) / m) * 4095))(n); } else { const top = k === 'aBake' || k === 'aGlow' ? 4095 : 65535; for (let c = 0; c < w; c++) { const [lo, hi] = R[c], q = top / (hi - lo || 1); p2(i => Math.round((a[C[c]](i) - lo) * q))(n); } } }
+      }
+      const m = h.i, A = new Uint8Array(m), B = new Uint8Array(m), D = new Uint8Array(m); let v = 0; for (let i = 0; i < m; i++) { const x = g.index.getX(i), d = x - v, z = (d << 1) ^ (d >> 31); A[i] = z & 255; B[i] = z >> 8 & 255; D[i] = z >> 16 & 255; v = x; } bytes.push(A, B, D);
+    }
+    const H = new TextEncoder().encode(JSON.stringify(head)), L4 = new Uint8Array(4); new DataView(L4.buffer).setUint32(0, H.length, true); return new Blob([L4, H, ...bytes]);
+  };
+  for (const key of keys) {
+    const r = await fetch(src + 'cast/' + key + '.rb'), raw = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), parts = L.unpackCast(raw, key);
+    out[key] = [parts.map(g => g.index.count / 3), +await (await fetch(`${to}/${key}.bin`, { method: 'POST', body: enc(key, parts) })).text()];
+  }
+  return window.BK = out;
+};
+// Every fighter as the menu shows it, first form or a later one, with how long its model took to load.
+window.castSheet = async (form = 0, keys) => {
+  const G = window.__game, { PLANS, FORMS } = await import('./creature.js'), ks = keys || Object.keys(PLANS), w = 420, h = Math.round(w * G.pipe.h / G.pipe.w), cv = document.createElement('canvas'), x = cv.getContext('2d'), out = {}; cv.width = w * 3; cv.height = h * Math.ceil(ks.length / 3); let n = 0; window.CS = null;
+  for (const k of ks) { const t0 = performance.now(), b = document.querySelector(`[data-b=${k}]`); if (G.player.key !== k) { b.click(); for (let i = 0; i < 400 && G.player.key !== k; i++) await new Promise(r => setTimeout(r, 25)); } const t1 = performance.now(), P = G.player, F = FORMS[k][form]; if (form) { P.body.setForm(form); P.form = form; P.size(F.sc); P.baseCol.set(F.col); P.col.set(F.col); for (const e of P.body.extras) e.material.userData.grow.value = 1; } G.time = 13; run(.6); x.drawImage(G.renderer.domElement, (n % 3) * w, (n / 3 | 0) * h, w, h); n++; out[k] = [Math.round(t1 - t0), P.body.mesh.userData.lv.map(g => g.index.count / 3 | 0)]; }
+  let o = document.getElementById('views'); if (!o) { o = document.createElement('div'); o.id = 'views'; o.style.cssText = 'position:fixed;inset:0;z-index:99;background:#000'; document.body.append(o); } cv.style.cssText = 'width:100%;height:100%;object-fit:contain'; o.replaceChildren(cv); return window.CS = { out, errs };
+};
+// Every technique of a fighter, in all four forms, by real key press: what it broke, what it did to a rival, any error, and a picture of each. Columns: signature and special, form by form.
+window.techSheet = async (key, { scene = 'clash', shot = true } = {}) => {
+  window.CS = null; if (typeof window.go !== 'function') setup(); const G = window.__game, { BOOK } = await import('./techniques.js'), w = 420, h = Math.round(w * G.pipe.h / G.pipe.w), cv = document.createElement('canvas'), x = cv.getContext('2d'), out = []; cv.width = w * 4; cv.height = h * 2;
+  if (G.state === 'play') G.state = 'menu'; if (G.player.key !== key) { document.querySelector(`[data-b=${key}]`).click(); for (let i = 0; i < 400 && G.player.key !== key; i++) await new Promise(r => setTimeout(r, 25)); } await go(key, scene); run(1); const P = G.player, R = G.rival, F0 = G.finish; G.finish = () => {}; if (R) R.brain.think = () => ({ mx: 0, mz: 0, aim: P.pos.clone(), lock: false });
+  for (let n = 0; n < 4; n++) {
+    if (n) { P.xp = P.at[n] + 1; G.edge = { KeyT: true }; run(.1); for (let i = 0; i < 40 && (P.morph || P.form < n); i++) run(.25); run(.5); }
+    for (const [i, k, kind] of [[0, 'KeyZ', 'attack'], [1, 'KeyX', 'special']]) {
+      P.energy = 100; P.hp = P.maxHp; if (P.tech) P.tech.attackCd = P.tech.specialCd = 0; if (R) { R.hp = R.maxHp; R.pos.set(P.pos.x + Math.sin(G.yaw) * 110, R.pos.y, P.pos.z + Math.cos(G.yaw) * 110); R.vel.set(0, 0, 0); } run(.5);
+      const d0 = G.world.dead, h0 = R ? R.hp : 0, e0 = errs.length; G.edge = { [k]: true }; run(1 / 30); const A = P.tech?.active; let mx = 0; if (!A) { out.push([key, n, kind, 'did not start', P.energy, !!P.morph, P.form]); continue; } const W = A.wind || .4; run(Math.max(.1, W + .18)); if (shot) x.drawImage(G.renderer.domElement, n * w, i * h, w, h); for (let j = 0; j < 40 && P.tech.active; j++) { run(.2); mx += .2; } run(1.5);
+      out.push([BOOK[key][n][kind], P.form, 'broke', G.world.dead - d0, 'rival -' + Math.round((h0 - (R ? R.hp : 0)) / (R ? R.maxHp : 1) * 100) + '%', +mx.toFixed(1) + ' s', P.tech.active ? 'STUCK' : 'ended', isFinite(P.pos.x + P.hp) ? '' : 'NaN', errs.slice(e0)]);
+    }
+  } G.finish = F0; let o = document.getElementById('views'); if (!o) { o = document.createElement('div'); o.id = 'views'; o.style.cssText = 'position:fixed;inset:0;z-index:99;background:#000'; document.body.append(o); } cv.style.cssText = 'width:100%;height:100%;object-fit:contain'; o.replaceChildren(cv); return window.CS = { out, errs };
+};
+// The opening with the current fighter, six pictures, and the slowest frame of its transformation (drawn for real).
+window.openSheet = async () => {
+  window.CS = null; const G = window.__game, T = G.title, w = 420, h = Math.round(w * G.pipe.h / G.pipe.w), cv = document.createElement('canvas'), x = cv.getContext('2d'); cv.width = w * 3; cv.height = h * 2; let n = 0; if (!T) return window.CS = 'no title'; const snap = () => { x.drawImage(G.renderer.domElement, (n % 3) * w, (n / 3 | 0) * h, w, h); n++; };
+  run(.5); T.rise(); const ms = []; for (let i = 0; i < 400 && T.phase !== 'ready'; i++) { ms.push(run(1 / 30)?.max ?? 0); if (i === 50 || i === 110) snap(); } run(.4); snap(); T.begin(); for (let i = 0; i < 300 && T.phase !== 'fire'; i++) { run(1 / 30); if (i === 75) snap(); } const d0 = G.world.dead; run(1.4); snap(); const letters = G.world.dead - d0; for (let i = 0; i < 300 && T.phase !== 'hold'; i++) run(1 / 30); run(.5); snap();
+  let o = document.getElementById('views'); if (!o) { o = document.createElement('div'); o.id = 'views'; o.style.cssText = 'position:fixed;inset:0;z-index:999;background:#000'; document.body.append(o); } cv.style.cssText = 'width:100%;height:100%;object-fit:contain'; o.replaceChildren(cv); return window.CS = { key: G.player.key, letters, phase: T.phase, q: G.q.shadow, near: G.player.body.mesh.userData.lv.map(g => g.index.count / 3 | 0), errs };
+};

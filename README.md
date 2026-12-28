@@ -5,8 +5,10 @@ Become the giant. Break everything. A browser game about titans levelling fully 
 - An opening where ST THOMAS GAMES stands as a skyline of real, destructible buildings and you transform a titan to its final form, then beam through it (`js/title.js`). Change the text in `studio()` and `game()`
 - A campaign of 16 missions in four chapters, unlocked in order. Each chapter ends with a boss: a warship, a walking fortress, a flying fortress and a fallen titan
 - Eight permanent upgrades with five levels each, bought with points from campaign missions and shared by all titans
-- Three titans, each with three transformations unlocked by destruction and set off by you (T, or D-pad up)
-- Charged beams with a different look for each titan: burning breath, wound energy or dark-cored lightning. They stop on exactly what you see (roofs, ledges, landmarks, falling towers, the skyline), burn what their sides brush past and light up the street
+- Nine fighters: six titans (Gorrath, Vael, Ixion, Hrimnar, Vespera, Nhalos) and three small ones (Orren, Kest, Lyra). Each has three transformations unlocked by destruction and set off by you (T, or D-pad up)
+- 72 evolving moves: every fighter has a signature attack (Z, or D-pad left) and a special (X, or D-pad right) that change with each form
+- A practice option in Free Rampage: every form ready on T, and Y refills health and energy
+- Charged beams in several looks: burning breath, wound energy or dark-cored lightning. They stop on exactly what you see (roofs, ledges, landmarks, falling towers, the skyline), burn what their sides brush past and light up the street
 - Giant bombs, deep earth blasts, and close combat with a different string of blows for each titan, launchers, dives, homing rushes, grabs, vanishing strikes, bursts, beam finishes and a Surge mode
 - Six single missions plus a world randomizer with replayable codes
 - The real street plans and buildings of 17 cities, from Barcelona to Toronto, in any climate, each with its own architecture, colours, trees and traffic, and 45 landmarks you can knock down
@@ -36,6 +38,12 @@ Then open http://localhost:5178. Campaign progress is saved in your browser.
 | `js/combat.js`, `js/army.js` | Titans' powers and movement, rivals and the army |
 | `js/moves.js` | Close combat: strings, combo moves, their numbers and their poses |
 | `js/titans.js` | How each titan is sculpted and dressed: muscles, armour, horns, cloth, and what each form adds |
+| `js/hrimnar.js`, `js/vespera.js`, `js/nhalos.js`, `js/orren.js`, `js/kest.js`, `js/lyra.js` | The six newer fighters |
+| `js/cast.js`, `cast/` | The modelled bodies of all nine fighters, stored small and loaded only when picked. `bakeCast()` in `js/devtools.js` makes them |
+| `js/techniques.js`, `js/lineage.js`, `js/skill-fx.js`, `js/gesture.js` | Signature and special moves: rules, sizes, effects and poses |
+| `js/ascent.js`, `js/direction.js`, `js/pressure.js` | How a transformation is staged: camera, growth, shock and aura |
+| `js/loadout.js` | The move display and practice mode |
+| `js/machine-detail.js` | Detailed tanks, aircraft and boss parts |
 | `js/creature.js` | Titan skeleton, skin shader and animation |
 | `js/strike.js` | Where beams and bolts land, and knocking off roofs, tanks and ledges |
 | `js/destruct.js`, `js/physics.js`, `js/underground.js` | Building destruction, Jolt physics, pipes and flooding |
@@ -56,6 +64,8 @@ Then open http://localhost:5178. Campaign progress is saved in your browser.
 | `city/` | Street plans and buildings (ODbL), described and credited in `city/CREDITS.txt` |
 | `land/` | Elevation patches, credited in `land/CREDITS.txt` |
 | `street/` | Street furniture, every creator listed in `street/CREDITS.txt` |
+
+The nine character models, their moves and the transformation staging come from the Ruinbringer Legends pack, made with ChatGPT for this game.
 
 ## Keeping it fast
 

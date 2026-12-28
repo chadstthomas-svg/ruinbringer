@@ -5,6 +5,11 @@ import { Body, PLANS, FORMS } from './creature.js';
 import { boosts } from './campaign.js';
 import { Brawl } from './moves.js';
 import { newHit } from './strike.js';
+import { height as stature } from './lineage.js';
+import { stepTech, absorbTech, disposeTech } from './techniques.js';
+import { paintSkill, clearSkill } from './skill-fx.js';
+import { rupture } from './direction.js';
+import { quiet, growAt } from './ascent.js';
 
 const _a = V3(), _b = V3(), _c = V3(), _d = V3(), _o = V3(), _u = V3(), _w = V3(), UP = V3(0, 1, 0), SIDE = newHit(), REACH = 1500; // how far a beam carries
 export const COST = { bolt: 3, beam: 14, nova: 28, bomb: 45, deep: 38 };
@@ -14,14 +19,15 @@ export const powerLevel = xp => Math.round(1000 * (1 + xp / 420) ** 1.55);
 const _hl = new THREE.Vector3(); // the left hand's own scratch: emit() is called with _a still in use
 export class Fighter {
   constructor(G, key, o = {}) {
-    this.G = G; this.key = key; const k = this.k = boosts(o.up), q = PLANS[key]; this.base = { ...q, hp: q.hp * k.hide, melee: q.melee * k.might, speed: q.speed * k.speed, run: q.run * k.speed, air: q.air && q.air * k.speed }; this.plan = { ...this.base }; this.sc = 1; this.xp = 0; this.form = 0; this.at = [0, 1e9, 1e9, 1e9]; this.morph = null; this.deep = 0; this.body = new Body(key, o.tint); this.col = new THREE.Color(o.tint ?? this.plan.col); this.baseCol = this.col.clone(); this.rageCol = new THREE.Color(this.plan.rage);
+    this.G = G; this.key = key; const k = this.k = boosts(o.up), q = PLANS[key]; this.base = { ...q, hp: q.hp * k.hide, melee: q.melee * k.might, speed: q.speed * k.speed, run: q.run * k.speed, air: q.air && q.air * k.speed }; this.plan = { ...this.base }; this.sc = 1; this.xp = 0; this.form = 0; this.at = [0, 1e9, 1e9, 1e9]; this.morph = null; this.deep = 0; this.body = new Body(key, o.tint); /* small fighters: built at titan size, shown smaller */ this.ratio = (stature[key] || q.h) / q.h; if (stature[key]) { for (const k of ['h', 'rad', 'hover']) if (q[k]) this.plan[k] = this.base[k] = q[k] * this.ratio; this.size(1); } this.col = new THREE.Color(o.tint ?? this.plan.col); this.baseCol = this.col.clone(); this.rageCol = new THREE.Color(this.plan.rage);
     this.pos = V3(); this.vel = V3(); this.yaw = 0; this.maxHp = this.hp = this.plan.hp * (o.hp || 1); this.power = o.power || 1; this.energy = 100; this.rage = 0; this.rageT = 0; this.air = false; this.ai = !!o.ai;
     this.charge = 0; this.held = 0; this.beam = null; this.meleeT = 0; this.meleeHit = true; this.side = 1; this.stompT = 0; this.novaCd = 0; this.bomb = 0; this.stag = 0; this.roarT = 0; this.hitT = 0; this.sinceHit = 9; this.dead = false; this.dir = V3(0, 0, 1); this.turn = 0; this.move = 0; this.runA = 0; this.stepT = 0; this.crushT = 0; this.slow = 1; this.dashCd = 0; this.combo = 0; this.comboT = 0; this.fling = null; this.dash = null; this.tilt = 0; this.mv = 'jab'; this.rush = this.grab = this.seized = null; this.wind = this.gripT = this.pull = this.hits = this.hitsT = this.hitDmg = this.surge = this.surgeCd = this.surgeW = this.burstCd = 0;
-    this.bm = G.fx.beam(this.col, { titan: 0, astral: 1, harbinger: 2 }[key] ?? 1); this.orb = G.fx.orb(this.col); this.lamp = new THREE.PointLight(this.col, 0, 260, 1.3); G.scene.add(this.body.group, this.lamp);
+    this.bm = G.fx.beam(this.col, { titan: 0, harbinger: 2, nhalos: 2, hrimnar: 0 }[key] ?? 1); this.orb = G.fx.orb(this.col); this.lamp = new THREE.PointLight(this.col, 0, 260, 1.3); G.scene.add(this.body.group, this.lamp);
   }
   spawn(p, yaw) { this.pos.copy(p); this.pos.y = this.G.world.height(p.x, p.z) + (this.plan.hover || 0); this.yaw = yaw; this.air = !!this.plan.hover; this.sync(0); }
   center(o) { return o.set(this.pos.x, this.pos.y + this.plan.h * .58, this.pos.z); }
-  emit(o) { const e = this.plan.emit; if (e[0] === 'hands') { this.body.point('handL', 0, -2, 1, _hl); this.body.point('handR', 0, -2, 1, o).add(_hl).multiplyScalar(.5); return this.beam ? o.addScaledVector(this.dir, 4) : o; } return this.body.point(e[0], e[1], e[2], e[3], o); }
+  // The bones are read where the body stands now, not where it was drawn last frame: after a dash those are far apart.
+  emit(o) { const g = this.body.group; if (g.position.distanceToSquared(this.pos) > 1) { g.position.copy(this.pos); g.updateMatrixWorld(true); } const e = this.plan.emit; if (e[0] === 'hands') { this.body.point('handL', 0, -2, 1, _hl); this.body.point('handR', 0, -2, 1, o).add(_hl).multiplyScalar(.5); return this.beam ? o.addScaledVector(this.dir, 4) : o; } return this.body.point(e[0], e[1], e[2], e[3], o); }
   // Distance from a point to this fighter's body line
   near(p) { const y = clamp(p.y, this.pos.y + this.plan.rad * .5, this.pos.y + this.plan.h * .92); return Math.hypot(p.x - this.pos.x, p.y - y, p.z - this.pos.z); }
   // Damage: rises a little with every bit of destruction, a lot with every form
@@ -31,16 +37,16 @@ export class Fighter {
   // Strong enough for the next form. When to change is up to whoever is playing.
   get ripe() { return !this.morph && !this.dead && this.form < 3 && this.xp >= this.at[this.form + 1]; }
   big = 1; // a titan larger than its kind
-  size(s) { s *= this.big; this.sc = s; const p = this.plan, b = this.base; for (const k of ['h', 'rad']) p[k] = b[k] * s; if (b.hover) p.hover = b.hover * s; const v = 1 + (s - 1) * .7; for (const k of ['speed', 'run', 'air']) if (b[k]) p[k] = b[k] * v; this.body.group.scale.setScalar(s); }
+  size(s) { s *= this.big; this.sc = s; const p = this.plan, b = this.base; for (const k of ['h', 'rad']) p[k] = b[k] * s; if (b.hover) p.hover = b.hover * s; const v = 1 + (s - 1) * .7; for (const k of ['speed', 'run', 'air']) if (b[k]) p[k] = b[k] * v; this.body.group.scale.setScalar(s * this.ratio); }
   transform(n) {
-    const G = this.G, F = FORMS[this.key][n]; this.morph = { t: 0, from: this.sc / this.big, to: F.sc, n, next: 0 }; this.beam = null; this.charge = this.held = this.bomb = this.deep = 0; this.stag = 0; G.audio.roar(this.key, 1); G.audio.beam(1); if (!this.ai) { G.slowT = Math.max(G.slowT, .35); G.toast(F.name, 'Power level ' + this.pl.toLocaleString()); }
+    const G = this.G, F = FORMS[this.key][n]; this.morph = { t: 0, from: this.sc / this.big, to: F.sc, n, next: 0 }; this.beam = null; this.charge = this.held = this.bomb = this.deep = 0; this.stag = 0; G.audio.roar(this.key, 1); G.audio.beam(1); if (!this.ai) { if(!quiet)G.slowT = Math.max(G.slowT, .19); G.toast(F.name, 'Power level ' + this.pl.toLocaleString()); }
   }
   // The change itself: the ground shakes, rubble lifts off the street, then the new form bursts out.
   morphing(dt) {
-    const M = this.morph, G = this.G, W = G.world, F = FORMS[this.key][M.n]; M.t += dt / 3.3; const t = Math.min(1, M.t); this.roarT = .4; G.shake(t < .56 ? .35 + t * 1.6 : .3, true); if (!this.ai) { G.white = Math.max(G.white, Math.exp(-(((t - .56) / .05) ** 2)) * 1.05); G.rush = clamp(t * 7) * clamp((.62 - t) * 14); G.rushC.copy(this.col).lerp(_c2.set(F.col), clamp(t * 2)); }
-    if ((M.next -= dt) < 0) { M.next = .16; const a = rand(6.28), R = this.plan.rad * rand(1.2, 3.2); if (W.phys) W.phys.kick(_a.set(this.pos.x, W.height(this.pos.x, this.pos.z), this.pos.z), 55 * this.sc, 7 + t * 8, _b.set(0, 14, 0)); W.chunk(this.pos.x + Math.cos(a) * R, W.height(this.pos.x, this.pos.z) + 1, this.pos.z + Math.sin(a) * R, 0, rand(16, 34), 0, rand(1, 2.6), 6); G.fx.ring(_a.set(this.pos.x, W.height(this.pos.x, this.pos.z), this.pos.z), this.plan.rad * 1.4, 12, 40 + t * 30, 7); this.center(_a); G.fx.flash(_a, F.col, 2600 * t, .22); }
-    this.baseCol.lerp(_c2.set(F.col), Math.min(1, dt * 3)); if (!M.grown && t > .55) { M.grown = true; this.body.setForm(M.n); this.form = M.n; } { const g = clamp((t - .5) / .16), e = g * g * (3 - 2 * g); this.size(lerp(M.from, M.to, e) * (1 + Math.sin(M.t * 70) * .012 * (1 - e) * Math.min(1, t * 3))); }
-    if (t >= 1) { this.morph = null; this.size(F.sc); this.baseCol.set(F.col); const old = this.maxHp, base = this.hp0 || (this.hp0 = old); this.maxHp = base * F.hp; this.hp = Math.min(this.maxHp, this.hp + this.maxHp * .45); this.energy = 100; this.center(_a); G.flash = 1; G.fx.shock(_a, 420, 3, 1.4); G.fx.flash(_a, F.col, 9000, 1); this.nova(58 * this.sc, 80); if (!this.ai) this.G.onForm && this.G.onForm(this); }
+    const M = this.morph, G = this.G, W = G.world, F = FORMS[this.key][M.n]; M.t += dt / 3.3; const t = Math.min(1, M.t); this.roarT = 0; if(!quiet)G.shake(t < .56 ? .12 + t * .42 : .1, true); if (!this.ai) { G.white = Math.max(G.white, Math.exp(-(((t - .56) / .05) ** 2)) * (quiet?0:.13)); G.rush = (quiet?0:.15)*clamp(t * 7) * clamp((.62 - t) * 14); G.rushC.copy(this.col).lerp(_c2.set(F.col), clamp(t * 2)); }
+    if ((M.next -= dt) < 0) { M.next = .16; const a = rand(6.28), R = this.plan.rad * rand(1.2, 3.2); if (W.phys) W.phys.kick(_a.set(this.pos.x, W.height(this.pos.x, this.pos.z), this.pos.z), 55 * this.sc, 7 + t * 8, _b.set(0, 14, 0)); W.chunk(this.pos.x + Math.cos(a) * R, W.height(this.pos.x, this.pos.z) + 1, this.pos.z + Math.sin(a) * R, 0, rand(16, 34), 0, rand(1, 2.6), 6); G.fx.ring(_a.set(this.pos.x, W.height(this.pos.x, this.pos.z), this.pos.z), this.plan.rad * 1.4, 12, 40 + t * 30, 7); this.center(_a); if(!quiet)G.fx.flash(_a,F.col,1250*t,.19); }
+    this.baseCol.lerp(_c2.set(F.col), Math.min(1, dt * 3)); if (!M.grown && t > .55) { M.grown = true; rupture(this,M,F); M.first=this.body.extras.length; this.body.setForm(M.n); this.form = M.n; } { const g = clamp((t - .5) / .16), e = g * g * (3 - 2 * g); this.size(lerp(M.from, M.to, e) * (1 + Math.sin(M.t * 70) * (quiet?0:.006) * (1 - e) * Math.min(1, t * 3))); }
+    if (t >= 1) { this.morph = null; this.size(F.sc); this.baseCol.set(F.col); const old = this.maxHp, base = this.hp0 || (this.hp0 = old); this.maxHp = base * F.hp; this.hp = Math.min(this.maxHp, this.hp + this.maxHp * .45); this.energy = 100; this.center(_a); if(!quiet){G.flash=.06; G.fx.shock(_a, 270, 1.2, .64);G.fx.flash(_a,F.col,3100,.39)} this.nova(58 * this.sc, 80, quiet); if (!this.ai) this.G.onForm && this.G.onForm(this); }
   }
   // Sent flying. The body ploughs through whatever is in the way until it runs out of speed.
   launch(dir, v, up, by, n = 0) {
@@ -85,7 +91,7 @@ export class Fighter {
     if (n && !hit) G.impact(p, this, .55); if (n || hit) { G.audio.boom(1.1); G.shake(1.7); G.fx.dust(p, 24, 9, 30); G.fx.shock(p, 150, 1.6, .6); G.fx.sparks(p, 30, 80, [this.col.r, this.col.g, this.col.b]); }
   }
   hurt(d, dir, heavy) {
-    if (this.dead || this.G.over) return; if (this.rush && d < 170) { d *= .5; heavy = false; } /* a rush shrugs off small hits */ if (this.morph || (!this.ai && this.G.god)) d = 0; if (this.rageT > 0) d *= .6; if (!this.ai) d *= this.G.armor; this.hp -= d; this.hitT = Math.min(1, this.hitT + d / 60); this.sinceHit = 0; this.rage = Math.min(100, this.rage + d * .06);
+    if (this.dead || this.G.over) return; if (this.rush && d < 170) { d *= .5; heavy = false; } /* a rush shrugs off small hits */ if (this.morph || (!this.ai && this.G.god)) d = 0; if (this.rageT > 0) d *= .6; if (!this.ai) d *= this.G.armor; d = absorbTech(this, d); this.hp -= d; this.hitT = Math.min(1, this.hitT + d / 60); this.sinceHit = 0; this.rage = Math.min(100, this.rage + d * .06);
     if (heavy && d > 130 && dir && !this.fling && !this.dead) this.launch(dir, clamp(70 + d * .22, 80, 165), 30, null);
     if (heavy && d > 40 && !(this.time0 > this.G.time)) { const R = this.G.rival; if (!this.ai && (!R || R.machine)) this.time0 = this.G.time + 3; /* gunfire can't break your charge again for a while */ this.stag = 1; if (dir) this.vel.addScaledVector(dir, 30); if (this.charge > 0) { this.charge = this.held = 0; } }
     if (this.hp <= 0) { this.hp = 0; this.dead = true; this.beam = null; this.charge = 0; this.bomb = 0; this.G.onDown(this); }
@@ -97,7 +103,7 @@ export class Fighter {
   dist() { return this.pos.distanceTo(this.G.camera.position); }
   sync(dt) { this.body.group.position.copy(this.pos); this.body.group.rotation.y = this.yaw; }
   update(dt, I) {
-    const G = this.G, W = G.world, P = this.plan, fx = G.fx, gy = W.height(this.pos.x, this.pos.z); this.aim = I.aim; this.sinceHit += dt; this.hitT = Math.max(0, this.hitT - dt * 3); this.stag = Math.max(0, this.stag - dt * 1.8); this.roarT = Math.max(0, this.roarT - dt); this.novaCd = Math.max(0, this.novaCd - dt); this.dashCd = Math.max(0, this.dashCd - dt);
+    const G = this.G, W = G.world, P = this.plan, fx = G.fx, gy = W.height(this.pos.x, this.pos.z); this.aim = I.aim; I = stepTech(this, dt, I); this.sinceHit += dt; this.hitT = Math.max(0, this.hitT - dt * 3); this.stag = Math.max(0, this.stag - dt * 1.8); this.roarT = Math.max(0, this.roarT - dt); this.novaCd = Math.max(0, this.novaCd - dt); this.dashCd = Math.max(0, this.dashCd - dt);
     if (this.morph) { this.morphing(dt); I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, meleeHold: false, nova: false, rage: false, run: false, deep: false }; } const rawI = I; if (I.nova && !this.dead && !this.morph && this.burstCd <= 0 && this.energy >= 25 && (this.fling && this.fling.t > .12 || this.seized || this.stag >= .5) && !G.over) { this.burst(); I = { ...I, nova: false }; } const act = !this.dead && this.stag < .5; const rawUp = I.up; if (this.fling || this.dash || this.rush || this.grab) I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, meleeHold: false, nova: false, rage: false, run: false, deep: false }; if (this.dash) this.dashing(dt); if (this.dead) I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, nova: false, rage: false, run: false };
     // energy and rage
     const powering = act && (I.power || this.morph) && !this.beam && !I.fire && this.bomb <= 0; this.energy = clamp(this.energy + dt * (powering ? 42 : this.rageT > 0 ? 18 : 6.5) * this.k.surge, 0, 100); if (this.sinceHit > 7 && !this.dead) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * .012 * this.k.heal * dt);
@@ -120,7 +126,7 @@ export class Fighter {
     if (flung) { /* no landing yet */ } else if (this.air) { if (this.pos.y <= base) { const v = -this.vel.y; this.pos.y = base; if (!P.hover || this.dead) { this.air = false; } this.vel.y = Math.max(0, this.vel.y); if (v > 30 && !P.hover) this.land(v); } } else this.pos.y = damp(this.pos.y, base, 14, dt);
 
     // facing
-    const ax = I.aim.x - this.pos.x, az = I.aim.z - this.pos.z, ay = Math.atan2(ax, az), sv = Math.hypot(this.vel.x, this.vel.z), face = busy || I.fire || this.meleeT > 0 || I.lock ? ay : (Math.hypot(I.mx, I.mz) > .1 ? Math.atan2(this.vel.x, this.vel.z) : this.yaw);
+    const ax = I.aim.x - this.pos.x, az = I.aim.z - this.pos.z, ay = Math.atan2(ax, az), sv = Math.hypot(this.vel.x, this.vel.z), face = this.tech?.active ? Math.atan2(this.tech.active.dir.x,this.tech.active.dir.z) : busy || I.fire || this.meleeT > 0 || I.lock ? ay : (Math.hypot(I.mx, I.mz) > .1 ? Math.atan2(this.vel.x, this.vel.z) : this.yaw);
     let dy = wrapAngle(face - this.yaw); if (!this.dead && !flung) { const r = clamp(dy * 5, -(P.fly ? 7 : 3.4), P.fly ? 7 : 3.4); this.yaw += r * dt; this.turn = damp(this.turn, r, 5, dt); }
     // walk through things
     this.crushT -= dt; if (this.crushT <= 0 && !flung && (sv > 5 || Math.abs(this.vel.y) > 8 || this.dead)) {
@@ -130,7 +136,7 @@ export class Fighter {
     }
     // steps
     this.move = damp(this.move, this.air ? 0 : clamp(sv / P.speed), 7, dt); this.runA = damp(this.runA, clamp((sv - P.speed) / (P.run - P.speed)), 5, dt);
-    if (!this.air) { const o0 = Math.sin(this.body.phase - Math.PI / 2), cyc = 4 * this.sc * P.j.hips[1] * Math.sin(P.stride * (.6 + .4 * this.runA)) * .95; this.body.phase += sv / cyc * 6.283 * dt; const o1 = Math.sin(this.body.phase - Math.PI / 2); if (sv > 4 && o0 * o1 < 0) this.step(o1 > 0 ? 'footL' : 'footR', sv); }
+    if (!this.air) { const o0 = Math.sin(this.body.phase - Math.PI / 2), cyc = 4 * this.sc * Math.max(.54,this.ratio) * P.j.hips[1] * Math.sin(P.stride * (.6 + .4 * this.runA)) * .95; this.body.phase += sv / cyc * 6.283 * dt; const o1 = Math.sin(this.body.phase - Math.PI / 2); if (sv > 4 && o0 * o1 < 0) this.step(o1 > 0 ? 'footL' : 'footR', sv); }
 
     // attacks
     if (act) {
@@ -154,16 +160,18 @@ export class Fighter {
     const li = Math.max(this.charge * 900, this.bomb * 2600, this.beam ? 1500 : 0, this.rageT > 0 ? 500 : 0, powering || this.morph ? 1700 : 0) * rand(.85, 1.1); this.lamp.intensity = damp(this.lamp.intensity, li, 14, dt); this.lamp.color.copy(this.col); this.lamp.position.copy(this.orb.visible ? this.orb.position : _o).addScaledVector(this.dir, 5);
     if (this.rageT > 0 || powering) for (let i = 0; i < 2; i++) { const a = rand(6.28), r = P.rad * rand(.7, 1.3); fx.add(this.pos.x + Math.cos(a) * r, this.pos.y + rand(0, P.h * .7), this.pos.z + Math.sin(a) * r, rand(2.5, 6), 0, rand(35, 70), 0, 2, rand(.3, .6), 0, 0, this.col.r * .5, this.col.g * .5, this.col.b * .5, 1, 3); }
 
-    const u = this.body.u; u.uChg.value = damp(u.uChg.value, Math.max(this.charge, this.beam ? .9 : 0, this.bomb, this.deep, powering ? .5 : 0), 8, dt); this.body.glowUp(dt, this.dead ? 0 : this.morph ? (this.morph.t < .56 ? 1.35 : .7) : Math.max(this.rageT > 0 ? .9 : 0, this.surge > 0 ? .5 : 0, this.wind * .6, this.rush ? .7 : 0, powering ? .75 : 0, this.charge * .55, this.deep * .8, this.bomb * .7, this.form === 3 ? .34 : 0)); u.uAura.value = damp(u.uAura.value, this.rageT > 0 ? .8 : powering ? .35 : 0, 5, dt); u.uHit.value = this.hitT * .7; u.uCol.value.copy(this.col);
+    const u = this.body.u; u.uChg.value = damp(u.uChg.value, Math.max(this.charge, this.beam ? .9 : 0, this.bomb, this.deep, powering ? .5 : 0), 8, dt); this.body.glowUp(dt, this.dead ? 0 : this.morph ? (this.morph.t < .56 ? .73 : .28) : Math.max(this.rageT > 0 ? .9 : 0, this.surge > 0 ? .5 : 0, this.wind * .6, this.rush ? .7 : 0, powering ? .75 : 0, this.charge * .55, this.deep * .8, this.bomb * .7, this.form === 3 ? .34 : 0)); u.uAura.value = damp(u.uAura.value, this.rageT > 0 ? .8 : powering ? .35 : 0, 5, dt); u.uHit.value = this.hitT * .7; u.uCol.value.copy(this.col);
+    if(this.morph){const m=this.morph; if(m.grown)for(let j=m.first;j<this.body.extras.length;j++){const e=this.body.extras[j];e.material.userData.grow.value=growAt(m.t)} u.uChg.value=Math.max(u.uChg.value,(quiet?.1:.27)*Math.sin(Math.PI*m.t)**2); }
     this.sync(dt); const c = this.center(_a), h = Math.hypot(ax, az); const fwd = (this.vel.x * Math.sin(this.yaw) + this.vel.z * Math.cos(this.yaw)) / 90;
     this.body.group.rotation.x = damp(this.body.group.rotation.x, this.air && P.fly ? clamp(fwd, -.4, 1) * .55 : 0, 5, dt); if (Math.abs(this.tilt) > .02) this.body.group.rotation.x = this.tilt; this.body.group.rotation.order = 'YXZ';
-    this.body.animate(dt, { time: G.time + (this.ai ? 7 : 0), move: this.move, run: this.runA, air: this.air, fwd, turn: this.turn, aimYaw: wrapAngle(ay - this.yaw), aimPitch: Math.atan2(I.aim.y - c.y, h), charge: this.charge, charging: this.charge > 0, firing: !!this.beam, power: powering, bomb: this.bomb > 0 || this.deep > .02, melee: this.meleeT, mv: this.mv, wind: this.wind, grab: !!this.grab, rush: !!this.rush, side: this.side, stomp: this.stompT, stag: this.stag, roar: this.roarT, dead: this.dead });
+    this.body.animate(dt, { tech:this.tech?.active, morph:this.morph, time: G.time + (this.ai ? 7 : 0), move: this.move, run: this.runA, air: this.air, fwd, turn: this.turn, aimYaw: wrapAngle(ay - this.yaw), aimPitch: Math.atan2(I.aim.y - c.y, h), charge: this.charge, charging: this.charge > 0, firing: !!this.beam, power: powering, bomb: this.bomb > 0 || this.deep > .02, melee: this.meleeT, mv: this.mv, wind: this.wind, grab: !!this.grab, rush: !!this.rush, side: this.side, stomp: this.stompT, stag: this.stag, roar: this.roarT, dead: this.dead });
+    if (this.tech) paintSkill(this, dt);
   }
   step(f, sv) {
     const G = this.G; this.body.point(f, 0, 0, 3, _a); const h = G.world.height(_a.x, _a.z), big = this.plan.fly ? .5 : 1, near = clamp(1 - this.dist() / 420); _a.y = h; G.audio.thud(.35 * big + sv * .004, near); G.shake((.1 + sv * .004) * big * near, true); if (!G.world.sea(_a.x)) { G.world.crater(_a.x, _a.z, 5.5 * this.sc, .35 * big); { const w = G.world.waterAt(_a.x, _a.z); if (w && w.d > .25) for (let i = 0; i < 9; i++) G.fx.add(_a.x + rand(-5, 5), w.y, _a.z + rand(-5, 5), 2.5, rand(-13, 13), rand(9, 22), rand(-13, 13), 3, 1, .5, -24, .55, .6, .64, .45, 0); } for (let i = 0; i < 4; i++) G.fx.dust(_b.set(_a.x + rand(-4, 4), h + 1, _a.z + rand(-4, 4)), 5 * big + 3, 1, 9, .4); } else for (let i = 0; i < 6; i++) G.fx.add(_a.x + rand(-5, 5), -2, _a.z + rand(-5, 5), 4, rand(-12, 12), rand(8, 24), rand(-12, 12), 3, 1.1, .6, -24, .6, .68, .72, .4, 0); G.world.hitProps(_a, 10 * this.sc, null, 40); G.army && G.army.stomp(_a, 10 * this.sc, this);
   }
   land(v) { const G = this.G, r = clamp(v * .5, 16, 46); _a.set(this.pos.x, G.world.height(this.pos.x, this.pos.z), this.pos.z); G.world.crater(_a.x, _a.z, r * .6, 2.4); G.world.damage(_a, r, 70); G.fx.ring(_a, 10, 34, 70, 13); G.fx.shock(_a, r * 4, 1); G.audio.boom(.8); G.shake(1.3); G.army && G.army.area(_a, r * 1.4, 90, this); G.hitFighters(_a, r, 70 * this.mul(), this); }
-  nova(r, dmg) { const G = this.G; _a.set(this.pos.x, G.world.height(this.pos.x, this.pos.z) + 6, this.pos.z); G.world.crater(_a.x, _a.z, r * .3, 3.5); G.fx.ring(_a, 12, 44, 105, 15); G.fx.shock(_a, r * 4, 2, .9); G.fx.flash(_a, this.col, 3500, .5); G.fx.heat(_a, r * .3, .8, 1); G.audio.boom(1); G.shake(1.8); G.wave(_a, 14, r, dmg * this.mul(), this, .42); }
+  nova(r, dmg, tame=false) { const G = this.G; _a.set(this.pos.x, G.world.height(this.pos.x, this.pos.z) + 6, this.pos.z); G.world.crater(_a.x, _a.z, r * .3, 3.5); G.fx.ring(_a, 12, 44, 105, 15); if(!tame){G.fx.shock(_a, r * 4, 2, .9); G.fx.flash(_a, this.col, 3500, .5)} G.fx.heat(_a, r * .3, .8, 1); G.audio.boom(1); if(!tame)G.shake(1.8); G.wave(_a, 14, r, dmg * this.mul(), this, .42); }
   bolt() { this.emit(_o); _d.copy(this.aim).sub(_o).normalize(); this.dir.copy(_d); this.G.shots.push({ kind: 'bolt', p: _o.clone().addScaledVector(_d, 5), v: _d.clone().multiplyScalar(270), r: 9 * (.5 + .5 * this.sc), dmg: 80 * this.mul() * this.k.beam, own: this, t: 0, life: 4, col: this.col.clone() }); this.G.audio.zap(); }
   throwBomb() { const p = this.orb.position.clone(), d = this.aim.clone().sub(p).normalize(); this.G.shots.push({ kind: 'bomb', p, v: d.multiplyScalar(125), r: lerp(26, 92, this.bomb) * (.6 + .4 * this.sc), size: lerp(3, 27, this.bomb), dmg: 240 * this.mul() * this.k.blast, own: this, t: 0, life: 9, col: this.col.clone(), orb: this.G.fx.orb(this.col) }); this.G.audio.whoosh(); this.G.shake(1); }
   updateBeam(dt) {
@@ -198,7 +206,7 @@ export class Fighter {
     if (hitKind || B.clash) fx.glow(_c, r * 4, _c2.copy(this.col).multiplyScalar(.45), .045);
     G.audio.hold('beam' + this.ai, true, B.pow); const pw = clamp((B.dur - B.t) * 8) * .4 + .6; bm.color(this.col); bm.set(_o, d, len + (hitKind ? r * .3 : 0), r, pw, B.clash ? 5 : hitKind, 0); bm.o.copy(_o); bm.d.copy(d); bm.l = len; bm.r = r; if (B.t >= B.dur) { this.beam = null; this.fade = .4; }
   }
-  dispose() { if (this.kin && this.kin.w) this.kin.w.drop(this); this.bm.kill(); this.G.fx.scene.remove(this.orb); this.G.scene.remove(this.body.group, this.lamp); this.body.dispose(); }
+  dispose() { clearSkill(this); disposeTech(this); if (this.kin && this.kin.w) this.kin.w.drop(this); this.bm.kill(); this.G.fx.scene.remove(this.orb); this.G.scene.remove(this.body.group, this.lamp); this.body.dispose(); }
 }
 const _c2 = new THREE.Color();
 

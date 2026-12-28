@@ -1,3 +1,4 @@
+import {machineGeometry} from './machine-detail.js';
 // The defenders: tanks, attack helicopters, jets (or drones on the hive world), plus rival behaviour.
 import * as THREE from 'three';
 import { clamp, rand, wrapAngle, V3 } from './util.js';
@@ -18,7 +19,7 @@ const HP = { tank: 40, heli: 45, jet: 50, drone: 35 }, CAP = { tank: 30, heli: 2
 export class Army {
   constructor(G, o) {
     this.G = G; this.o = o; this.units = []; this.kills = 0; this.t = 3; this.meshes = {}; this.alien = G.world.kind === 'alien';
-    for (const k of this.alien ? ['drone'] : ['tank', 'heli', 'rotor', 'jet']) { const n = CAP[k === 'rotor' ? 'heli' : k], m = new THREE.InstancedMesh(GEO[k](), plainMaterial({ glow: true, surf: 'paint', scale: .3, roughness: .55, metalness: .3, side: k === 'jet' ? THREE.DoubleSide : THREE.FrontSide }), n); m.count = 0; m.frustumCulled = false; m.castShadow = k !== 'rotor'; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); G.scene.add(m); this.meshes[k] = m; }
+    for (const k of this.alien ? ['drone'] : ['tank', 'heli', 'rotor', 'jet']) { const n = CAP[k === 'rotor' ? 'heli' : k], m = new THREE.InstancedMesh(machineGeometry(k, GEO[k]), plainMaterial({ glow: true, surf: 'paint', scale: .3, roughness: .55, metalness: .3, side: k === 'jet' ? THREE.DoubleSide : THREE.FrontSide }), n); m.count = 0; m.frustumCulled = false; m.castShadow = k !== 'rotor'; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); G.scene.add(m); this.meshes[k] = m; }
   }
   threat() { const G = this.G; return clamp(this.o.base + G.levelTime / 240 * this.o.grow + G.world.dead / G.world.total * 1.6, 0, 1.5) * G.diff; }
   spawn(kind) {
@@ -35,7 +36,7 @@ export class Army {
   touch(p, r) { for (const u of this.units) if (u.hp > 0 && u.p.distanceTo(p) < r) return true; return false; }
   update(dt) {
     const G = this.G, T = G.player, W = G.world, th = this.threat(); this.sweep(); this.t -= dt;
-    if (this.t <= 0 && !G.over && !G.menu) { this.t = rand(.9, 2.2) / (.5 + th); if (this.alien) { if (this.count('drone') < Math.min(26, 3 + th * 14)) this.spawn('drone'); } else { const r = Math.random(); if (r < .55) { if (this.count('tank') < Math.min(30, 3 + th * 18)) this.spawn('tank'); } else if (r < .87) { if (th > .18 && this.count('heli') < Math.min(18, th * 10)) this.spawn('heli'); } else if (th > .42 && this.count('jet') < Math.min(8, 1 + th * 5)) this.spawn('jet'); } }
+    if (this.t <= 0 && !G.over && !G.menu && (this.o.base || this.o.grow)) { /* no army at all means none, however much falls */ this.t = rand(.9, 2.2) / (.5 + th); if (this.alien) { if (this.count('drone') < Math.min(26, 3 + th * 14)) this.spawn('drone'); } else { const r = Math.random(); if (r < .55) { if (this.count('tank') < Math.min(30, 3 + th * 18)) this.spawn('tank'); } else if (r < .87) { if (th > .18 && this.count('heli') < Math.min(18, th * 10)) this.spawn('heli'); } else if (th > .42 && this.count('jet') < Math.min(8, 1 + th * 5)) this.spawn('jet'); } }
     T.center(_c); const n = { tank: 0, heli: 0, jet: 0, drone: 0 }; const d8 = G.time;
     for (const u of this.units) {
       u.t += dt; u.cd -= dt; const dx = T.pos.x - u.p.x, dz = T.pos.z - u.p.z, D = Math.hypot(dx, dz), ty = Math.atan2(dx, dz);

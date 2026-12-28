@@ -3,7 +3,7 @@
 import { clamp, damp, lerp, rand, smooth, V3 } from './util.js';
 import { World, Volume, CX, CY } from './destruct.js';
 import { STYLE as S } from './materials.js';
-import { FORMS } from './creature.js';
+import { FORMS, PLANS } from './creature.js';
 
 const BACK = -288; // where the game's name stands
 export const TITLE = { id: 'title', biome: 'temperate', name: 'Ruinbringer', place: '', text: '', kind: 'city', stage: [0, BACK], tall: .42, seed: 7, gen: { land: 0, park: 0, old: .35 }, goal: { type: 'free' }, time: 0, army: { base: 0, grow: 0 },
@@ -65,7 +65,7 @@ export class Title {
     this.old = studio(G.world); G.world.spawn.set(0, 0, -135);
   }
   // Called once the titan exists. It waits in its first form; the player sets off the change.
-  crown() { const P = this.G.player; P.at = [0, 0, 0, 0]; if (P.plan.fly) { P.air = true; P.pos.y = 26; } P.sync(0); if (this.calm) this.reveal(); }
+  crown() { const P = this.G.player; if (P.ratio < 1) { P.ratio = 1; for (const k of ['h', 'rad', 'hover']) if (P.base[k]) P.base[k] = PLANS[P.key][k]; P.size(1); } /* the small ones are giants too for the opening, or the letters would hide them */ P.at = [0, 0, 0, 0]; if (P.plan.fly) { P.air = true; P.pos.y = 26; } P.sync(0); if (this.calm) this.reveal(); }
   // Straight to the last form, for whoever skips the change
   full() { const P = this.G.player, F = FORMS[P.key][3]; if (P.form < 3) P.body.setForm(3); P.morph = null; P.form = 3; P.size(F.sc); P.baseCol.set(F.col); P.col.set(F.col); for (const e of P.body.extras) e.material.userData.grow.value = 1; }
   // Distance at which something this wide and tall fills the picture

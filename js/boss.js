@@ -1,3 +1,4 @@
+import {machineGeometry} from './machine-detail.js';
 // Chapter bosses: a warship, a walking fortress and a flying one. Each carries weapons that can be shot off;
 // every one lost thins its armour. A boss stands in for a rival titan, so beams, blasts and fists all reach it.
 import * as THREE from 'three';
@@ -60,7 +61,7 @@ const GEO = {
   engine: () => { const l = [], T = new THREE.TorusGeometry(15, 2.8, 12, 36).rotateX(Math.PI / 2); l.push(paintGeo(T, G1), paintGeo(new THREE.CylinderGeometry(15.6, 14, 9, 36, 1, true), G2), paintGeo(new THREE.CylinderGeometry(13.6, 12.4, 9.2, 36, 1, true).scale(-1, 1, 1), G4), cy(4, 5.4, 10, 0, 0, 0, G2, 20), cy(3.2, 2, 4, 0, -6.4, 0, 0x7ad0ff, 20, null, 5)); for (let i = 0; i < 4; i++) l.push(tilt(bx(28, 1.4, 2, 0, 0, 0, G3), 0, -3.6, 0, 0, i * .785)); for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; l.push(bx(1, 1, 1, Math.cos(a) * 17.6, 0, Math.sin(a) * 17.6, i % 3 ? WARN : LAMP, i % 3 ? 0 : 6)); } return merge(l); },
   fan: () => { const l = []; for (let i = 0; i < 9; i++) l.push(tilt(bx(12, .3, 2.6, 7, 0, 0, G4), 0, 1.4, 0, .3, i / 9 * 6.283)); return merge(l); },
 };
-const cache = {}, geo = k => cache[k] || (cache[k] = GEO[k]());
+const cache = {}, geo = k => cache[k] || (cache[k] = machineGeometry(k, GEO[k]));
 
 // ---------- shared behaviour ----------
 export class Boss {

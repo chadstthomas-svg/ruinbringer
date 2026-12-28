@@ -10,7 +10,7 @@ export const MOVES = {
   rise: { rate: 2.2, at: .58, r: 27, dmg: 74, go: [26, 118], name: 'Rising blow' }, slam: { rate: 2, at: .5, r: 28, dmg: 88, go: [46, -200], name: 'Hammer drop' }, ram: { rate: 2.6, at: 2 }, toss: { rate: 2.2, at: 2 }, flurry: { rate: 9, at: 2 },
 };
 // What repeated strikes turn into. The last one always sends its target flying.
-export const STRINGS = { titan: ['cross', 'jab', 'spin', 'smash'], astral: ['jab', 'cross', 'knee', 'spin', 'smash'], harbinger: ['cross', 'thrust', 'jab', 'spin', 'smash'] };
+export const STRINGS = { kest:['jab','knee','spin','cross'],orren:['cross','smash','jab','smash'],lyra:['spin','thrust','knee','cross'],hrimnar: ['cross','smash','spin','thrust'], vespera:['jab','knee','cross','spin','smash'], nhalos:['thrust','jab','cross','thrust','spin'], titan: ['cross', 'jab', 'spin', 'smash'], astral: ['jab', 'cross', 'knee', 'spin', 'smash'], harbinger: ['cross', 'thrust', 'jab', 'spin', 'smash'] };
 export const PRICE = { rush: 9, vanish: 20, chase: 8, grab: 6, breaker: 16, burst: 25, blank: 6 };
 
 // ---------- acting ----------
