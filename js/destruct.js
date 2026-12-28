@@ -5,6 +5,7 @@ import { clamp, lerp, rand, hash3, V3 } from './util.js';
 import { Herd, Sight } from './crowd.js';
 import { Phys, joltReady } from './physics.js';
 import { contacts, collideSections, land, wake } from './collapse.js';
+import { blastVehicle, axleFloor, roadProp, rotateVehicle } from './vehicles.js';
 import { Strike } from './strike.js';
 import { STYLE, HALF, GN, buildingMaterial, buildingDepth, skinDepth, orgDepth, leafDepth, plainMaterial } from './materials.js';
 
@@ -112,7 +113,7 @@ export class World {
   }
   body(p, asleep) {
     const F = this.phys, b = p.opt.body, s = p.s; if (!F || p.h || F.full(true)) return p.h; _q.setFromEuler(_e.set(p.r[0], p.r[1], p.r[2])); if (p.y === 0) p.y = this.height(p.x, p.z);
-    const sh = b.k === 'car' ? F.carShape(b.w, b.h, b.l) : b.k === 'tube' ? F.tube(b.r * s, b.h * s, b.ax) : F.carShape(+(b.w * s).toFixed(1), +(b.h * s).toFixed(1), +(b.l * s).toFixed(1));
+    const sh = b.k === 'car' ? F.carShape(b.w * s, b.h * s, b.l * s) : b.k === 'tube' ? F.tube(b.r * s, b.h * s, b.ax) : F.carShape(+(b.w * s).toFixed(1), +(b.h * s).toFixed(1), +(b.l * s).toFixed(1));
     return p.h = F.add(sh, p.x, p.y + (b.up || 0) * s, p.z, _q, { mesh: p.mesh, i: p.i, sx: s, sy: s, sz: s, half: b.h * s * .5, buoy: b.buoy ?? .5, mass: b.m * s * s * s, heavy: b.heavy || 1, asleep, prop: p, friction: b.fr ?? .7 });
   }
   paint(x, z, r, fn) {
@@ -593,18 +594,36 @@ export class World {
     list.forEach((p, i) => { _m.compose(_v.set(p.x, this.height(p.x, p.z), p.z), _q.setFromEuler(_e.set(0, p.r || 0, 0)), _s.setScalar(p.s || 1)); mesh.setMatrixAt(i, _m); if (p.c !== undefined) mesh.setColorAt(i, new THREE.Color(p.c)); this.props.push({ mesh, i, x: p.x, y: 0, z: p.z, s: p.s || 1, r: [0, p.r || 0, 0], st: 0, boom: !!opt.boom, v: null, name: opt.name || name, opt, h: null, c: p.c }); });
   }
   hitProps(c, r, push, dmg) {
-    if (this.phys && r > 6) this.phys.kick(c, r, clamp(dmg * .35, 6, 34), push, true); if (c.y - r > 12) return; const r2 = r * r;
+    if (!(r > 0)) return;
+    if (this.phys && r > 6) this.phys.kick(c, r, clamp(dmg * .35, 6, 34), push, true);
+    const r2 = r*r;
     for (const p of this.props) {
-      if (p.st === 2) continue; const dx = p.x - c.x, dz = p.z - c.z, d2 = dx * dx + dz * dz + (c.y - p.y - 2) ** 2; if (d2 > r2) continue; if (p.st === 1 && p.v[1] > 4) continue;
-      const d = Math.sqrt(dx * dx + dz * dz) + .5, f = (1.3 - Math.sqrt(d2) / r) * clamp(dmg * .5, 8, 46); p.st = 1; if (p.y === 0) p.y = this.height(p.x, p.z);
-      p.v = [dx / d * f + (push ? push.x * .3 : 0), f * rand(.6, 1.2), dz / d * f + (push ? push.z * .3 : 0), rand(-5, 5), rand(-3, 3), rand(-5, 5)]; p.t = 0; this.killedProps = (this.killedProps || 0) + 1; if (p.opt.onHit) p.opt.onHit(p);
-      if (this.phys && p.opt.body) {
-        const h = p.h || this.body(p, false);
-        // Keep the simple solver in charge when the Jolt prop budget is full.
-        if (h) {
-          p.st = 0;
-          if (!h.on || (h.b.IsActive() && this.phys.vy(h) > 5)) continue;
-          const k = h.heavy || 1; this.phys.vel(h, p.v[0] / k, p.v[1] / k, p.v[2] / k, 4);
+      if (p.st === 2) continue;
+      const dx = p.x-c.x, dz = p.z-c.z;
+      if (dx*dx+dz*dz > (r+3)**2) continue;
+      if (roadProp(p)) {
+        if (!blastVehicle(this,p,c,r,push,dmg)) continue;
+        if (!p.struck) {
+          p.struck = true;
+          this.killedProps = (this.killedProps || 0)+1;
+          p.opt.onHit?.(p);
+        }
+      } else {
+        const d2 = dx*dx+dz*dz+(c.y-p.y-2)**2;
+        if (d2 > r2 || (p.st === 1 && p.v[1] > 4)) continue;
+        const d = Math.sqrt(dx*dx+dz*dz)+.5, f = (1.3-Math.sqrt(d2)/r)*clamp(dmg*.5,8,46);
+        p.st = 1; if (p.y === 0) p.y = this.height(p.x,p.z);
+        p.v = [dx/d*f+(push ? push.x*.3 : 0), f*rand(.6,1.2), dz/d*f+(push ? push.z*.3 : 0), rand(-5,5), rand(-3,3), rand(-5,5)];
+        p.t = 0; this.killedProps = (this.killedProps || 0)+1;
+        p.opt.onHit?.(p);
+        if (this.phys && p.opt.body) {
+          const h = p.h || this.body(p,false);
+          if (h) {
+            p.st = 0;
+            if (!h.on || (h.b.IsActive() && this.phys.vy(h)>5)) continue;
+            const k = h.heavy || 1;
+            this.phys.vel(h,p.v[0]/k,p.v[1]/k,p.v[2]/k,4);
+          }
         }
       }
       if (p.boom && this.fx && !p.burnt && dmg > 30 && Math.random() < .45) { p.burnt = true; this.fx.boom(_v2.set(p.x, p.y + 1, p.z), 5); if (p.mesh.instanceColor) { p.mesh.setColorAt(p.i, new THREE.Color(.035, .03, .028)); p.mesh.instanceColor.needsUpdate = true; } }
@@ -612,9 +631,12 @@ export class World {
   }
   stepProps(dt) {
     for (const p of this.props) {
-      if (p.st !== 1) continue; p.t += dt; p.v[1] -= GRAV * 1.4 * dt; p.x += p.v[0] * dt; p.y += p.v[1] * dt; p.z += p.v[2] * dt; for (let k = 0; k < 3; k++) p.r[k] += p.v[k + 3] * dt;
+      if (p.st !== 1) continue; p.t += dt; p.v[1] -= GRAV * 1.4 * dt; p.x += p.v[0] * dt; p.y += p.v[1] * dt; p.z += p.v[2] * dt;
+      if (roadProp(p)) rotateVehicle(p,dt);
+      else for (let k = 0; k < 3; k++) p.r[k] += p.v[k + 3] * dt;
       // Props can launch from below the half-metre resting offset.
-      const ground = this.height(p.x, p.z), h = ground + .5;
+      const ground = this.height(p.x,p.z);
+      const h = p.opt.body?.k === 'car' ? axleFloor(this,p,ground,dt) : ground+.5;
       if (p.v[1] <= 0 && p.y < h) { p.y = h; if (p.v[1] < -5) { p.v[1] *= -.3; } else p.v[1] = 0; for (const k of [0, 2, 3, 4, 5]) p.v[k] *= .6; if (p.t > .4 && Math.abs(p.v[0]) + Math.abs(p.v[2]) < 1 && p.v[1] === 0) p.st = 0; }
       else if (p.y < ground) p.y = ground;
       _m.compose(_v.set(p.x, p.y, p.z), _q.setFromEuler(_e.set(...p.r)), _s.setScalar(p.s)); p.mesh.setMatrixAt(p.i, _m); p.mesh.instanceMatrix.needsUpdate = true;

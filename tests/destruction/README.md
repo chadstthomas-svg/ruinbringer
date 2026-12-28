@@ -20,6 +20,9 @@ Pass a different game root as the first argument to verify.mjs to check another 
 | 68 | Airborne and supported roofs, support loss after 16 seconds, dry and flooded cuts, limited debris slots and 23 detached sections above a severed overhang |
 | 70 | Launch near ground, both sides of the 56–57 Hz cutoff, normal Jolt and the real body limit |
 | 71 | Parking on flat and freshly cut ground, six stock models, no explosion |
+| 72 | Side, front and roof impulses on eight road vehicles, same-shape mass changes, partial exposure, torque, additive strikes, shockwaves and curbs |
+| 73 | Jet, helicopter and drone flight at 30, 60 and 120 Hz against a tower, one-cell wall, openings and long avoidance routes |
+| 74 | Static and moving track loads, complete support loss, submersion, aircraft fragments, wreck transfer, firing through cover and pool clearance |
 | 76, 77 | Active flood sources and requested jet forces vs visible sprays, overload and hidden particle time |
 
 Each named probe also takes a checkout path and writes JSON. Pass --record after the path to structural-gate.mjs, landmark-gate.mjs, wall-gate.mjs or Pool and resize.mjs to measure an older build without requiring a pass. The military observations are diagnostics for other open issues. Debris mass uses Jolt inverse mass, and the box inertia comparison uses Jolt's inverse inertia diagonal. Renderer disposal is counted through Three events without a GPU. The leak tests run real flow updates with counters for kicks and FX. This suite does not certify mission scores, GPU speed or the visual quality of a collapse.
@@ -29,3 +32,7 @@ The structural tests use one unit of weight per occupied cell. They compare the 
 For tickets 66–68, use impact-gate.mjs, pair-gate.mjs and rubble-gate.mjs. Each accepts a game path and the optional --record flag. Both simulation modes use the same building section solver. The fixtures check interaction with the game with and without Jolt. Flooded fixtures supply a water surface after excavation. The strip fixture puts two dry banks under the actual footprint with water under the center. Tests capture callbacks, score counters and draw slot release.
 
 The moving section sweep is exact for straight translation at fixed orientation. Rotation uses the current orientation and the chord between frame centers. Pair impulses run once per candidate per update. This is a gameplay approximation for breakable sections. High spin and long stacks still warrant visual review.
+
+For tickets 72–74, run momentum-gate.mjs, aircraft-gate.mjs or tank-gate.mjs with the game directory as the first argument. Use --record after the directory for an older build. Vehicle probes.mjs is the original cross-check. Its controlled launch still checks the earlier sedan flight envelope. The dedicated momentum test separates mass from dimensions, then compares front, side and roof hits on the six car types, truck and bus. Direct Jolt shockwaves carry no destruction credit.
+
+Aircraft use the same steering in both modes. Tests independently sample center travel at half-metre intervals and check a jet wing against a narrow and a wide opening. The longer runs require a surviving pass around or over the tower. The armor tests use synthetic ledges and water plus the native crater. A repeat kill cannot create another wreck. A beam has to stop at a surviving hull and reach the target after that hull clears. The cover is a ray blocker. Area damage, vehicle pathfinding and camera motion are separate.

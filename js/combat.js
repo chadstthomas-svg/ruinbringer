@@ -183,7 +183,7 @@ export class Fighter {
     const d = this.dir, r = B.r * clamp(B.t * 6 + .2) * (1 + .35 * Math.exp(-B.t * 9)) * (1 + Math.sin(G.time * 50) * .03); B.len = Math.min(B.len + (560 + B.len) * dt, REACH); let len = B.len, hitKind = 0, foe = null; const H = B.H || (B.H = newHit());
     if (B.clash) len = B.clash; else {
       len = W.trace(_o, d, len, 2, H); hitKind = W.rayKind;
-      for (const f of G.fighters) if (f !== this && !f.dead) { for (let s = 10; s < len + 6; s += 5) { _b.copy(_o).addScaledVector(d, s); if (f.near(_b) < f.plan.rad * .8 + r * .7) { len = s; foe = f; hitKind = 3; break; } } }
+      for (const f of G.fighters) if (f !== this && !f.dead) { for (let s = 10; s < len + (hitKind === 5 ? 0 : 6); s += 5) { _b.copy(_o).addScaledVector(d, s); if (f.near(_b) < f.plan.rad * .8 + r * .7) { len = s; foe = f; hitKind = 3; break; } } }
     }
     _c.copy(_o).addScaledVector(d, len); B.end = B.end || V3(); B.end.copy(_c); B.tick -= dt;
     if (B.tick <= 0) {
@@ -198,7 +198,7 @@ export class Fighter {
         W.hitProps(_c, R * 1.3, _b, 60); if (hitKind !== 4) fx.heat(_c, R * 1.25, 1, 1); fx.flash(_a.copy(_c).addScaledVector(d, -r * 1.6), hot, (900 + 1700 * B.pow) * clamp(len / 90, .3, 1), .14); fx.spray(_c, d, 4 + Math.round(7 * B.pow), 55 + 60 * B.pow, sp, .55 + r * .06);
         if (hitKind === 1 || hitKind === 2) { fx.fire(_c, R * .8, 1, 24); if (Math.random() < .5) fx.dust(_c, R * 1.1, 1, 20); if (Math.random() < .3) fx.smoke(_c, R, 1, .09); }
       } else if (H.thin.length) W.strike(H, _c, 0, 0, _b);
-      G.army && G.army.line(_o, d, len, r + 6, 60 * pw, this); G.shake((hitKind ? .12 : .07) + .2 * B.pow, true);
+      G.army && G.army.line(_o, d, len, r + 6, 60 * pw, this, hitKind === 5); G.shake((hitKind ? .12 : .07) + .2 * B.pow, true);
       // It is as wide as it looks: whatever its sides brush past burns too.
       if (!B.clash && r > 1.5) {
         _u.set(d.z, 0, -d.x).normalize(); _w.crossVectors(d, _u); for (let i = 0; i < 2; i++) { const a = (B.ga = (B.ga || 0) + 2.4), q = r * .85; _a.copy(_o).addScaledVector(_u, Math.cos(a) * q).addScaledVector(_w, Math.sin(a) * q); const t = W.trace(_a, d, Math.max(8, len - R), 6, SIDE); if (W.rayKind !== 1) continue; _a.addScaledVector(d, t + r * .3); W.strike(SIDE, _a, r * .7 + 2.5, hard * .8, _b, touched); fx.heat(_a, r * .9 + 3, 1, 1); fx.spray(_a, d, 3, 60, sp, .5); if (Math.random() < .4) fx.fire(_a, r * .7 + 2, 1, 18); if (Math.random() < .3) fx.dust(_a, r + 3, 1, 14); }

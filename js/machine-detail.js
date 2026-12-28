@@ -1,6 +1,6 @@
-// Ruinbringer · character pack. Each return value is ONE mesh in the original socket.
+// Ruinbringer Â· character pack. Each return value is ONE mesh in the original socket.
 // Retain the game's instance batches, aGlow attribute, paint/panel shaders and destruction.
-// +Z faces forward, +Y is up. All distances precede Army's uniform 1.15× instance scale.
+// +Z faces forward, +Y is up. All distances precede Army's uniform 1.15Ã— instance scale.
 import * as T from 'three';
 import { bx, cy, merge, paintGeo } from './models.js';
 
@@ -50,7 +50,7 @@ function barrel(L,r,x,y,z,c=iron) {
 }
 
 // Tracked armour. The glacis sweeps into two separate headlight cages.
-function tank() {
+function tank(separate = false) {
   const a=[
     hull([[-3.73,1.73,.55,1.5],[-3.36,1.99,.41,1.74],[2.17,1.99,.41,1.74],[3.78,1.69,.88,1.22]],olive),
     cy(1.47,1.5,.23,0,1.78,-.3,iron,20),
@@ -92,6 +92,18 @@ function tank() {
              bx(.16,.49,.46,s*1.59,2.26,-1.49+i*.53,i===2?yellow:olive));
     }
     for(let i=0;i<3;i++) a.push(put(cy(.095,.11,.41,0,0,0,ink,8),s*1.45,2.69,-.89+i*.25,0,0,-s*.65));
+  }
+  if (separate) {
+    // Separate whole authored components at the turret ring. No triangle
+    // slicing, open seams or per-explosion geometry construction.
+    const chassis = [], turret = [];
+    for (const part of a) {
+      part.computeBoundingBox();
+      const {min,max} = part.boundingBox;
+      ((min.y+max.y)*.5>1.93 ? turret : chassis).push(part);
+    }
+    chassis.push(cy(1.17,1.17,.07,0,1.92,-.3,voidC,16));
+    return {hull:merge(chassis), turret:merge(turret).translate(0,-2.35,0)};
   }
   return merge(a);
 }
@@ -208,6 +220,12 @@ function drone() {
 }
 
 const units = {tank,heli,rotor,jet,drone};
+export function salvageGeometry() {
+  const parts = tank(true);
+  parts.wing = wing([[.52,4.19],[1.73,1.46],[6.43,-2.63],[6.32,-3.7],[3.94,-3.4],[1.14,-4.14],[.54,-4]],
+    0,.212,0x66707a).scale(1.35,1.35,1.35).translate(-5/1.15,0,2/1.15);
+  return parts;
+}
 export function machineGeometry(key,stock){
   const base = globalThis.__RuinStock === true || new URLSearchParams(globalThis.location?.search).get('cast') === 'stock';
   const geometry=base?stock():units[key]?units[key]():upgradeBoss(key,stock());

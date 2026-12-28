@@ -39,9 +39,9 @@ export const Strike = {
       for (let k = 0; k < 3; k++) { Q[k] = Math.min(Q[k], q[k]); Q[k + 3] = Math.max(Q[k + 3], q[k + 3]); }
     }
   },
-  // The first thing a ray meets, exactly. Returns the distance (max if nothing). rayKind: 0 nothing, 1 building, 2 ground, 4 sea. H says what it was.
+  // The first thing a ray meets, exactly. Returns the distance (max if nothing). rayKind: 0 nothing, 1 building, 2 ground, 4 sea, 5 tank wreck. H says what it was.
   trace(o, d, max, start = 0, H = this.hit) {
-    this.rayKind = 0; H.v = H.b = H.body = H.piece = null; H.id = -1; if (H.thin) H.thin.length = 0; let best = max;
+    this.rayKind = 0; H.wreck = H.v = H.b = H.body = H.piece = null; H.id = -1; if (H.thin) H.thin.length = 0; let best = max;
     // ground, wherever it is high enough to matter
     { let t = start; if (o.y + d.y * t > this.gmax) t = d.y < 0 ? (this.gmax - o.y) / d.y : max; for (let last = t; t < max; last = t, t += t < 450 ? 3 : 8) { const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t; if (y > this.gmax && d.y >= 0) break; const sea = this.sea(x), h = sea ? -2.6 : this.height(x, z); if (y < h) { let a = last, b = t; for (let i = 0; i < 5; i++) { const c = (a + b) / 2, X = o.x + d.x * c; if (o.y + d.y * c < (sea ? -2.6 : this.height(X, o.z + d.z * c))) b = c; else a = c; } best = b; this.rayKind = sea ? 4 : 2; break; } } }
     const test = b => {
@@ -57,7 +57,20 @@ export const Strike = {
       _q.copy(B.pos).sub(o); const s = _q.dot(d), R = B.reach + 8; if (s < start - R || s > best + R || _q.lengthSq() - s * s > R * R) continue; _m.copy(B.matrix).invert(); _o.copy(o).applyMatrix4(_m); _d.copy(d).transformDirection(_m);
       for (const v of B.vols) if (v.alive > 0) best = this.pieces(v, _p.copy(_o).sub(v.rel), _d, start, best, H, null, B);
     }
-    if (H.v) this.rayKind = 1; return best;
+    if (H.v) this.rayKind = 1;
+    // The hull is cover only while its mesh exists. Use the live pose
+    // and matching scale, including the clearance animation.
+    if (this.wrecks) for (const f of this.wrecks) {
+      _q.subVectors(f.p,o);
+      const s = f.scale, along = _q.dot(d);
+      if (along < start-6 || along > best+6 || _q.lengthSq()-along*along>36) continue;
+      _m.makeRotationFromQuaternion(f.q).transpose();
+      _o.subVectors(o,f.p).applyMatrix4(_m); _d.copy(d).transformDirection(_m);
+      if (!slab(_o,_d,-2.45*s,.1*s,-3.86*s,2.45*s,1.83*s,3.86*s,start,best) || T0>=best) continue;
+      best = T0; H.wreck = f; H.v = H.b = H.body = H.piece = null; H.id = -1;
+      this.rayKind = 5;
+    }
+    return best;
   },
   // Step from cell to cell through one volume.
   cells(v, o, d, start, best, H, b) {

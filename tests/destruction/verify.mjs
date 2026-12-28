@@ -64,6 +64,16 @@ for(const r of parked){
  assert(Math.abs(r.later.origin-r.later.ground)<.7,r.k+' gap at depth '+r.d);
 }
 console.log('PASS  24 parking checks across six models, including flat controls.');
+const momentum=run('momentum-gate');
+assert.equal(momentum.passed,124);assert.equal(momentum.remaining,0);
+console.log('PASS  124 mass, exposure, torque, impulse, shockwave and front axle checks.');
+const aircraft=run('aircraft-gate');
+assert.equal(aircraft.passed,102);
+assert(aircraft.rows.every(r=>!r.centerInside&&!r.wingInside&&!r.crossings&&r.creditOK));
+console.log('PASS  102 flight paths including wing clearance, fresh breaches and sustained avoidance.');
+const tanks=run('tank-gate');
+assert.equal(tanks.passed,26);assert.deepEqual(tanks.failures,[]);
+console.log('PASS  26 track, gravity, fragment, water, kill credit, wreck pool and beam cover checks.');
 const water=run('Check leak budgets');
 assert.equal(water.controls.length+water.overflow.length+water.onReturn.length,48);
 console.log('PASS  48 leak cases across camera distance, quality, visibility, overflow and expiry.');

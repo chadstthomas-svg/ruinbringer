@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { clamp, rand } from './util.js';
 import { HALF, GN } from './materials.js';
+import { blastVehicle, roadProp } from './vehicles.js';
 
 const URL_ = 'https://cdn.jsdelivr.net/npm/jolt-physics@1.0.0/dist/jolt-physics.wasm-compat.js';
 let J = null, jolt = null, ps = null, I = null, job = null, V, V2, P, Q, Q0, N0;
@@ -171,11 +172,30 @@ export class Phys {
     if (!h.on) { h.on = true; I.AddBody(h.id, J.EActivation_Activate); }
     this.awake++;
   }
+  setMotion(h, velocity, spin) {
+    V.Set(velocity.x,velocity.y,velocity.z);
+    V2.Set(spin.x,spin.y,spin.z);
+    const sleeping = !h.b.IsActive();
+    I.SetLinearAndAngularVelocity(h.id,V,V2);
+    if (sleeping) { I.ActivateBody(h.id); this.awake++; }
+  }
   vel(h, x, y, z, a = 0) { V.Set(x, y, z); V2.Set(rand(-a, a), rand(-a, a), rand(-a, a)); I.SetLinearAndAngularVelocity(h.id, V, V2); if (!h.b.IsActive()) { I.ActivateBody(h.id); this.awake++; } }
   push(h, x, y, z) { if (!h.b.IsActive()) { if (this.awake > this.cap * 1.6) return; I.ActivateBody(h.id); this.awake++; } V.Set(x, y, z); I.AddLinearVelocity(h.id, V); }
   // Blast wave: throws everything loose inside a sphere outwards.
   kick(c, r, f, push, skipProps) {
-    const r2 = r * r; for (const h of this.list) { if (!h.on || (skipProps && h.prop)) continue; const dx = h.x - c.x, dy = h.y - c.y, dz = h.z - c.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 > r2 || h.age < .15) continue; const d = Math.sqrt(d2) + .5, k = f * (1.15 - d / r) / (h.heavy || 1); this.push(h, dx / d * k + (push ? push.x * .25 : 0), Math.abs(dy / d) * k * .5 + k * rand(.35, .8), dz / d * k + (push ? push.z * .25 : 0)); }
+    const r2 = r*r;
+    for (const h of this.list) {
+      if (!h.on || (skipProps && h.prop) || h.age < .15) continue;
+      const dx = h.x-c.x, dy = h.y-c.y, dz = h.z-c.z, d2 = dx*dx+dy*dy+dz*dz;
+      if (d2 > r2) continue;
+      if (roadProp(h.prop)) {
+        // Direct shockwaves can move props without claiming destruction credit.
+        if (h.b.IsActive() || this.awake <= this.cap*1.6) blastVehicle(this.W,h.prop,c,r,push,f*1.25);
+        continue;
+      }
+      const d = Math.sqrt(d2)+.5, k = f*(1.15-d/r)/(h.heavy || 1);
+      this.push(h,dx/d*k+(push ? push.x*.25 : 0),Math.abs(dy/d)*k*.5+k*rand(.35,.8),dz/d*k+(push ? push.z*.25 : 0));
+    }
   }
   // Titans shove things about with solid feet and a solid body.
   titan(f) {
