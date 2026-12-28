@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { clamp, rand } from './util.js';
 import { HALF, GN } from './materials.js';
 import { blastVehicle, roadProp, lostSupport } from './vehicles.js';
+import { hitFixture } from './props.js';
 
 const URL_ = 'https://cdn.jsdelivr.net/npm/jolt-physics@1.0.0/dist/jolt-physics.wasm-compat.js';
 let J = null, jolt = null, ps = null, I = null, job = null, V, V2, P, Q, Q0, N0;
@@ -87,10 +88,10 @@ export class Phys {
       if (this.awake >= this.cap * 1.6) break;
       const body = k.prop?.opt?.body, car = body?.k === 'car';
       const reach = car ? (body.w+body.l)*.5*k.prop.s + T : 0;
-      if (!k.on || k.x < x0-reach || k.x > x1+reach || k.z < z0-reach || k.z > z1+reach || k.b.IsActive()) continue;
+      if (!k.on || k.prop?.anchored || k.x < x0-reach || k.x > x1+reach || k.z < z0-reach || k.z > z1+reach || k.b.IsActive()) continue;
       const wake = car ? lostSupport(this.W,k.prop,k.x,k.y,k.z,k.b.GetRotation())
         : Math.abs(k.y-this.W.height(k.x,k.z)) > .8+k.half;
-      if (wake) { I.ActivateBody(k.id); this.awake++; }
+      if (wake) { this.unpin(k); I.ActivateBody(k.id); this.awake++; }
     }
   }
   // ---------- buildings ----------
@@ -174,7 +175,27 @@ export class Phys {
     if (!h.on) { h.on = true; I.AddBody(h.id, J.EActivation_Activate); }
     this.awake++;
   }
+  // Retain the collision shape and the visible herd instance. Roots are held
+  // until severed. Distant settled props can still stop other moving objects.
+  pin(h) {
+    if (h.pinned) return;
+    I.SetMotionType(h.id,J.EMotionType_Static,J.EActivation_DontActivate);
+    I.SetObjectLayer(h.id,ST);
+    h.pinned = true; h.new = false;
+  }
+  unpin(h) {
+    if (!h.pinned) return;
+    I.SetObjectLayer(h.id,MOV);
+    I.SetMotionType(h.id,J.EMotionType_Dynamic,J.EActivation_DontActivate);
+    h.pinned = false;
+  }
+  pose(h,x,y,z,q) {
+    P.Set(x,y,z); Q.Set(q.x,q.y,q.z,q.w);
+    I.SetPositionAndRotation(h.id,P,Q,J.EActivation_DontActivate);
+    h.x=x; h.y=y; h.z=z;
+  }
   setMotion(h, velocity, spin) {
+    this.unpin(h);
     V.Set(velocity.x,velocity.y,velocity.z);
     V2.Set(spin.x,spin.y,spin.z);
     const sleeping = !h.b.IsActive();
@@ -190,6 +211,10 @@ export class Phys {
       if (!h.on || (skipProps && h.prop) || h.age < .15) continue;
       const dx = h.x-c.x, dy = h.y-c.y, dz = h.z-c.z, d2 = dx*dx+dy*dy+dz*dz;
       if (d2 > r2) continue;
+      if (h.prop && h.prop.opt.body?.k !== 'car') {
+        if (h.b.IsActive() || this.awake <= this.cap*1.6) hitFixture(this.W,h.prop,c,r,push,f*1.25,false);
+        continue;
+      }
       if (roadProp(h.prop)) {
         // Direct shockwaves can move props without claiming destruction credit.
         if (h.b.IsActive() || this.awake <= this.cap*1.6) blastVehicle(this.W,h.prop,c,r,push,f*1.25);
@@ -226,12 +251,29 @@ export class Phys {
   step(dt) {
     if (dt <= 0) return; const t0 = performance.now(), W = this.W, wet = W.under && W.under.flow.wet; this.dig(); this.walls(); this.feet(dt); let n = 0;
     for (const h of this.list) { // floating and drifting
-      if (!h.on) continue; h.age += dt; const act = h.b.IsActive(); if (act) n++; if (!wet && !(W.coast && h.x > 434)) continue; const w = W.waterAt(h.x, h.z); if (!w || w.d < .12 || h.y - h.half > w.y) continue; const sp = Math.hypot(w.vx, w.vz); if (!act) { if (sp < 1.1 || w.d < h.half * .45 || n > this.cap) continue; I.ActivateBody(h.id); n++; }
+      if (!h.on) continue;
+      h.age += dt;
+      if (h.prop?.anchored) continue;
+      const act = h.b.IsActive();
+      if (act) n++;
+      // Check settled fragments at one-second intervals. Hysteresis avoids
+      // alternating static and dynamic bodies near the distance threshold.
+      if (!act && h.prop?.released && h.age>=2 && (h.age|0)!==((h.age-dt)|0)) {
+        const eye = W.sight.p;
+        const d2 = (h.x-eye.x)**2 + (h.z-eye.z)**2;
+        if (d2<160**2) this.unpin(h);
+        else if (d2>210**2 && Math.abs(eye.x)<1e8) this.pin(h);
+      }
+      if (!wet && !(W.coast && h.x > 434)) continue;
+      const w = W.waterAt(h.x, h.z);
+      if (!w || w.d < .12 || h.y - h.half > w.y) continue;
+      const sp = Math.hypot(w.vx, w.vz);
+      if (!act) { if (sp < 1.1 || w.d < h.half * .45 || n > this.cap) continue; this.unpin(h); I.ActivateBody(h.id); n++; }
       P.Set(h.x, w.y, h.z); V.Set(w.vx * 1.5, 0, w.vz * 1.5); V2.Set(0, -GRAVITY, 0); h.b.ApplyBuoyancyImpulse(P, N0, h.buoy, 1.1, .12, V, V2, dt); h.wetT = (h.wetT || 0) + dt; if (h.prop && h.wetT > 14 && h.buoy > .8) h.buoy -= dt * .05;
     }
     jolt.Step(Math.min(dt, .05), dt > .024 ? 2 : 1); this.awake = n;
     for (const h of this.list) {
-      if (!h.on || !(h.b.IsActive() || h.new !== false)) continue; h.new = false; const p = h.b.GetPosition(), r = h.b.GetRotation(); h.x = p.GetX(); h.y = p.GetY(); h.z = p.GetZ();
+      if (!h.on || h.pinned || !(h.b.IsActive() || h.new !== false)) continue; h.new = h.b.IsActive(); const p = h.b.GetPosition(), r = h.b.GetRotation(); h.x = p.GetX(); h.y = p.GetY(); h.z = p.GetZ();
       if (h.y < -70 || Math.abs(h.x) > HALF + 60 || Math.abs(h.z) > HALF + 60) { this.off(h); continue; }
       const u = this.W.height(h.x, h.z); if (h.y < u - 3 - h.half) { P.Set(h.x, u + h.half + .3, h.z); I.SetPosition(h.id, P, J.EActivation_Activate); } // popped through thin ground
       _m.compose(_p.set(h.x, h.y, h.z), _q.set(r.GetX(), r.GetY(), r.GetZ(), r.GetW()), _s.set(h.sx, h.sy, h.sz)); h.mesh.instanceMatrix.array.set(_m.elements, h.i * 16); h.mesh.instanceMatrix.needsUpdate = true;

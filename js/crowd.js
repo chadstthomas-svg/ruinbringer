@@ -72,6 +72,21 @@ export class Herd {
     if (this.cast) { this.sh = add(mid || geo, 0); this.sh.mesh.castShadow = true; this.sh.mesh.receiveShadow = false; if (leaf) this.sh.mesh.customDepthMaterial = opt.depth; } else this.sh = null;
   }
   get meshes() { return this.sh ? [...this.levels.map(l => l.mesh), this.sh.mesh] : this.levels.map(l => l.mesh); }
+  // Keep damage in source-instance order. Each distance bucket is repacked
+  // after culling, so its GPU attribute uses the destination slot, like tint.
+  enableDents() {
+    this.dents = new Float32Array(this.n*4);
+    this.setColorAt(0,new THREE.Color(1,1,1));
+    for (const l of this.levels) {
+      l.dents = new THREE.InstancedBufferAttribute(new Float32Array(this.n*4),4);
+      l.dents.setUsage(THREE.DynamicDrawUsage);
+      l.mesh.geometry.setAttribute('aDent',l.dents);
+    }
+  }
+  dent(i,x,y,z,r) {
+    this.dents.set([x,y,z,r],4*i);
+    this.dirty=true;
+  }
   tint(e) { e.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.C.length).fill(1), 3); e.instanceColor.setUsage(THREE.DynamicDrawUsage); }
   setMatrixAt(i, m) { m.toArray(this.M, i * 16); this.dirty = true; }
   setColorAt(i, c) { if (!this.C) { this.C = new Float32Array(Math.max(1, this.n) * 3).fill(1); const s = this; this.instanceColor = { array: this.C, set needsUpdate(v) { s.dirty = true; } }; for (const e of this.meshes) this.tint(e); } c.toArray(this.C, i * 3); this.dirty = true; }
@@ -85,9 +100,24 @@ export class Herd {
       if (!S.sees(x, y, z, r) || S.hides(x, y, z, r)) continue;
       let k = 0; while (k < L - 1 && d > levels[k].to * s) k++; if (this.photo && k && (M[o + 5] < .94 * s || Math.abs(dy) > d * .62)) k = 0; this.put(levels[k], o, i);
     }
-    for (const l of levels) this.done(l); if (sh) this.done(sh, true);
+    for (const l of levels) {
+      this.done(l);
+      if (l.dents && l.k) {
+        l.dents.clearUpdateRanges(); l.dents.addUpdateRange(0,l.k*4); l.dents.needsUpdate=true;
+      }
+    }
+    if (sh) this.done(sh, true);
   }
-  put(l, o, i) { const a = l.mesh.instanceMatrix.array, M = this.M, q = l.k * 16; for (let j = 0; j < 16; j++) a[q + j] = M[o + j]; if (this.C && l !== this.sh) { const c = l.mesh.instanceColor.array, C = this.C, e = l.k * 3; c[e] = C[i * 3]; c[e + 1] = C[i * 3 + 1]; c[e + 2] = C[i * 3 + 2]; } l.k++; }
+  put(l, o, i) {
+    const a = l.mesh.instanceMatrix.array, M = this.M, q = l.k * 16;
+    for (let j=0; j<16; j++) a[q+j]=M[o+j];
+    if (this.C && l!==this.sh) {
+      const c=l.mesh.instanceColor.array, C=this.C, e=l.k*3;
+      c[e]=C[i*3]; c[e+1]=C[i*3+1]; c[e+2]=C[i*3+2];
+    }
+    if (l.dents) for (let j=0; j<4; j++) l.dents.array[l.k*4+j]=this.dents[i*4+j];
+    l.k++;
+  }
   done(l, sh) { const e = l.mesh, k = l.k; e.count = k; e.visible = k > 0 && !sh; e.userData.sh = sh && k > 0; if (!k) return; const m = e.instanceMatrix; m.clearUpdateRanges(); m.addUpdateRange(0, k * 16); m.needsUpdate = true; if (this.C && !sh) { const c = e.instanceColor; c.clearUpdateRanges(); c.addUpdateRange(0, k * 3); c.needsUpdate = true; } }
   dispose() { if (this.photo) { this.photo.a.dispose(); this.photo.n.dispose(); } }
 }

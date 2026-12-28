@@ -5,7 +5,8 @@ import { clamp, rand, hash3, V3 } from './util.js';
 import { Herd, Sight } from './crowd.js';
 import { Phys, joltReady } from './physics.js';
 import { contacts, collideSections, land, wake } from './collapse.js';
-import { blastVehicle, axleFloor, roadProp, rotateVehicle, lostSupport } from './vehicles.js';
+import { blastVehicle, axleFloor, rotateVehicle, lostSupport } from './vehicles.js';
+import { fixture, hitFixture, liftCover, dent, stepFixture, updateBases, support, fixtureFloor } from './props.js';
 import { Strike } from './strike.js';
 import { STYLE, HALF, GN, buildingMaterial, buildingDepth, skinDepth, orgDepth, leafDepth, plainMaterial } from './materials.js';
 
@@ -118,9 +119,11 @@ export class World {
     for (const p of this.props) if (p.opt.body) this.body(p, true);
   }
   body(p, asleep) {
-    const F = this.phys, b = p.opt.body, s = p.s; if (!F || p.h || F.full(true)) return p.h; _q.setFromEuler(_e.set(p.r[0], p.r[1], p.r[2])); if (p.y === 0) p.y = this.height(p.x, p.z);
+    const F = this.phys, b = p.opt.body, s = p.s; if (!F || p.h || F.full(true)) return p.h; _q.setFromEuler(_e.set(p.r[0], p.r[1], p.r[2]));
     const sh = b.k === 'car' ? F.carShape(b.w * s, b.h * s, b.l * s) : b.k === 'tube' ? F.tube(b.r * s, b.h * s, b.ax) : F.carShape(+(b.w * s).toFixed(1), +(b.h * s).toFixed(1), +(b.l * s).toFixed(1));
-    return p.h = F.add(sh, p.x, p.y + (b.up || 0) * s, p.z, _q, { mesh: p.mesh, i: p.i, sx: s, sy: s, sz: s, half: b.h * s * .5, buoy: b.buoy ?? .5, mass: b.m * s * s * s, heavy: b.heavy || 1, asleep, prop: p, friction: b.fr ?? .7 });
+    p.h = F.add(sh, p.x, p.y + (b.up || 0) * s, p.z, _q, { mesh: p.mesh, i: p.i, sx: s, sy: s, sz: s, half: b.h * s * .5, buoy: b.buoy ?? .5, mass: b.m * s * s * s, heavy: b.heavy || 1, asleep, prop: p, friction: b.fr ?? .7 });
+    if (p.anchored) F.pin(p.h);
+    return p.h;
   }
   paint(x, z, r, fn, relief = true) {
     const i0 = Math.max(0, Math.floor((x - r + HALF) / TEX)), i1 = Math.min(GN - 1, Math.ceil((x + r + HALF) / TEX)), j0 = Math.max(0, Math.floor((z - r + HALF) / TEX)), j1 = Math.min(GN - 1, Math.ceil((z + r + HALF) / TEX));
@@ -297,7 +300,7 @@ export class World {
   kill(v, id, push) {
     v.hp[id] = 0; v.alive--; v.hurt = true; const b = v.b;
     if (!v.body && b) this.under?.flow?.structure(b);
-    if (!v.body && b) { if (this.phys) this.phys.crack(v); b.left--; b.dirty = true; if (!b.ghost) this.dead++; this.killedNow++; }
+    if (!v.body && b) { if (this.phys) this.phys.crack(v); b.left--; b.dirty = true; if (!b.ghost) { this.dead++; this.killedNow++; } }
     if (this.fx && Math.random() < this.chip) {
       v.local(id, _v); if (v.body) _v.add(v.rel).applyMatrix4(v.body.matrix); else _v.add(_v2.set(v.x, v.y, v.z));
       this.shed(_v, v.style, push);
@@ -495,7 +498,7 @@ export class World {
       }
       this.weigh(v);
     }
-    const was = b.down; if (!was && b.left < b.total * .3) { b.down = true; if (!b.ghost) this.levelled++; this.onCollapse(b); }
+    const was = b.down; if (!was && b.left < b.total * .3) { b.down = true; if (!b.ghost) { this.levelled++; this.onCollapse(b); } }
     if (b.left <= 0) b.vols.forEach(v => this.release(v));
   }
   // Break cells away from a building as one rigid falling piece.
@@ -505,7 +508,7 @@ export class World {
       const nv = new Volume(v.x, v.y, v.z, v.nx, v.ny, v.nz, v.style, v.seed, v.base); nv.hp.fill(0); nv.alive = 0; nv.hurt = true; nv.deco = v.deco; nv.trim = v.trim; nv.void = v.void; nv.sculpt = v.sculpt; nv.hide = v.hide; nv.mark = v.mark; nv.n0 = v.n0; nv.b = null;
       const mv = o => { if (!v.hp[o]) return; nv.hp[o] = v.hp[o]; v.hp[o] = 0; nv.alive++; v.local(o, _v); com.x += _v.x + v.x; com.y += _v.y + v.y; com.z += _v.z + v.z; };
       if (list) list.forEach(mv); else for (let o = from * v.nx * v.nz; o < v.n; o++) mv(o);
-      if (nv.alive) { if (this.phys) this.phys.crack(v); if (nv.alive === nv.n) nv.hurt = false; v.alive -= nv.alive; v.hurt = true; b.left -= nv.alive; if (!b.ghost) this.dead += nv.alive; this.killedNow += nv.alive; n += nv.alive; vols.push(nv); this.rebuild(v); }
+      if (nv.alive) { if (this.phys) this.phys.crack(v); if (nv.alive === nv.n) nv.hurt = false; v.alive -= nv.alive; v.hurt = true; b.left -= nv.alive; if (!b.ghost) { this.dead += nv.alive; this.killedNow += nv.alive; } n += nv.alive; vols.push(nv); this.rebuild(v); }
     };
     const all = (v, f, l) => { take(v, f, l); }; for (const [v, f, l] of parts) { all(v, f, l); if (!l) { const rec = k => { take(k, 0); k.kids.forEach(rec); }; if (v !== parts[0][0]) v.kids.forEach(rec); else if (parts.length === 1) v.kids.forEach(rec); } }
     if (!n) return;
@@ -623,15 +626,45 @@ export class World {
     const i = this.di; this.di = (i + 1) % this.dn; if (this.dm.count <= i) this.dm.count = i + 1; const o = i * 3; if (this.dh[i] && this.dh[i].on) F.off(this.dh[i]);
     if (F && s > .95 && F.awake < F.cap) { // big enough to matter: a Jolt body with the shape you see
       const S = Math.round(s * 4) / 4, sh = F.hull('lump', this.dm.geometry, S), m = S * S * S * 4; _q.setFromEuler(_e.set(rand(6), rand(6), rand(6))); let h = this.dh[i]; if (h) F.reuse(h, sh, x, y, z, _q, m); else h = this.dh[i] = F.add(sh, x, y, z, _q, { mesh: this.dm, i, mass: m, buoy: .35, shape: sh, half: S * .5, friction: .85, bounce: .1 });
-      h.sx = h.sy = h.sz = S; h.half = S * .5; h.new = true; F.vel(h, vx, vy, vz, 5); this.da[i] = 0; this.tint(this.dm.instanceColor.array, o, style); this.dcol = true; return;
+      h.sx = h.sy = h.sz = S; h.half = S * .5; h.new = true; F.vel(h, vx, vy, vz, 5); this.da[i] = 0; this.ds[i] = 0; this.tint(this.dm.instanceColor.array, o, style); this.dcol = true; return;
     } this.dp[o] = x; this.dp[o + 1] = y; this.dp[o + 2] = z; this.dv[o] = vx; this.dv[o + 1] = vy; this.dv[o + 2] = vz;
     for (let k = 0; k < 3; k++) { this.dr[i * 6 + k] = rand(6); this.dr[i * 6 + 3 + k] = rand(-4, 4); } this.ds[i] = s; this.da[i] = 1; this.tint(this.dm.instanceColor.array, o, style); this.dcol = true;
   }
-  stepDebris(dt) {
+  stepDebris(dt, edits = this.pd) {
     const { dp, dv, dr, ds, da } = this, M = this.dm.instanceMatrix; let any = false;
-    for (let i = 0; i < this.dn; i++) {
+    // The physics height field tops out at 99 m. Include any higher authored
+    // summit and use the same local triangle as the crater collider below it.
+    const ceiling = Math.max(100, this.gmax);
+    for (let i = 0; i < this.dm.count; i++) {
+      if (!da[i] && edits && ds[i] > 0) {
+        const at = i * 3, x = dp[at], z = dp[at + 2];
+        const u = (x + HALF) / TEX - .5, v = (z + HALF) / TEX - .5;
+        if (u < edits[0]-1 || v < edits[1]-1 || u > edits[2]+1 || v > edits[3]+1) continue;
+        if (Math.abs(dp[at+1] - this.height(x,z) - ds[i]*.3) > .02) da[i] = 1;
+      }
       if (!da[i]) continue; any = true; const o = i * 3, r = i * 6; dv[o + 1] -= GRAV * 1.3 * dt; dp[o] += dv[o] * dt; dp[o + 1] += dv[o + 1] * dt; dp[o + 2] += dv[o + 2] * dt; for (let k = 0; k < 3; k++) dr[r + k] += dr[r + 3 + k] * dt;
-      if (dp[o + 1] < 16) { const h = this.height(dp[o], dp[o + 2]) + ds[i] * .3; if (dp[o + 1] < h) { dp[o + 1] = h; const im = -dv[o + 1]; if (im > 24 && ds[i] > 1.8 && this.fx && Math.random() < .2) this.fx.dust(_v.set(dp[o], h, dp[o + 2]), 5, 1, 2); dv[o + 1] = im > 5 ? im * .28 : 0; dv[o] *= .6; dv[o + 2] *= .6; for (let k = 3; k < 6; k++) dr[r + k] *= .55; if (im < 5 && Math.abs(dv[o]) + Math.abs(dv[o + 2]) < 1) da[i] = 0; if (this.sea(dp[o])) { da[i] = 0; ds[i] = 0; } } }
+      if (dp[o + 1] < ceiling + ds[i]) {
+        const x = dp[o], z = dp[o + 2], h = this.height(x,z) + ds[i]*.3;
+        const water = this.under?.flow?.wet && this.waterAt(x,z);
+        if (water && dp[o+1] < water.y) {
+          const drag = Math.min(1,dt*3);
+          dv[o] += (water.vx - dv[o])*drag; dv[o+2] += (water.vz - dv[o+2])*drag;
+          dv[o+1] *= 1 - drag;
+        }
+        if (dp[o+1] < h) {
+          dp[o+1] = h;
+          const im = -dv[o+1];
+          if (im > 24 && ds[i] > 1.8 && this.fx && !water && Math.random() < .2) this.fx.dust(_v.set(x,h,z),5,1,2);
+          if (im >= 0) dv[o+1] = im > 5 ? im*.28 : 0;
+          dv[o] *= .6; dv[o+2] *= .6;
+          for (let k = 3; k < 6; k++) dr[r+k] *= .55;
+          if (dv[o+1] === 0 && Math.abs(dv[o])+Math.abs(dv[o+2]) < 1) {
+            da[i] = 0;
+            dv.fill(0,o,o+3); dr.fill(0,r+3,r+6);
+          }
+          if (this.sea(x)) { da[i] = 0; ds[i] = 0; }
+        }
+      }
       _m.compose(_v.set(dp[o], dp[o + 1], dp[o + 2]), _q.setFromEuler(_e.set(dr[r], dr[r + 1], dr[r + 2])), _s.setScalar(ds[i])); M.array.set(_m.elements, i * 16);
     }
     if (any) M.needsUpdate = true; if (this.dcol) { this.dm.instanceColor.needsUpdate = true; this.dcol = false; } if (this.scol) { this.sm.instanceColor.needsUpdate = true; this.scol = false; }
@@ -639,47 +672,50 @@ export class World {
 
   // ---------- cars, trees, lamps ----------
   propSet(name, geo, list, opt = {}) {
-    if (!list.length) return; if (opt.mat && opt.mat.leaf) opt.depth = leafDepth(); const mesh = new Herd(this, name, geo, plainMaterial(opt.mat || {}), list.length, opt); this.herds.push(mesh); this.propSets[name] = mesh;
-    list.forEach((p, i) => { _m.compose(_v.set(p.x, this.height(p.x, p.z), p.z), _q.setFromEuler(_e.set(0, p.r || 0, 0)), _s.setScalar(p.s || 1)); mesh.setMatrixAt(i, _m); if (p.c !== undefined) mesh.setColorAt(i, new THREE.Color(p.c)); this.props.push({ mesh, i, x: p.x, y: 0, z: p.z, s: p.s || 1, r: [0, p.r || 0, 0], st: 0, boom: !!opt.boom, v: null, name: opt.name || name, opt, h: null, c: p.c }); });
+    if (!list.length) return;
+    if (opt.mat?.leaf) opt.depth = leafDepth();
+    const kind = opt.name || name, dentable = !!opt.boom || kind==='lamp' || kind==='signal';
+    // The textured kit keeps its unmodified source geometry between worlds.
+    const draw = dentable && opt.mat?.map ? geo.clone() : geo;
+    const mesh = new Herd(this,name,draw,plainMaterial({...opt.mat,dentable}),list.length,opt);
+    this.herds.push(mesh); this.propSets[name]=mesh;
+    if (dentable) mesh.enableDents();
+    list.forEach((p,i)=>{
+      const y=this.height(p.x,p.z), s=p.s||1;
+      _m.compose(_v.set(p.x,y,p.z),_q.setFromEuler(_e.set(0,p.r||0,0)),_s.setScalar(s));
+      mesh.setMatrixAt(i,_m);
+      if (p.c!==undefined) mesh.setColorAt(i,new THREE.Color(p.c));
+      this.props.push({mesh,i,x:p.x,y,z:p.z,s,r:[0,p.r||0,0],st:0,boom:!!opt.boom,
+        v:null,name:kind,opt,h:null,c:p.c,anchored:fixture(kind),released:false});
+    });
   }
+  liftCover(p) { liftCover(this,p); }
   hitProps(c, r, push, dmg) {
     if (!(r > 0)) return;
     if (this.phys && r > 6) this.phys.kick(c, r, clamp(dmg * .35, 6, 34), push, true);
-    const r2 = r*r;
     for (const p of this.props) {
       if (p.st === 2) continue;
       const dx = p.x-c.x, dz = p.z-c.z;
-      if (dx*dx+dz*dz > (r+3)**2) continue;
-      if (roadProp(p)) {
+      if (dx*dx+dz*dz > (r+p.mesh.rad*p.s)**2) continue;
+      if (p.opt.body?.k==='car') {
         if (!blastVehicle(this,p,c,r,push,dmg)) continue;
         if (!p.struck) {
           p.struck = true;
           this.killedProps = (this.killedProps || 0)+1;
           p.opt.onHit?.(p);
         }
-      } else {
-        const d2 = dx*dx+dz*dz+(c.y-p.y-2)**2;
-        if (d2 > r2 || (p.st === 1 && p.v[1] > 4)) continue;
-        const d = Math.sqrt(dx*dx+dz*dz)+.5, f = (1.3-Math.sqrt(d2)/r)*clamp(dmg*.5,8,46);
-        p.st = 1; if (p.y === 0) p.y = this.height(p.x,p.z);
-        p.v = [dx/d*f+(push ? push.x*.3 : 0), f*rand(.6,1.2), dz/d*f+(push ? push.z*.3 : 0), rand(-5,5), rand(-3,3), rand(-5,5)];
-        p.t = 0; this.killedProps = (this.killedProps || 0)+1;
-        p.opt.onHit?.(p);
-        if (this.phys && p.opt.body) {
-          const h = p.h || this.body(p,false);
-          if (h) {
-            p.st = 0;
-            if (!h.on || (h.b.IsActive() && this.phys.vy(h)>5)) continue;
-            const k = h.heavy || 1;
-            this.phys.vel(h,p.v[0]/k,p.v[1]/k,p.v[2]/k,4);
-          }
-        }
-      }
-      if (p.boom && this.fx && !p.burnt && dmg > 30 && Math.random() < .45) { p.burnt = true; this.fx.boom(_v2.set(p.x, p.y + 1, p.z), 5); if (p.mesh.instanceColor) { p.mesh.setColorAt(p.i, new THREE.Color(.035, .03, .028)); p.mesh.instanceColor.needsUpdate = true; } }
+        if (p.boom) dent(this,p,c,dmg*clamp(1-Math.hypot(dx,dz)/r));
+      } else hitFixture(this,p,c,r,push,dmg);
     }
   }
   stepProps(dt, edits) {
+    if (edits) updateBases(this);
     for (const p of this.props) {
+      if (p.sway || p.hot>0 || p.scrape>0) stepFixture(this,p,dt);
+      if (edits && p.opt.body?.k!=='car' && p.h?.on!==false) {
+        const i=(p.x+HALF)/TEX-.5, j=(p.z+HALF)/TEX-.5;
+        if (i>=edits[0]-1 && i<=edits[2]+1 && j>=edits[1]-1 && j<=edits[3]+1) support(this,p);
+      }
       // The lightweight solver also handles cars over Jolt's body budget.
       // Wake them from their last displayed pose without granting hit credit.
       if (edits && !p.h && p.st === 0 && p.opt.body?.k === 'car') {
@@ -691,12 +727,17 @@ export class World {
         p.y = y; p.t = 0; p.v = [0,0,0,0,0,0]; p.st = 1;
       }
       if (p.st !== 1) continue; p.t += dt; p.v[1] -= GRAV * 1.4 * dt; p.x += p.v[0] * dt; p.y += p.v[1] * dt; p.z += p.v[2] * dt;
-      if (roadProp(p)) rotateVehicle(p,dt);
-      else for (let k = 0; k < 3; k++) p.r[k] += p.v[k + 3] * dt;
+      rotateVehicle(p,dt);
       // Props can launch from below the half-metre resting offset.
       const ground = this.height(p.x,p.z);
-      const h = p.opt.body?.k === 'car' ? axleFloor(this,p,ground,dt) : ground+.5;
-      if (p.v[1] <= 0 && p.y < h) { p.y = h; if (p.v[1] < -5) { p.v[1] *= -.3; } else p.v[1] = 0; for (const k of [0, 2, 3, 4, 5]) p.v[k] *= .6; if (p.t > .4 && Math.abs(p.v[0]) + Math.abs(p.v[2]) < 1 && p.v[1] === 0) p.st = 0; }
+      const h = p.opt.body?.k === 'car' ? axleFloor(this,p,ground,dt) : fixtureFloor(p,ground);
+      if (p.v[1] <= 0 && p.y < h) {
+        p.y = h;
+        if (p.v[1] < -5) p.v[1] *= -.3; else p.v[1] = 0;
+        const friction = p.name==='rock' || p.name==='shard' ? Math.exp(-2.2*dt) : .6;
+        for (const k of [0,2,3,4,5]) p.v[k] *= friction;
+        if (p.t > .4 && Math.abs(p.v[0]) + Math.abs(p.v[2]) < 1 && p.v[1] === 0) p.st = 0;
+      }
       else if (p.y < ground) p.y = ground;
       _m.compose(_v.set(p.x, p.y, p.z), _q.setFromEuler(_e.set(...p.r)), _s.setScalar(p.s)); p.mesh.setMatrixAt(p.i, _m); p.mesh.instanceMatrix.needsUpdate = true;
     }
@@ -712,7 +753,7 @@ export class World {
     const edits = this.pd;
     if (this.phys) this.phys.step(dt);
     else this.pd = null;
-    this.stepDebris(dt);
+    this.stepDebris(dt, edits);
     this.stepProps(dt, edits);
     this.flush();
   }

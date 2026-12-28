@@ -61,7 +61,7 @@ async function city(key) {
   // wide open ground far from any street or house turns to grass, too
   const far = new Float32Array(256 * 256).fill(99); for (const b of boxes) for (let k = 0; k < b.d; k++) far.fill(0, (b.k + k) * 256 + b.i, (b.k + k) * 256 + b.i + b.w); for (let k = 0; k < 256; k++) for (let i = 0; i < 256; i++) if (at(i * 5 - 637.5, k * 5 - 637.5) < 5) far[k * 256 + i] = 0;
   const pass = (a, b) => { for (let y = a; y !== b; y += Math.sign(b - a)) for (let x = a; x !== b; x += Math.sign(b - a)) { const o = y * 256 + x, s = a ? 1 : -1; far[o] = Math.min(far[o], (x + s >= 0 && x + s < 256 ? far[o + s] : 99) + 1, (y + s >= 0 && y + s < 256 ? far[o + s * 256] : 99) + 1); } }; pass(0, 256); pass(255, -1); for (let o = 0; o < far.length; o++) if (far[o] > 5) green[o] = 1;
-  return { key, ...info, streets, boxes, green, F, at, walk, tex() { const T = new THREE.DataTexture(F, N, N, THREE.RGBAFormat, THREE.FloatType); T.magFilter = T.minFilter = THREE.LinearFilter; T.needsUpdate = true; return T; } };
+  return { key, ...info, streets, boxes, green, F, at, walk, utilityLinks: j.utilityLinks, tex() { const T = new THREE.DataTexture(F, N, N, THREE.RGBAFormat, THREE.FloatType); T.magFilter = T.minFilter = THREE.LinearFilter; T.needsUpdate = true; return T; } };
 }
 
 // ---------- street furniture ----------

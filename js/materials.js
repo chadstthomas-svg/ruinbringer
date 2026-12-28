@@ -402,23 +402,37 @@ export function waterMaterial() {
 
 // Vertex-coloured material for vehicles, trees, rubble; takes heat like everything else.
 export function plainMaterial(opts = {}) {
-  const { glow = false, leaf = false, surf = null, scale = .25, car = false, bare = false, ...o } = opts, SF = surf && 'S_' + surf.toUpperCase();
+  const { glow = false, leaf = false, surf = null, scale = .25, car = false, bare = false, dentable = false, ...o } = opts, SF = surf && 'S_' + surf.toUpperCase();
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .75, metalness: .1, ...o });
   m.onBeforeCompile = sh => {
     share(sh, ['uTime', 'tNoise', 'uHeat', 'uHeatV', 'uHeatOn', 'uNight', 'tC', 'tD', 'tLeaf']);
-    sh.vertexShader = patch(sh.vertexShader, { common: '#include <common>\nvarying vec3 vWP,vLP,vLS;' + (leaf ? 'attribute vec2 aCard;varying vec2 vCard;' : '') + (glow ? 'attribute float aGlow;varying float vGlow;' : '') + (car ? 'varying vec3 vRaw;' : ''),
+    // Positive radius marks a local crease. A negative value stores the
+    // length of a broken post, with its bend direction in local XZ.
+    const deform = dentable ? `
+      vImpact=aDent;
+      if(aDent.w>0.){
+        float vDent=1.-smoothstep(.12,1.,distance(position,aDent.xyz)/aDent.w);
+        transformed.xz-=aDent.xz/max(.01,length(aDent.xz))*(aDent.w*.23*vDent);
+        transformed.y-=min(max(0.,position.y)*.32,aDent.w*.13)*vDent;
+      }else if(aDent.w<0.){
+        float f=clamp(position.y/-aDent.w,0.,1.);
+        transformed.xz+=aDent.xz*(-aDent.w*.11)*smoothstep(.05,.48,f);
+        ${glow ? 'vGlow=0.;' : ''}
+      }` : '';
+    sh.vertexShader = patch(sh.vertexShader, { common: '#include <common>\nvarying vec3 vWP,vLP,vLS;' + (dentable ? 'attribute vec4 aDent;varying vec4 vImpact;' : '') + (leaf ? 'attribute vec2 aCard;varying vec2 vCard;' : '') + (glow ? 'attribute float aGlow;varying float vGlow;' : '') + (car ? 'varying vec3 vRaw;' : ''),
       begin_vertex: `#include <begin_vertex>\nvLP=position;vLS=position;${glow ? 'vGlow=aGlow;' : ''}${car ? 'vRaw=color;' : ''}${leaf ? 'vCard=aCard;' : ''}
+        ${deform}
         #ifdef USE_INSTANCING
-          vWP=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;vLS=position*length(instanceMatrix[0].xyz)+fract(instanceMatrix[3].xyz*.137)*7.;
+          vWP=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;vLS=position*length(instanceMatrix[0].xyz)+fract(instanceMatrix[3].xyz*.137)*7.;
         #else
           vWP=(modelMatrix*vec4(position,1.)).xyz;
         #endif` });
     sh.fragmentShader = patch(sh.fragmentShader, {
-      common: '#include <common>\nvarying vec3 vWP,vLP,vLS;uniform float uNight;uniform vec4 uCov;' + (car ? 'varying vec3 vRaw;' : '') + (glow ? 'varying float vGlow;' : '') + (leaf ? 'varying vec2 vCard;uniform sampler2D tLeaf;' : '') + GLSL.common + GLSL.heat + SURF_GLSL,
+      common: '#include <common>\nvarying vec3 vWP,vLP,vLS;uniform float uNight;uniform vec4 uCov;' + (dentable ? 'varying vec4 vImpact;' : '') + (car ? 'varying vec3 vRaw;' : '') + (glow ? 'varying float vGlow;' : '') + (leaf ? 'varying vec2 vCard;uniform sampler2D tLeaf;' : '') + GLSL.common + GLSL.heat + SURF_GLSL,
       color_fragment: `#include <color_fragment>\nvec3 E_=vec3(0.);float R_=roughness,M_=metalness;vec2 F_=vec2(0.),S_=vec2(0.);${leaf ? 'if(vCard.x>=0.){vec4 lf=texture2D(tLeaf,vCard);if(lf.a<.42)discard;diffuseColor.rgb*=lf.rgb*7.;R_=.62;}' : ''}${SF ? `{vec3 an=abs(cross(dFdx(vLS),dFdy(vLS)));F_=an.x>an.y&&an.x>an.z?vLS.zy:an.y>an.z?vLS.xz:vLS.xy;Surf T=surfAt(${SF},F_*${scale.toFixed(3)});diffuseColor.rgb*=tone(T,${SF});S_=T.n;R_=clamp(T.r,.2,1.);}` : ''}diffuseColor.rgb*=.65+.7*texture2D(tNoise,vLP.xz*.11+vLP.y*.17).r;
-        ${car ? `float burnt=step(vColor.g,vRaw.g*.05);if(vGlow<-.5){diffuseColor.rgb=vRaw*(1.-.8*burnt);if(vGlow>-1.5){R_=.04;M_=.35;diffuseColor.rgb+=.02;}else if(vGlow>-2.5){R_=.85;M_=0.;}else{R_=.2;M_=1.;}}else if(vGlow>.05){diffuseColor.rgb=vRaw;R_=.12;M_=0.;}else{float fk=texture2D(tNoise,vLP.xy*9.+vLP.zz*7.).a;R_=.2+.05*fk;M_=.45;diffuseColor.rgb*=.92+.16*fk;float dirt=smoothstep(.95,.25,vLP.y+.35*texture2D(tNoise,vLP.zy*.7).g)*.55;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.11,.095,.075),dirt);R_=mix(R_,.8,dirt);M_*=1.-dirt;if(burnt>.5){R_=.95;M_=.1;diffuseColor.rgb=mix(vec3(.03),vec3(.16,.07,.03),fk*texture2D(tNoise,vLP.zy).r);}}` : ''}${glow ? `E_+=${car ? 'vRaw*(1.-burnt)' : 'vColor.rgb'}*max(vGlow,0.)*(.25+3.*uNight);` : ''}${bare ? '' : `if(uCov.w>0.){vec3 wn=normalize(cross(dFdx(vWP),dFdy(vWP)));float cv=smoothstep(.35,.75,wn.y${leaf ? '*.5+.45' : ''})*smoothstep(.25,.6,uCov.w*(.55+.9*texture2D(tNoise,vWP.xz*.09).g))*.95;diffuseColor.rgb=mix(diffuseColor.rgb,uCov.rgb*uAV[0]*(.8+.4*texture2D(tNoise,vWP.xz*.3).r),cv);R_=mix(R_,.9,cv);M_*=1.-cv;}`}applyHeat(vWP,diffuseColor.rgb,E_,R_);`,
+        ${car ? `float burnt=step(vColor.g,vRaw.g*.05);if(vGlow<-.5){diffuseColor.rgb=vRaw*(1.-.8*burnt);if(vGlow>-1.5){R_=.04;M_=.35;diffuseColor.rgb+=.02;}else if(vGlow>-2.5){R_=.85;M_=0.;}else{R_=.2;M_=1.;}}else if(vGlow>.05){diffuseColor.rgb=vRaw;R_=.12;M_=0.;}else{float fk=texture2D(tNoise,vLP.xy*9.+vLP.zz*7.).a;R_=.2+.05*fk;M_=.45;diffuseColor.rgb*=.92+.16*fk;float dirt=smoothstep(.95,.25,vLP.y+.35*texture2D(tNoise,vLP.zy*.7).g)*.55;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.11,.095,.075),dirt);R_=mix(R_,.8,dirt);M_*=1.-dirt;if(burnt>.5){R_=.95;M_=.1;diffuseColor.rgb=mix(vec3(.03),vec3(.16,.07,.03),fk*texture2D(tNoise,vLP.zy).r);}}` : ''}${glow ? `E_+=${car ? 'vRaw*(1.-burnt)' : 'vColor.rgb'}*max(vGlow,0.)*(.25+3.*uNight);` : ''}${bare ? '' : `if(uCov.w>0.){vec3 wn=normalize(cross(dFdx(vWP),dFdy(vWP)));float cv=smoothstep(.35,.75,wn.y${leaf ? '*.5+.45' : ''})*smoothstep(.25,.6,uCov.w*(.55+.9*texture2D(tNoise,vWP.xz*.09).g))*.95;diffuseColor.rgb=mix(diffuseColor.rgb,uCov.rgb*uAV[0]*(.8+.4*texture2D(tNoise,vWP.xz*.3).r),cv);R_=mix(R_,.9,cv);M_*=1.-cv;}`}${dentable ? 'if(vImpact.w>0.){float soot=1.-smoothstep(.2,1.,distance(vLP,vImpact.xyz)/vImpact.w);diffuseColor.rgb*=1.-.78*soot;R_=mix(R_,.94,soot);}' : ''}applyHeat(vWP,diffuseColor.rgb,E_,R_);`,
       roughnessmap_fragment: 'float roughnessFactor=R_;', metalnessmap_fragment: 'float metalnessFactor=M_;', emissivemap_fragment: 'totalEmissiveRadiance+=E_;', normal_fragment_maps: SF ? 'normal=tilt(normal,-vViewPosition,F_,S_);' : leaf ? 'if(vCard.x>=0.)normal=normalize(vNormal);' : '',
     });
   };
-  m.customProgramCacheKey = () => 'plain' + glow + leaf + surf + scale + car + bare; return m;
+  m.customProgramCacheKey = () => 'plain' + glow + leaf + surf + scale + car + bare + dentable; return m;
 }

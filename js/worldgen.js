@@ -6,6 +6,7 @@ import { merge, CARS, carBody, busGeo, truckGeo, treeGeo, lampGeo, signalGeo, hy
 import { BIOMES } from './worlds.js';
 import { World, Volume, CX, CY, CZ } from './destruct.js';
 import { Terrain } from './terrain.js';
+import { serviceClear } from './streetpipes.js';
 import { KIT } from './real.js';
 import { LOOK, paintCity, hue } from './cities.js';
 import { SITES, raise, pitched } from './landmarks.js';
@@ -172,6 +173,7 @@ export function buildWorld(scene, sc, seed, q, renderer, real = {}) {
   // ---------- a real city: its street plan, its buildings, everything else placed along its streets ----------
   function realCity() {
     const M = RC, K = LK, c = rng(seed ^ 0x3c6ef), way = []; W.lanes = []; wilds(); const plots = sites(M, rng(seed ^ 0x51a7)), inPlot = (x, z, e = 0) => plots.some(p => Math.abs(x - p.x) < p.w / 2 + e && Math.abs(z - p.z) < p.d / 2 + e);
+    W.utilityPlan = { streets: M.streets, plots, links: M.utilityLinks };
     if (plots.length) { const walk = M.walk; M.walk = (step, f, off) => walk(step, (x, z, ...a) => { if (!inPlot(x, z, 3)) f(x, z, ...a); }, off); } M.walk(10, (x, z, dx, dz, s, run, jn) => { if (Math.max(Math.abs(x), Math.abs(z)) < 600) { way.push([x, z]); if (jn > 0) W.lanes.push([x, z]); } });
     // two open places on the streets to start from, then clear whatever still stands too close
     const gap = (x, z) => { let m = 99; for (const b of [...M.boxes, ...plots.map(p => ({ x: p.x, z: p.z, w: p.w / 5, d: p.d / 5 }))]) m = Math.min(m, Math.hypot(Math.max(Math.abs(x - b.x) - b.w * 2.5, 0), Math.max(Math.abs(z - b.z) - b.d * 2.5, 0))); return m; }, open = (tx, tz) => { let best = [tx, tz], v = -1e9; for (const p of way) { const d = Math.hypot(p[0] - tx, p[1] - tz); if (d > 190) continue; const k = Math.min(gap(p[0], p[1]), 26) - d * .07; if (k > v) { v = k; best = p; } } return best; };
@@ -201,9 +203,23 @@ export function buildWorld(scene, sc, seed, q, renderer, real = {}) {
       }
     });
     M.walk(40, (x, z, dx, dz, s, run, jn) => { if (jn < 4) return; const g = (run / 40 | 0) & 1 ? 1 : -1, nx = -dz * g, nz = dx * g; { const o = s.w + 1.2, a = x + nx * o, b = z + nz * o; if (free(a, b, .8)) props.lamp.push({ x: a, z: b, r: Math.atan2(nz, -nx) }); } { const o = s.w + 2.3, a = x - nx * o, b = z - nz * o; if (c() < .6 && free(a, b, 1.6)) props.tree.push({ x: a, z: b, r: c() * 6, s: c.range(.9, 1.5) }); } });
-    M.walk(58, (x, z, dx, dz, s) => { const o = Math.min(4.6, s.w * .5), m = { x: x - dz * o, z: z + dx * o, r: c() * 6 }; props.manhole.push(m); props.hole.push({ ...m }); }, 24);
+    M.walk(58, (x, z) => {
+      const m = { x, z, r: c() * 6 };
+      if (inPlot(x,z,6)) return;
+      props.manhole.push(m); props.hole.push({ ...m });
+    }, 24);
     for (const s of M.streets) for (const k of [0, 1]) { if (s.e[k] < 0 || s.w < 6 || props.signal.length > 200) continue; const run = s.e[k] + 1.6; if (run > s.L / 2) continue; const P = k ? [...s.p].reverse() : s.p; let q = 1, l = 0, d = 0; while (q < P.length) { d = Math.hypot(P[q][0] - P[q - 1][0], P[q][1] - P[q - 1][1]); if (l + d >= run || q === P.length - 1) break; l += d; q++; } const tx = (P[q - 1][0] - P[q][0]) / (d || 1), tz = (P[q - 1][1] - P[q][1]) / (d || 1), h = run - l, o = s.w + 1.5, a = P[q - 1][0] - tx * h + tz * o, b = P[q - 1][1] - tz * h - tx * o; if (free(a, b, .7)) props.signal.push({ x: a, z: b, r: Math.atan2(-tx, -tz) }); }
-    M.walk(12, (x, z, dx, dz, s, run, jn) => { if (jn < 6 || Math.max(Math.abs(x), Math.abs(z)) > 610) return; for (const g of [-1, 1]) { const nx = -dz * g, nz = dx * g; if (M.at(x + nx * (s.w + 3), z + nz * (s.w + 3)) > 2) spots.push([x + nx * s.w, z + nz * s.w, nx, nz, s.w]); if (c() < .035 && (!K || K.hydrant)) { const o = s.w + 1.1, a = x + nx * o, b = z + nz * o; if (free(a, b, .7)) props.hydrant.push({ x: a, z: b, r: 0 }); } } });
+    M.walk(12, (x, z, dx, dz, s, run, jn) => {
+      if (jn < 6 || Math.max(Math.abs(x), Math.abs(z)) > 610) return;
+      for (const g of [-1, 1]) {
+        const nx = -dz * g, nz = dx * g;
+        if (M.at(x + nx * (s.w + 3), z + nz * (s.w + 3)) > 2) spots.push([x + nx * s.w, z + nz * s.w, nx, nz, s.w]);
+        if (c() < .035 && (!K || K.hydrant)) {
+          const o = s.w + 1.1, a = x + nx * o, b = z + nz * o;
+          if (free(a,b,.7) && serviceClear(plots,{x,z},{x:a,z:b})) props.hydrant.push({x:a,z:b,r:0});
+        }
+      }
+    });
     skyline();
   }
 

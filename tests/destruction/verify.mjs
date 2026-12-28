@@ -107,3 +107,12 @@ console.log('PASS  56 flood source, thin wall, domain edge, overtopping and wate
 const barrier=run('flood-wall-gate');
 assert.equal(barrier.passed,104);
 console.log('PASS  104 live wall, collapse, reclosure, jet, rubble and shallow street checks.');
+const streets=run('street-gate');
+assert.equal(streets.passed,33);
+console.log('PASS  17 authored city utility overlays and 16 route, cut and supply checks.');
+const fixtures=run('prop-gate');
+assert.equal(fixtures.passed,133);
+console.log('PASS  133 rooted, loose, roadside and fuel equipment checks.');
+const debrisFloor=run('debris-floor-gate');
+assert.equal(debrisFloor.passed,24);
+console.log('PASS  24 local debris support, slope and excavation responses.');

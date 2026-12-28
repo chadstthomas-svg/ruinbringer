@@ -101,8 +101,10 @@ export class PipeJets {
     const dx = l.dx, dz = l.dz, phase = l.t*22 + l.x*.43 + l.z*.71;
     // The lip can cover the cut face. Find the exposed bank a short distance
     // into the gap without moving the physical endpoint or its supply.
+    // Survey bends can leave a shorter gap than a full grid segment.
     let inset = 0;
-    while (inset < 2.5 && W.height(l.x+dx*inset,l.z+dz*inset) > l.y-.1) inset += .5;
+    const limit = Math.min(2.5,l.span*.4);
+    while (inset < limit && W.height(l.x+dx*inset,l.z+dz*inset) > l.y-.1) inset = Math.min(limit,inset+.5);
     const x = l.x+dx*inset, z = l.z+dz*inset;
     const y = Math.max(l.y,W.height(x,z)+.1);
     const height = Math.max(y,surface(W,x,z,y)), covered = clamp((height-y)/l.r);

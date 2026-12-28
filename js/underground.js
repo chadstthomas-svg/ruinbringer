@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { U, clamp, rand, V3 } from './util.js';
 import { HALF, GN, PITCH, plainMaterial, floodMaterial } from './materials.js';
+import { StreetPipes, along, refreshFeeds } from './streetpipes.js';
 import { Flow } from './flood.js';
 import { PipeJets } from './pipejets.js';
 import { paintGeo, bx, merge } from './models.js';
@@ -36,9 +37,20 @@ export class Under {
     this.W = W; this.flow = new Flow(W); this.group = new THREE.Group(); W.group.add(this.group); this.leaks = []; this.fuse = []; this.stats = { breaks: 0 }; this.boom = null; this.fluid = sc.fluid || (W.kind === 'alien' ? 'ichor' : 'water'); this.queue = []; this.max = q.phys > 200 ? 14 : 9;
     this.emitters = [];
     this.jets = new PipeJets(this.group, this.max);
+    this.route = W.utilityPlan?.streets?.length ? new StreetPipes(W,SL) : null;
     this.nets = NETS[W.kind].map((t, network) => {
-      const lines = []; for (let i = -7; i <= 6; i++) { const road = i * PITCH + PITCH / 2, l = (t.mid ? i * PITCH : road) + t.off; if (Math.abs(l) < 620 && !(t.step && (i & 1))) lines.push(l); } const pick = a => t.few ? [...a].sort(() => r() - .5).slice(0, t.few) : a;
-      const n = { ...t, network, lines: [new Map(), new Map()], ax: [pick(lines), pick(lines)], st: null, vis: new Map(), free: [], n: 0, piece: 0 }; n.st = n.ax.map(a => new Uint8Array(a.length * NS));
+      const n = { ...t, network, lines: [new Map(), new Map()], ax: [[],[]], vis: new Map(), free: [], n: 0, piece: 0 };
+      if (this.route) this.route.bind(n);
+      else {
+        const lines = [];
+        for (let i = -7; i <= 6; i++) {
+          const road = i * PITCH + PITCH / 2, l = (t.mid ? i * PITCH : road) + t.off;
+          if (Math.abs(l) < 620 && !(t.step && (i & 1))) lines.push(l);
+        }
+        const pick = a => t.few ? [...a].sort(() => r() - .5).slice(0, t.few) : a;
+        n.ax = [pick(lines), pick(lines)];
+        n.st = n.ax.map(a => new Uint8Array(a.length * NS));
+      }
       const mat = () => plainMaterial({ glow: true, surf: t.surf, scale: .3, roughness: .7, metalness: t.surf === 'paint' || t.surf === 'rust' ? .35 : 0, side: THREE.DoubleSide }), mk = (g, c) => { const m = new THREE.InstancedMesh(g, mat(), c); m.instanceMatrix.array.fill(0); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; this.group.add(m); return m; };
       n.cap = 260; n.mesh = mk(pipeGeo(t, SL), n.cap); n.pn = t.k === 'tunnel' ? 0 : 22; if (n.pn) { n.pl = t.bank ? 4.5 : Math.min(5.5, 3 + t.r); n.pm = mk(merge(tube(t.r, n.pl, t.bank ? 0x7a3a22 : t.col, t.glow || 0)), n.pn); n.ph = new Array(n.pn).fill(null); } n.mesh.visible = false; if (n.pm) n.pm.visible = false; return n;
     });
@@ -48,7 +60,9 @@ export class Under {
   // Called after any crater is dug: show what is now in the open, break what was hit.
   dig(x, z, r, depth) { this.queue.push([x, z, r, depth, this.calm]); }
   open(x, z, r, depth, calm) {
-    this.noFuse = calm; const W = this.W; for (const n of this.nets) {
+    this.noFuse = calm;
+    if (this.route) return this.route.open(this,x,z,r,depth);
+    const W = this.W; for (const n of this.nets) {
       if (n.y + n.r < -depth * 1.6 - 3 && W.height(x, z) > n.y + n.r + 1) continue;
       for (let ax = 0; ax < 2; ax++) n.ax[ax].forEach((l, li) => {
         const c = ax ? z : x, u = ax ? x : z; if (Math.abs(c - l) > r * 1.5 + n.r) return; const s0 = Math.max(0, Math.floor((u - r * 1.5 + HALF) / SL)), s1 = Math.min(NS - 1, Math.floor((u + r * 1.5 + HALF) / SL)); let first = -1, last = -1;
@@ -60,13 +74,24 @@ export class Under {
       });
     }
   }
-  show(n, ax, id, X, Z) { const k = ax * 1e6 + id; if (n.vis.has(k)) return; const i = n.free.length ? n.free.pop() : n.n < n.cap ? n.n++ : -1; if (i < 0) return; n.vis.set(k, i); n.mesh.setMatrixAt(i, _m.compose(_a.set(X, n.y, Z), _q.setFromAxisAngle(Y, ax ? Math.PI / 2 : 0), _s.set(1, 1, 1))); n.mesh.instanceMatrix.needsUpdate = true; n.mesh.visible = true; }
+  show(n, ax, id, X, Z, pose, width=1) {
+    const k = ax * 1e6 + id;
+    if (n.vis.has(k)) return;
+    const i = n.free.length ? n.free.pop() : n.n < n.cap ? n.n++ : -1;
+    if (i < 0) return;
+    n.vis.set(k, i);
+    _q.setFromAxisAngle(Y, pose ? pose.angle : ax ? Math.PI/2 : 0);
+    _s.set(width,width,pose ? pose.len/SL : 1);
+    n.mesh.setMatrixAt(i,_m.compose(_a.set(X,n.y,Z),_q,_s));
+    n.mesh.instanceMatrix.needsUpdate = true;
+    n.mesh.visible = true;
+  }
   hide(n, ax, id) { const k = ax * 1e6 + id, i = n.vis.get(k); if (i === undefined) return; n.vis.delete(k); n.free.push(i); n.mesh.instanceMatrix.array.fill(0, i * 16, i * 16 + 16); n.mesh.instanceMatrix.needsUpdate = true; }
   // The hit length of pipe flies out as Jolt pieces.
-  shatter(n, ax, X, Z, x, z) {
+  shatter(n, ax, X, Z, x, z, angle = ax ? Math.PI/2 : 0) {
     const W = this.W, F = W.phys, dx = X - x, dz = Z - z, d = Math.hypot(dx, dz) + 1; if (n.k === 'tunnel') { for (let i = 0; i < 4; i++) W.chunk(X + rand(-3, 3), n.y + rand(0, 4), Z + rand(-3, 3), rand(-9, 9), rand(14, 30), rand(-9, 9), rand(1.6, 3), 1); return; }
     if (!F) { for (let i = 0; i < 2; i++) W.chunk(X, n.y + 1, Z, rand(-8, 8), rand(14, 28), rand(-8, 8), rand(.8, 1.4), 7); return; }
-    if (F.awake > F.cap * 1.2) return; const i = n.piece; n.piece = (i + 1) % n.pn; _q.setFromAxisAngle(Y, (ax ? Math.PI / 2 : 0) + rand(-.2, .2)); let h = n.ph[i]; const y = Math.max(n.y, W.height(X, Z)) + n.r + .6; n.pm.visible = true;
+    if (F.awake > F.cap * 1.2) return; const i = n.piece; n.piece = (i + 1) % n.pn; _q.setFromAxisAngle(Y, angle + rand(-.2, .2)); let h = n.ph[i]; const y = Math.max(n.y, W.height(X, Z)) + n.r + .6; n.pm.visible = true;
     const sh = F.tube(+n.r.toFixed(2), +n.pl.toFixed(1), 1); if (h) F.reuse(h, sh, X, y, Z, _q, 1); else h = n.ph[i] = F.add(sh, X, y, Z, _q, { mesh: n.pm, i, mass: 2 + n.r * 4, half: n.r, buoy: .8, shape: sh, friction: .6 }); h.new = true; F.vel(h, dx / d * 10 + rand(-5, 5), rand(13, 27), dz / d * 10 + rand(-5, 5), 3);
   }
   rupture(n, ax, l, first, last, li = n.ax[ax].indexOf(l)) {
@@ -164,27 +189,59 @@ export class Under {
   }
   // Pressure blows manhole covers off and the street starts to flood.
   blowCovers(x, z, r, max, kind = 'geyser') {
-    const l = this.covers.filter(p => !p.blown && Math.hypot(p.x - x, p.z - z) < r && Math.hypot(p.x - x, p.z - z) > 4).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, max);
+    const l = this.covers.filter(p => !p.blown && (kind !== 'geyser' || !this.route || this.route.supplied(p.supply)) && Math.hypot(p.x - x, p.z - z) < r && Math.hypot(p.x - x, p.z - z) > 4).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, max);
     l.forEach((p, i) => { p.blown = true; this.queue.push({ at: .15 + i * .3, p, kind, x: p.x, z: p.z }); });
   }
   popCover(p, kind) {
-    const W = this.W, y = W.height(p.x, p.z), x = p.x, z = p.z, F = W.phys; if (F) { const h = p.h || W.body(p, false); if (h && h.on) F.vel(h, rand(-5, 5), rand(24, 38), rand(-5, 5), 7); }
-    if (y < -1.5) return; W.fx && W.fx.dust(_a.set(x, y + 1, z), 6, 2, 8); if (kind === 'geyser') this.leak({ k: 'geyser', x, y, z, dx: 0, dz: 0, rate: 75, life: 30, r: .8 }); else if (kind === 'fire') this.leak({ k: 'gas', x, y: y - 1, z, dx: 0, dz: 0, rate: 0, life: 7, r: .8, up: 1 }); else this.leak({ k: 'steam', x, y, z, dx: 0, dz: 0, rate: 0, life: 14, r: .8, up: 1 });
+    const W = this.W, x = p.x, z = p.z, y = W.height(x,z);
+    W.liftCover(p);
+    if (y < -1.5) return;
+    W.fx && W.fx.dust(_a.set(x, y + 1, z), 6, 2, 8);
+    if (kind === 'geyser') {
+      if (this.route && !this.route.supplied(p.supply)) return;
+      this.leak({ k:'geyser', x, y, z, dx:0, dz:0, rate:75, life:30, r:.8, tap:p.supply });
+    } else if (kind === 'fire') this.leak({ k:'gas', x, y:y-1, z, dx:0, dz:0, rate:0, life:7, r:.8, up:1 });
+    else this.leak({ k:'steam', x, y, z, dx:0, dz:0, rate:0, life:14, r:.8, up:1 });
   }
-  hydrant(p) { if (p.blown) return; p.blown = true; this.leak({ k: 'hydrant', x: p.x, y: this.W.height(p.x, p.z), z: p.z, dx: 0, dz: 0, rate: 22, life: 45, r: .3 }); }
+  hydrant(p) {
+    if (p.blown) return;
+    p.blown = true;
+    if (this.route && !this.route.supplied(p.supply)) return;
+    const {x,z} = this.route ? this.route.graph.branches[p.supply.branch].b : p;
+    this.leak({ k:'hydrant', x, y:this.W.height(x,z), z, dx:0, dz:0, rate:22, life:45, r:.3, tap:p.supply });
+  }
   update(dt) {
     const W = this.W, fx = W.fx; for (let n = this.queue.length, i = 0; i < n; i++) { const q = this.queue.shift(); if (Array.isArray(q)) this.open(...q); else if ((q.at -= dt) <= 0) this.popCover(q.p, q.kind); else this.queue.push(q); }
     // burning gas runs along the main, blowing the street open as it goes
     for (let i = this.fuse.length - 1; i >= 0; i--) {
-      const f = this.fuse[i]; if ((f.t -= dt) > 0) continue; const v = (f.s + .5) * SL - HALF, x = f.ax ? v : f.l, z = f.ax ? f.l : v, id = f.n.ax[f.ax].indexOf(f.l) * NS + f.s; if (f.left <= 0 || f.s < 0 || f.s >= NS || f.n.st[f.ax][id] || W.sea(x) || Math.random() < .08) { this.fuse.splice(i, 1); continue; }
-      f.n.st[f.ax][id] = 1; this.hide(f.n, f.ax, id); this.calm = true; W.crater(x, z, 9.5, 5.2); this.calm = false; this.boom && this.boom(_a.set(x, W.height(x, z) + 2.5, z).clone(), rand(12, 17)); this.shatter(f.n, f.ax, x, z, x + rand(-2, 2), z + rand(-2, 2)); for (let j = 0; j < 4; j++) W.slab && W.slab(x + rand(-5, 5), 1.5, z + rand(-5, 5), rand(-11, 11), rand(18, 36), rand(-11, 11), 6, 1.2); if (Math.random() < .5) this.blowCovers(x, z, 34, 1, 'fire');
-      f.s += f.dir * 2; f.left--; f.t = rand(.16, .3);
+      const f = this.fuse[i];
+      if ((f.t-=dt)>0) continue;
+      const piece = f.path?.[f.s], ax = f.path ? 0 : f.ax;
+      if (f.left<=0 || f.s<0 || (f.path ? !piece : f.s>=NS)) { this.fuse.splice(i,1); continue; }
+      const v = (f.s+.5)*SL-HALF, e = piece && along(piece,f.n.side);
+      const x = e ? e.x : ax ? v : f.l, z = e ? e.z : ax ? f.l : v;
+      const id = piece ? piece.id : f.n.ax[ax].indexOf(f.l)*NS+f.s;
+      if (f.n.st[ax][id] || W.sea(x) || Math.random()<.08) {this.fuse.splice(i,1);continue;}
+      f.n.st[ax][id]=1;
+      this.hide(f.n,ax,id);
+      if (piece) {
+        refreshFeeds(this.route.graph,f.n);
+        this.route.rupture(this,f.n,piece.line);
+      }
+      this.calm = true;
+      W.crater(x,z,9.5,5.2);
+      this.calm = false;
+      this.boom && this.boom(_a.set(x,W.height(x,z)+2.5,z).clone(),rand(12,17));
+      this.shatter(f.n,ax,x,z,x+rand(-2,2),z+rand(-2,2),e?.angle);
+      for (let j=0;j<4;j++) W.slab && W.slab(x+rand(-5,5),1.5,z+rand(-5,5),rand(-11,11),rand(18,36),rand(-11,11),6,1.2);
+      if (Math.random()<.5) this.blowCovers(x,z,34,1,'fire');
+      f.s += f.dir * (piece ? 1 : 2); f.left--; f.t=rand(.16,.3);
     }
     let loud = 0; const c = this.cam, wc = this.spray || [.6, .66, .7];
     this.selectEmitters(dt);
     for (let i = this.leaks.length - 1; i >= 0; i--) {
       const l = this.leaks[i]; l.t += dt; const p = clamp((l.life - l.t) / 6) * Math.min(1, l.t * 3 + .3), g = W.height(l.x, l.z), y = Math.max(l.y, g + .2); if (l.t > l.life) { this.leaks.splice(i, 1); continue; }
-      if (l.line) {
+      if (l.line && l.k!=='gas') {
         if (l.rate) {
           // Volume is independent of visibility, frame quality and particle count.
           this.flow.add(l.x + l.dx*3, l.z + l.dz*3, l.rate*p*dt, l);
