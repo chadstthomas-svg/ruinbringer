@@ -9,6 +9,9 @@ export function practice(G, edge) {
   if (edge.KeyY) { P.energy = 100; P.hp = P.maxHp; if (P.tech) P.tech.attackCd = P.tech.specialCd = 0; }
 }
 
+// The move a rival is making, for the name over its health bar.
+export const rivalMove = R => { const A = R.tech?.active; return A ? ': ' + BOOK[R.key][A.form][A.kind] : ''; };
+
 let slots;
 export function showTech(G, pad) {
   const P = G.player, box = $('tech'), row = BOOK[P.key]?.[P.form], off = !row || P.dead || !!P.morph; if (box.hidden !== off) box.hidden = off; if (off) return;

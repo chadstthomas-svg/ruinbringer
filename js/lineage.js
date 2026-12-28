@@ -146,7 +146,7 @@ export function perform(f,A,dt,api){
    const block=(k==='harbinger'&&a<=1.62)||(k==='titan'&&n>=1&&a<.67)||(k==='lyra'&&n>=2&&a<=1.32);
    if(block)for(let i=G.shots.length-1;i>=0;i--){
      const s=G.shots[i];
-     if(s.own===f||s.kind==='bomb'||s.orb||s.p.distanceTo(A.target)>(k==='lyra'?81:67+9*n))continue;
+     if(s.own===f||f.ai&&s.army||s.kind==='bomb'||s.orb||s.p.distanceTo(A.target)>(k==='lyra'?81:67+9*n))continue;
      if(k==='harbinger'&&n){
        const sender=s.own?.center?s.own:foes(f)[0];
        const aim=sender?center(sender):s.p.clone().sub(s.v);

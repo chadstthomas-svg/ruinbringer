@@ -1,5 +1,5 @@
 import {lineage,pacing,score,perform,intercept} from './lineage.js';
-// Player techniques share the native damage, projectiles, targets and cooldown clock.
+// Techniques share the native damage, projectiles, targets and cooldown clock. Rivals cast them too (rival.js).
 import { Vector3 } from 'three';
 import { newHit } from './strike.js';
 const RAY = newHit(); // cover: the same exact ray the beams use, so what looks solid is solid
@@ -34,9 +34,9 @@ const center=f=>f.center(v()), alive=u=>u.hp>0&&!u.dead;
 const chill=(u,delay)=>{
   if(u.machine)return;
   if(u.p)u.cd=Math.max(u.cd,delay);
-  else u.slow=Math.min(u.slow,.19);
+  else u.slow=Math.min(u.slow,u.ai?.19:.42); // the player keeps enough speed to walk out
 };
-const crowd=f=>f.G.army?.units||[];
+const crowd=f=>f.ai?[]:f.G.army?.units||[]; // the army fights the player, so a rival has no quarrel with it
 const foes=f=>f.G.fighters.filter(u=>u!==f&&alive(u));
 const heal=(f,n)=>{if(alive(f))f.hp=Math.min(f.maxHp,f.hp+n)};
 const energy=(f,n)=>{f.energy=Math.min(100,f.energy+n)};
@@ -100,6 +100,9 @@ function prepare(f,I,kind){
   return A;
 }
 
+// The player takes the same share of a rival's blow as from its other attacks. The final boss reaches
+// its last form, where these moves are at their strongest, so there the share is smaller.
+const toll=(u,f)=>u.ai||u.machine?1:f.boss?.36-.06*f.form:.6;
 // Damage is resolved at the point sampled on the hull, so strikes can detach weapons.
 function impact(f,p,r,dmg,opts={}){
   const {G}=f, power=f.mul()*f.k.blast;
@@ -111,10 +114,10 @@ function impact(f,p,r,dmg,opts={}){
     if(opts.hit?.has(u)||u.near(p)-u.plan.rad>r)continue;
     opts.hit?.add(u);
     const d=opts.dir||vec(p,u.pos).setY(0).normalize();
-    u.hurt(dmg*power,d.clone(),false);
+    u.hurt(dmg*power*toll(u,f),d.clone(),false);
     if(!alive(u)||u.machine||u.morph)continue;
     if(opts.chill)chill(u,1.4);
-    if(opts.launch)u.launch(d,opts.launch,73,f,0);
+    if(opts.launch&&(u.ai||!u.fling))u.launch(d,opts.launch,73,f.boss?null:f,0); // the boss gets no free chase out of it
   }
 }
 
@@ -192,7 +195,7 @@ function siphon(f,A){
         taken.add(u);
         const before=u.hp,dmg=(23+3*n)*f.mul()*f.k.beam;
         if(u.p){u.hp-=dmg;if(u.hp<=0)f.G.army.kill(u,f)}
-        else u.hurt(dmg,dir,false);
+        else u.hurt(dmg*toll(u,f),dir,false);
         drained+=Math.max(0,before-Math.max(0,u.hp));
         if(!alive(u))continue;
         if(n>0)chill(u,1.05);
@@ -277,7 +280,7 @@ export function absorbTech(f,damage){
 
 const reset=()=>({active:null,attackCd:0,specialCd:0,guard:0,shield:0,counter:0,counterCd:0,rebirth:0});
 export function stepTech(f,dt,I){
-  if(!BOOK[f.key]||f.ai)return I;
+  if(!BOOK[f.key])return I;
   const q=f.tech??=reset(),G=f.G;
   const update=()=>{
     if(f.dead||G.over||G.state!=='play'){
@@ -298,14 +301,14 @@ export function stepTech(f,dt,I){
     const kind=I.special?'special':I.signature?'attack':null;
     if(kind&&!q.active&&!I.change&&!f.held&&!f.beam&&!f.charge&&!f.bomb&&!f.deep&&!f.wind&&!f.meleeT&&!f.stompT){
       const row=BOOK[f.key][f.form],cd=clockKey(kind),cost=row[costKey(kind)];
-      if(q[cd]>0||f.energy<cost){G.audio.deny();return I}
+      if(q[cd]>0||f.energy<cost){if(!f.ai)G.audio.deny();return I}
       q.active=prepare(f,I,kind);
       f.energy-=cost;q[cd]=row[cd];f.wantHit=0;f.gripT=0;
       G.audio.whoosh(kind==='attack'?1:2);
     }
     const A=q.active;
     if(!A)return I;
-    A.t+=dt;
+    A.t+=f.ai&&A.t<A.wind?dt*.6:dt; // a rival winds up slower, so its move can be read and dodged
     if(A.t>=A.wind){
       if(!A.fired)G.audio.boom(.68);
       if(pacing[f.key])perform(f,A,dt,{foes,crowd,alive,chill,drag,center,impact,notify,heal,energy});

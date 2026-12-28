@@ -36,6 +36,7 @@ Then open http://localhost:5178. Campaign progress is saved in your browser.
 | `js/title.js` | The opening and the building letters |
 | `js/main.js` | Game loop, input, camera and menus |
 | `js/combat.js`, `js/army.js` | Titans' powers and movement, rivals and the army |
+| `js/rival.js` | When a rival uses its signature and special moves |
 | `js/moves.js` | Close combat: strings, combo moves, their numbers and their poses |
 | `js/titans.js` | How each titan is sculpted and dressed: muscles, armour, horns, cloth, and what each form adds |
 | `js/hrimnar.js`, `js/vespera.js`, `js/nhalos.js`, `js/orren.js`, `js/kest.js`, `js/lyra.js` | The six newer fighters |

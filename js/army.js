@@ -1,6 +1,7 @@
 import {machineGeometry} from './machine-detail.js';
 // The defenders: tanks, attack helicopters, jets (or drones on the hive world), plus rival behaviour.
 import * as THREE from 'three';
+import { chooseSkill } from './rival.js';
 import { clamp, rand, wrapAngle, V3 } from './util.js';
 import { plainMaterial, PITCH } from './materials.js';
 import { bx, cy, merge, paintGeo } from './models.js';
@@ -61,10 +62,11 @@ export class Army {
 export class RivalAI {
   constructor(f) { this.f = f; this.I = { mx: 0, mz: 0, aim: V3(), lock: true }; this.t = 2.5; this.mode = 'close'; this.hold = 0; this.s = 1; }
   think(dt, T, diff) {
-    const f = this.f, I = this.I, dx = T.pos.x - f.pos.x, dz = T.pos.z - f.pos.z, D = Math.hypot(dx, dz) || 1, nx = dx / D, nz = dz / D; I.melee = I.nova = I.rage = I.meleeHold = false; T.center(_a); _a.addScaledVector(T.vel, .22); if (!I.aim.lengthSq()) I.aim.copy(_a); I.aim.lerp(_a, 1 - Math.exp(-(f.beam ? 1.25 : 3.2) * diff * dt)); this.t -= dt;
+    const f = this.f, I = this.I, dx = T.pos.x - f.pos.x, dz = T.pos.z - f.pos.z, D = Math.hypot(dx, dz) || 1, nx = dx / D, nz = dz / D; I.melee = I.nova = I.rage = I.meleeHold = I.signature = I.special = false; T.center(_a); _a.addScaledVector(T.vel, .22); if (!I.aim.lengthSq()) I.aim.copy(_a); I.aim.lerp(_a, 1 - Math.exp(-(f.beam ? 1.25 : 3.2) * diff * dt)); this.t -= dt;
     if (f.rage >= 100) I.rage = true; if (f.form < (f.boss ? 3 : 2) && !f.morph && !f.dead && f.hp < f.maxHp * (f.form ? .3 : .5)) f.transform(f.form + 1); // a cornered rival transforms
     if (T.fling) { if (T.fling.by === f && T.fling.t > .3 && !T.fling.tried) { T.fling.tried = true; if (Math.random() < .42 * diff) I.melee = true; } } if (f.fling) { I.up = f.fling.t > .55 && Math.random() < dt * 1.1 * diff; I.nova = f.fling.n > 1 && Math.random() < dt * .35 * diff; return I; } if (f.seized) { I.nova = Math.random() < dt * .5 * diff; return I; }
     if (T.dead) { I.mx = I.mz = 0; I.fire = false; I.power = I.bomb = I.up = false; return I; }
+    { const k = chooseSkill(this, T, D, dt, diff); if (k) { I[k] = true; I.fire = I.power = I.bomb = I.deep = I.up = I.down = I.run = false; return I; } }
     // answer a beam with a beam
     if (T.beam && !f.beam && this.mode !== 'beam' && f.energy > 30 && Math.random() < dt * 1.5 * diff) { this.mode = 'beam'; this.hold = .45; this.t = 3; }
     if (this.t <= 0) { const r = Math.random(); if (f.energy < 25) { this.mode = 'power'; this.t = 1.8; } else if (D < 50) { this.mode = r < .62 ? 'melee' : r < .8 ? 'nova' : 'back'; this.t = rand(.9, 1.7); } else if (r < .42) { this.mode = 'beam'; this.hold = rand(.7, 2.1); this.t = this.hold + 3; } else if (r < .6) { this.mode = 'bolts'; this.t = 1.6; } else if (r < .68 && f.form > 0 && f.energy > 50) { this.mode = 'deep'; this.hold = 1.3; this.t = 2.6; } else if (r < .75 && f.energy > 80) { this.mode = 'bomb'; this.hold = 2.4; this.t = 3.4; } else { this.mode = 'close'; this.t = rand(1.4, 2.6); } this.s = Math.random() < .5 ? -1 : 1; }
