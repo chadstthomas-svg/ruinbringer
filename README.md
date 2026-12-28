@@ -2,6 +2,7 @@
 
 Become the giant. Break everything. A browser game about titans levelling fully destructible, generated cities.
 
+- An opening where ST THOMAS GAMES stands as a skyline of real, destructible buildings and a final-form titan beams through it (`js/title.js`). Change the text in `studio()` and `game()`
 - Three titans, each with three transformations unlocked by destruction
 - Charged beams, giant bombs, deep earth blasts, and launch-and-chase combat
 - Six scenarios plus a world randomizer with replayable codes
@@ -27,6 +28,7 @@ Then open http://localhost:5178.
 | Path | What it holds |
 | --- | --- |
 | `index.html`, `style.css` | Menu, controls panel and in-game display |
+| `js/title.js` | The opening and the building letters |
 | `js/main.js` | Game loop, input, camera and menus |
 | `js/combat.js`, `js/army.js`, `js/creature.js` | Titans, attacks, rivals and the army |
 | `js/destruct.js`, `js/physics.js`, `js/underground.js` | Building destruction, Jolt physics, pipes and flooding |

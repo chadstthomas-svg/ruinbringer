@@ -14,10 +14,12 @@ export class Volume {
   constructor(x, y, z, nx, ny, nz, style, seed, base = false) {
     Object.assign(this, { x, y, z, nx, ny, nz, style, seed, base });
     this.W = nx * CX; this.H = ny * CY; this.D = nz * CZ; this.n = nx * ny * nz;
-    this.hp = new Uint8Array(this.n).fill(HPS[style]); this.alive = this.n; this.hurt = false;
+    this.hp = new Uint8Array(this.n).fill(HPS[style]); this.alive = this.n0 = this.n; this.hurt = false; this.void = null; this.sculpt = false;
     this.slots = []; this.in = []; this.boxes = []; this.pools = null; this.deco = []; this.trim = []; this.core = []; this.kids = []; this.parent = null; this.body = null; this.rel = null;
   }
   idx(i, j, k) { return i + this.nx * (k + this.nz * j); }
+  // Shape the building: keep only the cells where fn(i, j, k) is true. The rest were never there, so no torn edges.
+  carve(fn) { this.sculpt = true; this.void = new Uint8Array(this.n); for (let j = 0, o = 0; j < this.ny; j++) for (let k = 0; k < this.nz; k++) for (let i = 0; i < this.nx; i++, o++) if (!fn(i, j, k)) { this.void[o] = 1; this.hp[o] = 0; this.alive--; this.hurt = true; } this.n0 = this.alive; return this; }
   local(id, o) { const l = this.nx * this.nz, j = (id / l) | 0, r = id - j * l, k = (r / this.nx) | 0, i = r - k * this.nx; return o.set((i + .5) * CX - this.W / 2, (j + .5) * CY, (k + .5) * CZ - this.D / 2); }
 }
 
@@ -113,9 +115,9 @@ export class World {
   add(vols, opts = {}) {
     const b = { vols, x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9, y0: vols[0].y, top: 0, total: 0, left: 0, dirty: false, check: 0, target: null, down: false, ...opts };
     vols.forEach((v, i) => {
-      v.b = b; if (i > 0 && !v.parent) { v.parent = vols[i - 1]; } if (v.parent) v.parent.kids.push(v);
+      v.b = b; if (i > 0 && !v.parent && !v.root) { v.parent = vols[i - 1]; } if (v.parent) v.parent.kids.push(v);
       b.x0 = Math.min(b.x0, v.x - v.W / 2); b.x1 = Math.max(b.x1, v.x + v.W / 2); b.z0 = Math.min(b.z0, v.z - v.D / 2); b.z1 = Math.max(b.z1, v.z + v.D / 2);
-      b.top = Math.max(b.top, v.y + v.H); b.total += v.n;
+      b.top = Math.max(b.top, v.y + v.H); b.total += v.alive;
     });
     for (let i = vols.length - 1; i >= 0; i--) { const v = vols[i], f = v.nx * v.nz; let up = v.kids.reduce((a, k) => a + k.above, 0); v.m0 = new Float32Array(v.ny); for (let j = v.ny - 1; j >= 0; j--) { v.m0[j] = up / f; up += f; } v.above = up; }
     b.left = b.total; b.h0 = b.top; if (!opts.ghost) {
@@ -130,7 +132,7 @@ export class World {
     const m = new Float32Array(16);
     if (rot) { _m.compose(_v.set(x, y, z), rot, _s.set(sx, sy, sz)); m.set(_m.elements); } else { m[0] = sx; m[5] = sy; m[10] = sz; m[12] = x; m[13] = y; m[14] = z; m[15] = 1; }
     v.boxes.push(m); const o = s * 4, a = p.aOff.array, c = p.aVol.array;
-    a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = seed + (v.base ? 10 : 0); c[o] = v.W; c[o + 1] = v.H; c[o + 2] = v.D; c[o + 3] = style; p.aT.array[s * 2] = t0; p.aT.array[s * 2 + 1] = t1;
+    a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = seed + (v.base ? 10 : 0) + (v.sculpt ? 20 : 0); c[o] = v.W; c[o + 1] = v.H; c[o + 2] = v.D; c[o + 3] = style; p.aT.array[s * 2] = t0; p.aT.array[s * 2 + 1] = t1;
     if (s < p.alo) p.alo = s; if (s > p.ahi) p.ahi = s;
   }
   place(v) {
@@ -153,10 +155,10 @@ export class World {
             const a = i < nx && hp[v.idx(i, j, k)] > 0;
             if (a && s < 0) s = i; if (s >= 0 && (!a || i - s === 9)) {
               // which neighbours are gone: those edges get a ragged lip in the shader
-              const gone = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz && !hp[v.idx(x, y, z)]; let t0 = (gone(s - 1, j, k) ? 262144 : 0) + (gone(i, j, k) ? 524288 : 0); for (let c = s; c < i; c++) t0 += (gone(c, j + 1, k) ? 1 << c - s : 0) + (gone(c, j - 1, k) ? 512 << c - s : 0);
+              const gone = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz && !hp[v.idx(x, y, z)] && !(v.void && v.void[v.idx(x, y, z)]); let t0 = (gone(s - 1, j, k) ? 262144 : 0) + (gone(i, j, k) ? 524288 : 0); for (let c = s; c < i; c++) t0 += (gone(c, j + 1, k) ? 1 << c - s : 0) + (gone(c, j - 1, k) ? 512 << c - s : 0);
               solid((s + i) / 2 * CX - W / 2, (j + .5) * CY, (k + .5) * CZ - D / 2, (i - s) * CX, CY, CZ, v.style, null, v.seed, t0, (gone(s, j, k - 1) ? 1 : 0) + (gone(s, j, k + 1) ? 2 : 0) + (gone(i - 1, j, k - 1) ? 4 : 0) + (gone(i - 1, j, k + 1) ? 8 : 0)); if (a) { s = i; continue; }
               // jagged slabs and beams stick out of torn edges
-              for (const [e, d] of [[s, -1], [i, 1]]) if (e > 0 && e < nx && jag < 160) { const h = hash3(e * 7 + d, j * 13, k * 5 + nx); if (h < .75) { jag++; _q.setFromEuler(_e.set((h - .4) * 1.1, h * 3, (hash3(e, j, k) - .5) * 1.1)); this.box(v, e * CX - W / 2 + d * .3, j * CY + (h < .4 ? .3 : 2), (k + .5) * CZ - D / 2, h < .3 ? 3.5 : 1.3 + h * 2, h < .4 ? .5 : 1.7, 1.5 + h * 3, v.style === STYLE.ALIEN ? STYLE.ALIEN : STYLE.RAW, _q, h); } }
+              for (const [e, d] of [[s, -1], [i, 1]]) if (e > 0 && e < nx && jag < 160 && gone(d < 0 ? e - 1 : e, j, k)) { const h = hash3(e * 7 + d, j * 13, k * 5 + nx); if (h < .75) { jag++; _q.setFromEuler(_e.set((h - .4) * 1.1, h * 3, (hash3(e, j, k) - .5) * 1.1)); this.box(v, e * CX - W / 2 + d * .3, j * CY + (h < .4 ? .3 : 2), (k + .5) * CZ - D / 2, h < .3 ? 3.5 : 1.3 + h * 2, h < .4 ? .5 : 1.7, 1.5 + h * 3, v.style === STYLE.ALIEN ? STYLE.ALIEN : STYLE.RAW, _q, h); } }
               s = -1;
             }
           }
@@ -253,7 +255,7 @@ export class World {
         }
         m += cnt[j]; mx += sx[j]; mz += sz[j];
       }
-      if (fail < 0 && !v.parent && ny > 1 && v.alive < v.n * .5 && v.alive > 10) { fail = 0; tx = rand(-.12, .12); tz = rand(-.12, .12); }
+      if (fail < 0 && !v.parent && ny > 1 && v.alive < v.n0 * .5 && v.alive > 10) { fail = 0; tx = rand(-.12, .12); tz = rand(-.12, .12); }
       if (fail >= 0) { this.detach(b, [[v, fail + 1], ...v.kids.map(k => [k, 0])], tx / nx * 2, tz / nz * 2); if (v.alive <= 0) continue; }
       // loose pieces with no path to the ground
       const seen = new Uint8Array(v.n), st = []; for (let o = 0; o < full; o++) if (hp[o]) { seen[o] = 1; st.push(o); }
@@ -268,7 +270,7 @@ export class World {
   detach(b, parts, tx, tz) {
     const vols = []; let n = 0; const com = V3();
     const take = (v, from, list) => {
-      const nv = new Volume(v.x, v.y, v.z, v.nx, v.ny, v.nz, v.style, v.seed, v.base); nv.hp.fill(0); nv.alive = 0; nv.hurt = true; nv.deco = v.deco; nv.trim = v.trim; nv.b = null;
+      const nv = new Volume(v.x, v.y, v.z, v.nx, v.ny, v.nz, v.style, v.seed, v.base); nv.hp.fill(0); nv.alive = 0; nv.hurt = true; nv.deco = v.deco; nv.trim = v.trim; nv.void = v.void; nv.sculpt = v.sculpt; nv.n0 = v.n0; nv.b = null;
       const mv = o => { if (!v.hp[o]) return; nv.hp[o] = v.hp[o]; v.hp[o] = 0; nv.alive++; v.local(o, _v); com.x += _v.x + v.x; com.y += _v.y + v.y; com.z += _v.z + v.z; };
       if (list) list.forEach(mv); else for (let o = from * v.nx * v.nz; o < v.n; o++) mv(o);
       if (nv.alive) { if (this.phys) this.phys.crack(v); if (nv.alive === nv.n) nv.hurt = false; v.alive -= nv.alive; v.hurt = true; b.left -= nv.alive; this.dead += nv.alive; this.killedNow += nv.alive; n += nv.alive; vols.push(nv); this.rebuild(v); }

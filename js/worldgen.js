@@ -80,7 +80,7 @@ export function buildWorld(scene, sc, seed, q, renderer, real = {}) {
       else { for (const s of [-1, 1]) { W.add([vol(x, z + s * 27.5, 65, 15, 24, S.GLASS, r)]); W.add([vol(x + s * 27.5, z, 15, 40, 24, S.GLASS, r)]); } W.paint(x, z, 34, (o, d, a, b) => { const px = (a + .5) * T - HALF - x, pz = (b + .5) * T - HALF - z; if (Math.max(Math.abs(px), Math.abs(pz)) < 20) gd[o + 3] = 1; }); } };
     const N = 6, cxr = r.range(-1.5, 1.5), czr = r.range(0, 2);
     for (let i = -N; i <= N; i++) for (let k = -N; k <= N; k++) {
-      const x = i * PITCH, z = k * PITCH; if (coast && x > 400) continue; const R = Math.hypot(i - cxr, k - czr), core = clamp(1 - R / 6.4);
+      const x = i * PITCH, z = k * PITCH; if (coast && x > 400 || (sc.stage && Math.abs(i) < 4 && k > -5)) continue; const R = Math.hypot(i - cxr, k - czr), core = clamp(1 - R / 6.4);
       if (tset.has(i + ',' + k)) { reactor(x, z); for (const [a, b] of [[-26, -26], [26, 26]]) W.add([vol(x + a, z + b, 15, 15, r.range(8, 16), S.METAL, r)]); continue; }
       if (marks.includes(i + ',' + k) && !(i === 0 && k === -2)) { landmark(x, z); continue; }
       if (r() < parkP && core < .85) { W.paint(x, z, 60, (o, d, a, b) => { const px = (a + .5) * T - HALF - x, pz = (b + .5) * T - HALF - z; if (Math.max(Math.abs(px), Math.abs(pz)) < 35) gd[o + 3] = 1; }); parks.add(i + ',' + k); lawns.push([x, z, 30]); trees(x, z, 16); for (let n = 0; n < 6; n++) props.bench.push({ x: x + r.range(-28, 28), z: z + r.range(-28, 28), r: r() * 6, s: 1.1 }); continue; }
@@ -126,6 +126,7 @@ export function buildWorld(scene, sc, seed, q, renderer, real = {}) {
     for (let t = 0; t < 900 && made < 120; t++) { const x = r.range(-420, 420), z = r.range(-420, 420), big = r() < .3, w = (big ? r.int(5, 8) : r.int(2, 4)) * 5; if (!free(x, z, w * .8)) continue; used.push([x, z, w * .8]); made++; const v = []; let y = 0, ww = w, h = big ? r.range(50, 160) : r.range(24, 80); while (ww >= 5 && h > 8) { const a = vol(x + r.range(-1.5, 1.5) * (y ? 1 : 0), z + r.range(-1.5, 1.5) * (y ? 1 : 0), ww, ww, Math.max(8, h * .42), S.ALIEN, r, y); a.seed = v[0] ? v[0].seed : a.seed; v.push(a); y += a.H; h *= .62; ww -= 5; } W.add(v); }
     for (let n = 0; n < 260; n++) { const a = r() * 6.28, d = r.range(50, 610); props.shard.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, r: r() * 6, s: r.range(.5, 2.4) }); }
   }
+  if (sc.stage) for (const k in props) props[k] = props[k].filter(p => sc.stage.every(z => Math.abs(p.z - z) > 17) || Math.abs(p.x) > 290); // room for the giant letters
   const kit = kind === 'city' ? real.kit : null; if (kit) furnish();
   const glow = { mat: { glow: true } };
   const car = { glow: true, car: true };

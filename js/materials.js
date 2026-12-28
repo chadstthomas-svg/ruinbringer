@@ -75,8 +75,10 @@ export function buildingMaterial(org = false) {
       color_fragment: /* glsl */`
         float tr=torn(vL,vN0,vBx,vT);if(tr<0.)discard;if(uIn.z>0.&&abs(vWP.x-uIn.x)<uIn.z&&abs(vWP.z-uIn.y)<uIn.w)discard;if(uCut.w>0.){vec3 cd=uCut.xyz-cameraPosition,q=vWP-cameraPosition;float L=length(cd);cd/=L;float t=dot(q,cd);if(t<L-13.){vec3 o=q-cd*t;o.y*=.5;float e=length(o)/(uCut.w*(.35+.65*max(t,0.)/L));if(e<1.&&fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))>smoothstep(.965,1.,e))discard;}}
         vec3 C_=vec3(.4),E_=vec3(0.);float R_=.85,M_=0.,B_=0.;vec2 N_=vec2(0.),F_,S_;
-        { vec3 A=abs(vN0),V=normalize(vRD);int st=int(vVol.w+.5);float seed=fract(vSeed);bool gnd=vSeed>=10.,top=A.y>.5;
+        { vec3 A=abs(vN0),V=normalize(vRD);int st=int(vVol.w+.5);float seed=fract(vSeed);bool gnd=mod(floor(vSeed*.1),2.)>.5,top=A.y>.5,shp=vSeed>=20.;
           bool outer=top?(vN0.y>0.&&vL.y>vVol.y-.1):(A.x>.5?abs(vL.x)>vVol.x*.5-.1:abs(vL.z)>vVol.z*.5-.1);
+          // shaped buildings: every face is a finished wall unless its neighbour was blown away
+          if(shp&&!outer){int ta=int(vT.x+.5),c=int(clamp((vL.x-vBx.x)/5.,0.,8.));outer=top?(ta&((vN0.y>0.?1:512)<<c))==0:A.x>.5?(ta&(vN0.x>0.?524288:262144))==0:vT.y<.5;}
           vec2 f=top?vL.xz:vec2(A.x>.5?vL.z:vL.x,vL.y);vec3 rd=A.x>.5?vec3(V.z,V.y,abs(V.x)):vec3(V.x,V.y,abs(V.z));
           float side=dot(vN0,vec3(1.,0.,2.))+3.;vec4 n1=texture2D(tNoise,f*.017+seed*7.),n2=texture2D(tNoise,f*.13+seed*3.);
           float px=length(fwidth(f)),near=smoothstep(.5,.06,px);
@@ -121,7 +123,7 @@ export function buildingMaterial(org = false) {
               if(shop){x0=.04;x1=.96;y0=.1;y1=.8;}
               float w=bar(g.x-x0,x1-x0)*bar(g.y-y0,y1-y0);
               vec2 rid=vec2(floor(f.x/5.),id.y);float h=h13(vec3(rid,seed*40.+side)),h2=h12(id+seed*20.+side);
-              float lit=mix(step(1.-mix(.05,.42,uNight),h),mix(.05,.42,uNight),lod);if(shop)lit=mix(.35,1.,uNight);
+              float lq=shp?mix(.3,.8,uNight):mix(.05,.42,uNight),lit=mix(step(1.-lq,h),lq,lod);if(shop)lit=mix(.35,1.,uNight);
               vec3 rm=vec3(0.);if(w>.004&&lod<.99)rm=room(vec2(fract(f.x/5.),clamp((u.y-y0)/(y1-y0),0.,1.)),rd,vec3(5.,3.2,6.),h,lit*(.45+.75*h2));
               float blind=step(.55,h2)*step(1.-h*.7,(u.y-y0)/(y1-y0));rm=mix(rm,vec3(.55,.52,.47)*(uAmb*.6+vec3(1.,.75,.45)*lit*.5)*(.8+.2*sin(u.y*220.)*near),blind);
               vec3 avg=vec3(.5,.42,.33)*lit*.75+uAmb*.05;rm=mix(rm,avg,lod);
@@ -148,7 +150,7 @@ export function buildingMaterial(org = false) {
               N_=(1.-jm)*(vec2(h12(id+3.3),h12(id+9.1))-.5)*.035*w*(1.-lod);
               if(shop){vec3 nc=neon(h11(floor(f.x/10.)+seed*30.));float sg=bar(g.y-.82,.14);E_+=mix(nc,vec3(1.,.8,.5),.35)*sg*(.15+uNight*2.4)*(.5+.5*step(.35,nz(f*vec2(.06,.02),px*.04).a));}
               if(uNight>.3){float q=h11(seed*77.+side);
-                if(q>.45&&vVol.y>24.){float sx=f.x-(vVol.x+vVol.z)*.0-(q-.7)*vVol.x*.6,sy=vL.y-9.;float hgt=min(vVol.y-14.,14.+q*22.);
+                if(q>.45&&vVol.y>24.&&!shp){float sx=f.x-(vVol.x+vVol.z)*.0-(q-.7)*vVol.x*.6,sy=vL.y-9.;float hgt=min(vVol.y-14.,14.+q*22.);
                   float bx=step(abs(sx),1.6)*step(0.,sy)*step(sy,hgt);float gl=step(.42,nz(vec2(sx*.03,floor(sy/2.8)*.37+sy*.03)+seed,px*.03).g);
                   vec3 nc=neon(q*5.);C_=mix(C_,vec3(.02),bx);E_=mix(E_,nc*(.35+gl*3.4)+vec3(gl*.5),bx);M_*=1.-bx;}
                 if(q>.3&&st==0)E_+=neon(seed*3.)*step(vVol.y-1.3,vL.y)*3.;}
