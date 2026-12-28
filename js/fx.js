@@ -1,6 +1,6 @@
 // Smoke, fire, sparks, beams, shockwaves, light flashes and rain. All drawn in one soft, half-size layer.
 import * as THREE from 'three';
-import { U, GLSL, HN, clamp, rand, lerp, V3 } from './util.js';
+import { U, GLSL, HN, clamp, rand, V3 } from './util.js';
 
 const _v = V3(), _d = V3(), _q = new THREE.Quaternion(), Z = V3(0, 0, 1);
 const DEPTH = /* glsl */`uniform sampler2D tDepth;uniform vec2 uRes,uNF;float lin(float d){float z=d*2.-1.;return 2.*uNF.x*uNF.y/(uNF.y+uNF.x-z*(uNF.y-uNF.x));}

@@ -65,6 +65,8 @@ export const U = {
   uNight: { value: 0 }, uCut: { value: new THREE.Vector4(0, 0, 0, 0) }, uWet: { value: 0 }, uFog: { value: .0006 }, uFogH: { value: .004 },
   // the character of this world: what covers flat surfaces, moss on walls, glowing cracks, how deep the magma is
   uCov: { value: new THREE.Vector4(1, 1, 1, 0) }, uMoss: { value: 0 }, uLava: { value: 0 }, uDeep: { value: -24 }, uNatS: { value: .167 }, uStone: { value: new THREE.Color(1, 1, 1) },
+  // the character of a real city: walls 0-3, brick 4-6, glass 7-9, pitched roofs 10-11, flat roofs 12; window shape; shutters; kind of roof (0: not a real city)
+  uPal: { value: Array.from({ length: 13 }, () => new THREE.Color(1, 1, 1)) }, uHue: { value: Array.from({ length: 32 }, () => new THREE.Color(1, 1, 1)) }, uWn: { value: new THREE.Vector4(0, 0, 0, 0) }, uSh: { value: new THREE.Vector4(0, 0, 0, 0) }, uCity: { value: 0 }, uLine: { value: new THREE.Color(.62, .4, .05) },
 };
 { const t = new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; U.tDry = t; U.tW = { value: t }; } // flood water
 

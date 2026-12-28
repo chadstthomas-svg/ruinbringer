@@ -1,12 +1,13 @@
 // The destructible world. Buildings are grids of cells; intact ones draw as a single box.
 // When cells die, supports are re-checked and unsupported parts break away, topple and crush what they hit.
 import * as THREE from 'three';
-import { clamp, lerp, rand, hash3, noise3, V3 } from './util.js';
+import { clamp, lerp, rand, hash3, V3 } from './util.js';
+import { Herd, Sight } from './crowd.js';
 import { Phys, joltReady } from './physics.js';
-import { STYLE, HALF, GN, buildingMaterial, buildingDepth, orgDepth, leafDepth, plainMaterial } from './materials.js';
+import { STYLE, HALF, GN, buildingMaterial, buildingDepth, skinDepth, orgDepth, leafDepth, plainMaterial } from './materials.js';
 
 export const CX = 5, CY = 4, CZ = 5, GRAV = 17;
-const HPS = [55, 90, 70, 55, 120, 100, 80, 40, 75, 40, 40, 20, 150], TEX = HALF * 2 / GN;
+const HPS = [55, 90, 70, 55, 120, 100, 80, 40, 75, 40, 40, 20, 150, 40, 40, 60, 85, 20, 80], TEX = HALF * 2 / GN;
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _v = V3(), _v2 = V3(), _q = new THREE.Quaternion(), _s = V3(), _e = new THREE.Euler();
 const ZERO = new Float32Array(16);
 
@@ -14,7 +15,7 @@ export class Volume {
   constructor(x, y, z, nx, ny, nz, style, seed, base = false) {
     Object.assign(this, { x, y, z, nx, ny, nz, style, seed, base });
     this.W = nx * CX; this.H = ny * CY; this.D = nz * CZ; this.n = nx * ny * nz;
-    this.hp = new Uint8Array(this.n).fill(HPS[style]); this.alive = this.n0 = this.n; this.hurt = false; this.void = null; this.sculpt = false;
+    this.hp = new Uint8Array(this.n).fill(HPS[style]); this.alive = this.n0 = this.n; this.hurt = false; this.void = null; this.sculpt = false; this.hide = false; this.mark = false;
     this.slots = []; this.in = []; this.boxes = []; this.pools = null; this.deco = []; this.trim = []; this.core = []; this.kids = []; this.parent = null; this.body = null; this.rel = null;
   }
   idx(i, j, k) { return i + this.nx * (k + this.nz * j); }
@@ -23,12 +24,12 @@ export class Volume {
   local(id, o) { const l = this.nx * this.nz, j = (id / l) | 0, r = id - j * l, k = (r / this.nx) | 0, i = r - k * this.nx; return o.set((i + .5) * CX - this.W / 2, (j + .5) * CY, (k + .5) * CZ - this.D / 2); }
 }
 
-const REG = 204;
+const REG = 204, WIDE = REG * 4, CORE = REG * 3; // area sizes: small in the middle where the action is, wide on the outskirts
 // One growing batch of boxes for one area: either walls (kind 0, with a depth pre-pass) or small trim (kind 1).
 class Pool {
-  constructor(W, kind, cx, cz) {
-    this.W = W; this.kind = kind; this.id = W.pools.length; W.pools.push(this); this.cx = cx; this.cz = cz; this.top = 40; this.cap = 0; this.high = 0; this.free = []; this.lo = this.alo = 1e9; this.hi = this.ahi = -1;
-    this.g = W.org ? new THREE.BoxGeometry(1, 1, 1, 6, 4, 6) : new THREE.BoxGeometry(1, 1, 1); this.mesh = new THREE.InstancedMesh(this.g, W.mats[kind ? 1 : 0], 1); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.renderOrder = -1; if (W.depthMat) this.mesh.customDepthMaterial = W.depthMat; this.mesh.boundingSphere = this.sph = new THREE.Sphere(); W.group.add(this.mesh); this.pre = null;
+  constructor(W, kind, cx, cz, size = REG) {
+    this.W = W; this.half = size * .71; this.kind = kind; this.id = W.pools.length; W.pools.push(this); this.cx = cx; this.cz = cz; this.top = 40; this.cap = 0; this.high = 0; this.free = []; this.lo = this.alo = 1e9; this.hi = this.ahi = -1;
+    this.g = W.org ? new THREE.BoxGeometry(1, 1, 1, 6, 4, 6) : new THREE.BoxGeometry(1, 1, 1); this.mesh = new THREE.InstancedMesh(this.g, W.mats[kind > 2 ? 2 : kind ? 1 : 0], 1); this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.renderOrder = -1; if (kind > 2) this.mesh.customDepthMaterial = W.skinDepth; else if (W.depthMat) this.mesh.customDepthMaterial = W.depthMat; this.mesh.boundingSphere = this.sph = new THREE.Sphere(); W.group.add(this.mesh); this.pre = null;
     if (!kind) { this.pre = new THREE.InstancedMesh(this.g, W.preMat, 1); this.pre.renderOrder = -2; this.pre.boundingSphere = this.sph; W.group.add(this.pre); } this.grow(256); this.reach(40);
   }
   grow(n) {
@@ -38,7 +39,7 @@ class Pool {
   count() { this.mesh.count = this.high; if (this.pre) this.pre.count = this.high; }
   slot() { if (this.free.length) return this.free.pop(); if (this.high === this.cap) this.grow(this.cap * 2); this.high++; this.count(); return this.high - 1; }
   touch(s) { if (s < this.lo) this.lo = s; if (s > this.hi) this.hi = s; }
-  reach(top) { if (top < this.top && this.sph.radius > 0) return; this.top = Math.max(top, this.top); this.sph.center.set(this.cx, this.top / 2, this.cz); this.sph.radius = Math.hypot(REG * .71 + 30, this.top / 2) + 45; }
+  reach(top) { if (top < this.top && this.sph.radius > 0) return; this.top = Math.max(top, this.top); this.sph.center.set(this.cx, this.top / 2, this.cz); this.sph.radius = Math.hypot(this.half + 30, this.top / 2) + 45; }
   flush() {
     const up = (a, lo, hi, n) => { a.addUpdateRange(lo * n, (hi - lo + 1) * n); a.needsUpdate = true; };
     if (this.hi >= 0) { up(this.mesh.instanceMatrix, this.lo, this.hi, 16); this.lo = 1e9; this.hi = -1; }
@@ -48,17 +49,17 @@ class Pool {
 
 export class World {
   get high() { return this.pools.reduce((n, p) => n + p.high, 0); }
-  pool(v) { if (v.pools) return v.pools; const i = Math.floor(v.x / REG), k = Math.floor(v.z / REG), key = i + ',' + k; let p = this.regions.get(key); if (!p) this.regions.set(key, p = [0, 1, 2].map(t => new Pool(this, t, (i + .5) * REG, (k + .5) * REG))); for (const q of p) q.reach(v.y + v.H + 12); return v.pools = p; }
+  pool(v) { if (v.pools) return v.pools; const i = Math.floor(v.x / REG), k = Math.floor(v.z / REG), key = i + ',' + k; let p = this.regions.get(key); if (!p) { const at = (s, kinds) => { const a = Math.floor(v.x / s), b = Math.floor(v.z / s), id = kinds[0] + ':' + s + ':' + a + ',' + b; let q = this.wide.get(id); if (!q) this.wide.set(id, q = kinds.map(t => new Pool(this, t, (a + .5) * s, (b + .5) * s, s))); return q; }, out = Math.max(Math.abs(v.x), Math.abs(v.z)) > CORE, [w, sk] = at(out ? WIDE : REG, [0, 3]), [a, b] = at(REG, [1, 2]); this.regions.set(key, p = [w, a, b, sk]); } for (const q of p) q.reach(v.y + v.H + 12); return v.pools = p; }
   // Skip small detail that would be under a pixel or two at this distance.
-  cull(cam) {
-    for (const p of this.pools) { const D = Math.hypot(p.cx - cam.position.x, p.cz - cam.position.z) - REG * .71; if (p.kind) { p.mesh.visible = D < this.fine * (p.kind > 1 ? .5 : 1); p.mesh.castShadow = D < (p.kind > 1 ? 30 : 90); } }
-    for (const c of this.cells) { const D = Math.hypot(c.x - cam.position.x, c.z - cam.position.z) - c.r; c.mesh.visible = D < c.far; if (c.cast) c.mesh.castShadow = D < 170; }
+  cull(cam, P, renderer) {
+    if (this.sight.look(cam, P)) for (const h of this.herds) h.cull(this.sight); else for (const h of this.herds) if (h.dirty) h.cull(this.sight);
+    for (const p of this.pools) { const D = Math.hypot(p.cx - cam.position.x, p.cz - cam.position.z) - p.half; if (p.kind > 2) { p.mesh.visible = p.high > 0; p.mesh.castShadow = D < 275; continue; } if (p.kind) { p.mesh.visible = D < this.fine * (p.kind > 1 ? .5 : 1); p.mesh.castShadow = D < (p.kind > 1 ? 30 : 90); } }
   }
   constructor(scene, q, org = false) {
     this.scene = scene; this.q = q; this.group = new THREE.Group(); scene.add(this.group);
     this.buildings = []; this.grid = new Map(); this.bodies = []; this.total = 0; this.dead = 0; this.levelled = 0; this.killedNow = 0; this.style = 'city';
     // building boxes, pooled by area so whatever is off screen or too far to see is never drawn
-    this.org = org; this.pools = []; this.regions = new Map(); this.cells = []; this.pk = 1; this.fine = 290; this.mats = [buildingMaterial(org), buildingMaterial(org)]; this.mats[1].depthWrite = true; this.preMat = buildingDepth(org); this.depthMat = org ? orgDepth(org) : null;
+    this.org = org; this.pools = []; this.regions = new Map(); this.wide = new Map(); this.herds = []; this.sight = new Sight(this); this.pk = 1; this.fine = 290; this.mats = [buildingMaterial(org), buildingMaterial(org), buildingMaterial(false, true)]; this.mats[1].depthWrite = this.mats[2].depthWrite = true; this.skinDepth = skinDepth(); this.preMat = buildingDepth(org); this.depthMat = org ? orgDepth(org) : null;
     // ground: R height, G char, B rubble, A grass
     this.gd = new Float32Array(GN * GN * 4); this.gtex = new THREE.DataTexture(this.gd, GN, GN, THREE.RGBAFormat, THREE.FloatType);
     this.gtex.magFilter = this.gtex.minFilter = THREE.LinearFilter; this.gtex.needsUpdate = true; this.gdirty = false;
@@ -133,18 +134,24 @@ export class World {
     const m = new Float32Array(16);
     if (rot) { _m.compose(_v.set(x, y, z), rot, _s.set(sx, sy, sz)); m.set(_m.elements); } else { m[0] = sx; m[5] = sy; m[10] = sz; m[12] = x; m[13] = y; m[14] = z; m[15] = 1; }
     v.boxes.push(m); const o = s * 4, a = p.aOff.array, c = p.aVol.array;
-    a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = seed + (v.base ? 10 : 0) + (v.sculpt ? 20 : 0); c[o] = v.W; c[o + 1] = v.H; c[o + 2] = v.D; c[o + 3] = style; p.aT.array[s * 2] = t0; p.aT.array[s * 2 + 1] = t1;
+    a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = seed + (v.base ? 10 : 0) + (v.mark ? 40 : v.sculpt ? 20 : 0); c[o] = v.W; c[o + 1] = v.H; c[o + 2] = v.D; c[o + 3] = style; p.aT.array[s * 2] = t0; p.aT.array[s * 2 + 1] = t1;
     if (s < p.alo) p.alo = s; if (s > p.ahi) p.ahi = s;
   }
+  // A sloped or curved piece: any flat four-sided shape, given as a matrix and how much it narrows to the top.
+  skin(v, t) {
+    const p = this.pool(v)[3], s = p.slot(), o = s * 4, a = p.aOff.array, c = p.aVol.array, m = t.m; v.slots.push(s); v.in.push(p); v.boxes.push(m);
+    a[o] = t.u ?? m[12]; a[o + 1] = m[13]; a[o + 2] = t.u ?? m[14]; a[o + 3] = (t.seed ?? v.seed) + (v.base ? 10 : 0); c[o] = v.W; c[o + 1] = v.H; c[o + 2] = v.D; c[o + 3] = t.st; p.aT.array[s * 2] = t.t; p.aT.array[s * 2 + 1] = 0; if (s < p.alo) p.alo = s; if (s > p.ahi) p.ahi = s;
+  }
+  part(v, t) { if (t.m) this.skin(v, t); else this.box(v, ...t.b, t.st, t.rot || null, t.seed ?? v.seed); }
   place(v) {
     if (v.body) { _m2.copy(v.body.matrix).multiply(_m.makeTranslation(v.rel.x, v.rel.y, v.rel.z)); for (let i = 0; i < v.slots.length; i++) { _m.fromArray(v.boxes[i]).premultiply(_m2); v.in[i].M.set(_m.elements, v.slots[i] * 16); v.in[i].touch(v.slots[i]); } }
     else for (let i = 0; i < v.slots.length; i++) { const o = v.slots[i] * 16, M = v.in[i].M; M.set(v.boxes[i], o); M[o + 12] += v.x; M[o + 13] += v.y; M[o + 14] += v.z; v.in[i].touch(v.slots[i]); }
   }
   rebuild(v) {
-    this.release(v); const { nx, ny, nz, hp, W, D } = v, core = v.core = [], solid = (...a) => { this.pk = 0; this.box(v, ...a); this.pk = 1; core.push(a); };
+    this.release(v); const { nx, ny, nz, hp, W, D } = v, core = v.core = [], solid = (...a) => { this.pk = 0; if (!v.hide) this.box(v, ...a); this.pk = 1; core.push(a); };
     if (this.phys && !v.body && v.b && !v.b.ghost) this.phys.pend.add(v);
     if (v.alive <= 0) return;
-    if (!v.hurt) { solid(0, v.H / 2, 0, W, v.H, D); for (const t of v.trim) this.box(v, ...t.b, t.st, t.rot || null, t.seed ?? v.seed); }
+    if (!v.hurt) { solid(0, v.H / 2, 0, W, v.H, D); for (const t of v.trim) this.part(v, t); }
     else {
       const full = nx * nz; let run = -1, jag = 0; const cnt = new Uint16Array(ny);
       for (let j = 0, o = 0; j < ny; j++) for (let c = 0; c < full; c++, o++) if (hp[o]) cnt[j]++;
@@ -159,14 +166,14 @@ export class World {
               const gone = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz && !hp[v.idx(x, y, z)] && !(v.void && v.void[v.idx(x, y, z)]); let t0 = (gone(s - 1, j, k) ? 262144 : 0) + (gone(i, j, k) ? 524288 : 0); for (let c = s; c < i; c++) t0 += (gone(c, j + 1, k) ? 1 << c - s : 0) + (gone(c, j - 1, k) ? 512 << c - s : 0);
               solid((s + i) / 2 * CX - W / 2, (j + .5) * CY, (k + .5) * CZ - D / 2, (i - s) * CX, CY, CZ, v.style, null, v.seed, t0, (gone(s, j, k - 1) ? 1 : 0) + (gone(s, j, k + 1) ? 2 : 0) + (gone(i - 1, j, k - 1) ? 4 : 0) + (gone(i - 1, j, k + 1) ? 8 : 0)); if (a) { s = i; continue; }
               // jagged slabs and beams stick out of torn edges
-              for (const [e, d] of [[s, -1], [i, 1]]) if (e > 0 && e < nx && jag < 160 && gone(d < 0 ? e - 1 : e, j, k)) { const h = hash3(e * 7 + d, j * 13, k * 5 + nx); if (h < .75) { jag++; _q.setFromEuler(_e.set((h - .4) * 1.1, h * 3, (hash3(e, j, k) - .5) * 1.1)); this.box(v, e * CX - W / 2 + d * .3, j * CY + (h < .4 ? .3 : 2), (k + .5) * CZ - D / 2, h < .3 ? 3.5 : 1.3 + h * 2, h < .4 ? .5 : 1.7, 1.5 + h * 3, v.style === STYLE.ALIEN ? STYLE.ALIEN : STYLE.RAW, _q, h); } }
+              for (const [e, d] of [[s, -1], [i, 1]]) if (e > 0 && e < nx && jag < 160 && !v.hide && gone(d < 0 ? e - 1 : e, j, k)) { const h = hash3(e * 7 + d, j * 13, k * 5 + nx); if (h < .75) { jag++; _q.setFromEuler(_e.set((h - .4) * 1.1, h * 3, (hash3(e, j, k) - .5) * 1.1)); this.box(v, e * CX - W / 2 + d * .3, j * CY + (h < .4 ? .3 : 2), (k + .5) * CZ - D / 2, h < .3 ? 3.5 : 1.3 + h * 2, h < .4 ? .5 : 1.7, 1.5 + h * 3, v.style === STYLE.ALIEN ? STYLE.ALIEN : STYLE.RAW, _q, h); } }
               s = -1;
             }
           }
         }
       }
       flush(ny); // ledges need their whole floor, balconies and awnings just the wall behind them
-      for (const t of v.trim) if (!t.tall && (t.cell !== undefined ? hp[t.cell] : cnt[t.j] === full)) this.box(v, ...t.b, t.st, t.rot || null, t.seed ?? v.seed);
+      for (const t of v.trim) if (!t.tall && (t.cell !== undefined ? hp[t.cell] : cnt[t.j] === full)) this.part(v, t);
     }
     const tl = (ny - 1) * nx * nz;
     for (const d of v.deco) { const i = clamp(Math.floor((d[0] + W / 2) / CX), 0, nx - 1), k = clamp(Math.floor((d[1] + D / 2) / CZ), 0, nz - 1); if (hp[tl + k * nx + i]) this.box(v, d[0], v.H + d[3] / 2 + (d[6] || 0), d[1], d[2], d[3], d[4], d[5], d[8] || null, d[7] ?? .3); }
@@ -271,7 +278,7 @@ export class World {
   detach(b, parts, tx, tz) {
     const vols = []; let n = 0; const com = V3();
     const take = (v, from, list) => {
-      const nv = new Volume(v.x, v.y, v.z, v.nx, v.ny, v.nz, v.style, v.seed, v.base); nv.hp.fill(0); nv.alive = 0; nv.hurt = true; nv.deco = v.deco; nv.trim = v.trim; nv.void = v.void; nv.sculpt = v.sculpt; nv.n0 = v.n0; nv.b = null;
+      const nv = new Volume(v.x, v.y, v.z, v.nx, v.ny, v.nz, v.style, v.seed, v.base); nv.hp.fill(0); nv.alive = 0; nv.hurt = true; nv.deco = v.deco; nv.trim = v.trim; nv.void = v.void; nv.sculpt = v.sculpt; nv.hide = v.hide; nv.mark = v.mark; nv.n0 = v.n0; nv.b = null;
       const mv = o => { if (!v.hp[o]) return; nv.hp[o] = v.hp[o]; v.hp[o] = 0; nv.alive++; v.local(o, _v); com.x += _v.x + v.x; com.y += _v.y + v.y; com.z += _v.z + v.z; };
       if (list) list.forEach(mv); else for (let o = from * v.nx * v.nz; o < v.n; o++) mv(o);
       if (nv.alive) { if (this.phys) this.phys.crack(v); if (nv.alive === nv.n) nv.hurt = false; v.alive -= nv.alive; v.hurt = true; b.left -= nv.alive; this.dead += nv.alive; this.killedNow += nv.alive; n += nv.alive; vols.push(nv); this.rebuild(v); }
@@ -343,22 +350,22 @@ export class World {
     for (let i = 0; i < p.count; i++) { _v.fromBufferAttribute(p, i); const h = .55 + .65 * hash3(Math.round(_v.x * 50), Math.round(_v.y * 50), Math.round(_v.z * 50)); p.setXYZ(i, _v.x * h * 1.1, _v.y * h * .7, _v.z * h); }
     g.computeVertexNormals(); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3).fill(1), 3));
     this.dm = new THREE.InstancedMesh(g, plainMaterial({ flatShading: true, roughness: .92, surf: 'rubble', scale: .16 }), N); this.dm.castShadow = this.dm.receiveShadow = true; this.dm.frustumCulled = false; this.dm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.dm.setColorAt(0, new THREE.Color(1, 1, 1)); this.dm.instanceMatrix.array.fill(0); this.group.add(this.dm);
+    this.dm.setColorAt(0, new THREE.Color(1, 1, 1)); this.dm.instanceMatrix.array.fill(0); this.dm.count = 0; this.group.add(this.dm);
     this.dp = new Float32Array(N * 3); this.dv = new Float32Array(N * 3); this.dr = new Float32Array(N * 6); this.ds = new Float32Array(N); this.da = new Uint8Array(N); this.di = 0; this.dh = new Array(N).fill(null);
     // broken slabs and beams: only there when Jolt can make them land flat and pile up
     const M = this.sn = this.q.slabs || 100, bg = new THREE.BoxGeometry(1, 1, 1, 2, 1, 2), bp = bg.attributes.position; for (let i = 0; i < bp.count; i++) { const a = bp.getX(i), b = bp.getZ(i), e = Math.max(Math.abs(a), Math.abs(b)) > .4 ? hash3(Math.round(a * 4), 3, Math.round(b * 4)) * .13 : 0; bp.setX(i, a * (1 - e)); bp.setZ(i, b * (1 - e)); } bg.computeVertexNormals(); bg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(bp.count * 3).fill(1), 3));
-    this.sm = new THREE.InstancedMesh(bg, plainMaterial({ roughness: .92, surf: 'rubble', scale: .16 }), M); this.sm.castShadow = this.sm.receiveShadow = true; this.sm.frustumCulled = false; this.sm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.sm.setColorAt(0, new THREE.Color(1, 1, 1)); this.sm.instanceMatrix.array.fill(0); this.group.add(this.sm); this.sh = new Array(M).fill(null); this.si = 0;
+    this.sm = new THREE.InstancedMesh(bg, plainMaterial({ roughness: .92, surf: 'rubble', scale: .16 }), M); this.sm.castShadow = this.sm.receiveShadow = true; this.sm.frustumCulled = false; this.sm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.sm.setColorAt(0, new THREE.Color(1, 1, 1)); this.sm.instanceMatrix.array.fill(0); this.sm.count = 0; this.group.add(this.sm); this.sh = new Array(M).fill(null); this.si = 0;
   }
   // A broken floor slab or beam, as a Jolt body.
   slab(x, y, z, vx, vy, vz, style, k = 1) {
-    const F = this.phys; if (!F) return; const i = this.si; this.si = (i + 1) % this.sn; const d = [[4, .4, 3], [2.6, .4, 2.6], [.5, .5, 4.6], [3.2, .45, 1.6], [.6, 3.4, .6], [1.8, .5, 3.4]][(Math.random() * 6) | 0].map(v => +(v * k).toFixed(1)), s = F.boxShape(d[0] / 2, d[1] / 2, d[2] / 2), m = d[0] * d[1] * d[2] * 2.2;
+    const F = this.phys; if (!F) return; const i = this.si; this.si = (i + 1) % this.sn; if (this.sm.count <= i) this.sm.count = i + 1; const d = [[4, .4, 3], [2.6, .4, 2.6], [.5, .5, 4.6], [3.2, .45, 1.6], [.6, 3.4, .6], [1.8, .5, 3.4]][(Math.random() * 6) | 0].map(v => +(v * k).toFixed(1)), s = F.boxShape(d[0] / 2, d[1] / 2, d[2] / 2), m = d[0] * d[1] * d[2] * 2.2;
     _q.setFromEuler(_e.set(rand(6), rand(6), rand(6))); let h = this.sh[i]; if (h) F.reuse(h, s, x, y, z, _q, m); else h = this.sh[i] = F.add(s, x, y, z, _q, { mesh: this.sm, i, mass: m, buoy: .35, half: .4, shape: s, friction: .85, bounce: .08 });
     h.sx = d[0]; h.sy = d[1]; h.sz = d[2]; h.new = true; F.vel(h, vx, vy, vz, 3); this.tint(this.sm.instanceColor.array, i * 3, style); this.scol = true;
   }
   tint(c, o, style) { const t = rand(.65, 1.1), col = [[.33, .33, .33], [.42, .39, .34], [.36, .2, .14], [.33, .34, .34], [.55, .4, .25], [.1, .08, .13], [.35, .34, .32], [.3, .3, .3], [.4, .4, .4], [.42, .4, .36], [.2, .2, .2], [.4, .2, .15], [.3, .28, .25], [.17, .12, .08]][style] || [.35, .34, .32]; for (let k = 0; k < 3; k++) c[o + k] = col[k] * t; }
   chunk(x, y, z, vx, vy, vz, s, style) {
     const F = this.phys; if (F && s > 1.5 && F.awake < F.cap && Math.random() < .4) return this.slab(x, y, z, vx, vy, vz, style, s > 2.6 ? 1.35 : 1);
-    const i = this.di; this.di = (i + 1) % this.dn; const o = i * 3; if (this.dh[i] && this.dh[i].on) F.off(this.dh[i]);
+    const i = this.di; this.di = (i + 1) % this.dn; if (this.dm.count <= i) this.dm.count = i + 1; const o = i * 3; if (this.dh[i] && this.dh[i].on) F.off(this.dh[i]);
     if (F && s > .95 && F.awake < F.cap) { // big enough to matter: a Jolt body with the shape you see
       const S = Math.round(s * 4) / 4, sh = F.hull('lump', this.dm.geometry, S), m = S * S * S * 4; _q.setFromEuler(_e.set(rand(6), rand(6), rand(6))); let h = this.dh[i]; if (h) F.reuse(h, sh, x, y, z, _q, m); else h = this.dh[i] = F.add(sh, x, y, z, _q, { mesh: this.dm, i, mass: m, buoy: .35, shape: sh, half: S * .5, friction: .85, bounce: .1 });
       h.sx = h.sy = h.sz = S; h.half = S * .5; h.new = true; F.vel(h, vx, vy, vz, 5); this.da[i] = 0; this.tint(this.dm.instanceColor.array, o, style); this.dcol = true; return;
@@ -377,11 +384,8 @@ export class World {
 
   // ---------- cars, trees, lamps ----------
   propSet(name, geo, list, opt = {}) {
-    // heavy sets are split by area, so whatever is off screen costs nothing
-    const tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3; if (tris * list.length > 9000 && !opt.cell) { const S = REG, m = new Map(); for (const p of list) { const k = Math.floor((p.x + 612) / S) + ',' + Math.floor((p.z + 612) / S); m.has(k) ? m.get(k).push(p) : m.set(k, [p]); } for (const [k, l] of m) this.propSet(name + '@' + k, geo, l, { ...opt, cell: true, name: opt.name || name }); return; }
-    const mesh = new THREE.InstancedMesh(geo, plainMaterial(opt.mat || {}), Math.max(1, list.length)); mesh.castShadow = opt.shadow !== false; mesh.receiveShadow = true; mesh.frustumCulled = false; if (opt.mat && opt.mat.leaf) mesh.customDepthMaterial = leafDepth(); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    if (!list.length) return; if (opt.mat && opt.mat.leaf) opt.depth = leafDepth(); const mesh = new Herd(this, name, geo, plainMaterial(opt.mat || {}), list.length, opt); this.herds.push(mesh); this.propSets[name] = mesh;
     list.forEach((p, i) => { _m.compose(_v.set(p.x, this.height(p.x, p.z), p.z), _q.setFromEuler(_e.set(0, p.r || 0, 0)), _s.setScalar(p.s || 1)); mesh.setMatrixAt(i, _m); if (p.c !== undefined) mesh.setColorAt(i, new THREE.Color(p.c)); this.props.push({ mesh, i, x: p.x, y: 0, z: p.z, s: p.s || 1, r: [0, p.r || 0, 0], st: 0, boom: !!opt.boom, v: null, name: opt.name || name, opt, h: null, c: p.c }); });
-    if (!list.length) mesh.count = 0; this.group.add(mesh); this.propSets[name] = mesh; if (opt.cell) { mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 70; mesh.frustumCulled = true; geo.boundingSphere || geo.computeBoundingSphere(); const c = mesh.boundingSphere.center; this.cells.push({ mesh, x: c.x, z: c.z, r: mesh.boundingSphere.radius - 70, far: opt.far ? clamp(geo.boundingSphere.radius * opt.far, 100, 420) : clamp(geo.boundingSphere.radius * 150, 170, 1000), cast: opt.shadow !== false }); }
   }
   hitProps(c, r, push, dmg) {
     if (this.phys && r > 6) this.phys.kick(c, r, clamp(dmg * .35, 6, 34), push, true); if (c.y - r > 12) return; const r2 = r * r;
@@ -410,5 +414,5 @@ export class World {
     for (const p of this.pools) p.flush();
     if (this.gdirty) { this.gtex.needsUpdate = true; this.gdirty = false; }
   }
-  dispose() { if (this.phys) { this.phys.dispose(); this.phys = null; } if (this.under) this.under.dispose(); this.scene.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (o.dispose) o.dispose(); }); this.gtex.dispose(); }
+  dispose() { if (this.phys) { this.phys.dispose(); this.phys = null; } if (this.under) this.under.dispose(); for (const h of this.herds) h.dispose(); if (this.streets) this.streets.dispose(); this.scene.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (o.dispose) o.dispose(); }); this.gtex.dispose(); }
 }

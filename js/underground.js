@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { U, clamp, rand, V3 } from './util.js';
 import { HALF, GN, PITCH, plainMaterial, floodMaterial } from './materials.js';
-import { paintGeo, bx, cy, merge } from './models.js';
+import { paintGeo, bx, merge } from './models.js';
 
 const T = HALF * 2 / GN, SL = 8, NS = HALF * 2 / SL, _a = V3(), _b = V3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), Y = V3(0, 1, 0), _s = V3(1, 1, 1);
 

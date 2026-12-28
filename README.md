@@ -6,9 +6,9 @@ Become the giant. Break everything. A browser game about titans levelling fully 
 - A campaign of 16 missions in four chapters, unlocked in order. Each chapter ends with a boss: a warship, a walking fortress, a flying fortress and a fallen titan
 - Eight permanent upgrades with five levels each, bought with points from campaign missions and shared by all titans
 - Three titans, each with three transformations unlocked by destruction and set off by you (T, or D-pad up)
-- Charged beams, giant bombs, deep earth blasts, and launch-and-chase combat
+- Charged beams, giant bombs, deep earth blasts, and close combat with a different string of blows for each titan, launchers, dives, homing rushes, grabs, vanishing strikes, bursts, beam finishes and a Surge mode
 - Six single missions plus a world randomizer with replayable codes
-- The real street plans and buildings of 17 cities, from Barcelona to Toronto, in any climate
+- The real street plans and buildings of 17 cities, from Barcelona to Toronto, in any climate, each with its own architecture, colours, trees and traffic, and 45 landmarks you can knock down
 - Mountains shaped by satellite elevation data, and textured street furniture that flies when hit
 - Pipes and tunnels under the streets that burst, flood and explode
 - Real recorded blasts, collapses, roars and storms, with music that builds as the fight does
@@ -32,11 +32,17 @@ Then open http://localhost:5178. Campaign progress is saved in your browser.
 | `index.html`, `style.css` | Menu, controls panel and in-game display |
 | `js/title.js` | The opening and the building letters |
 | `js/main.js` | Game loop, input, camera and menus |
-| `js/combat.js`, `js/army.js`, `js/creature.js` | Titans, attacks, rivals and the army |
+| `js/combat.js`, `js/army.js` | Titans' powers and movement, rivals and the army |
+| `js/moves.js` | Close combat: strings, combo moves, their numbers and their poses |
+| `js/titans.js` | How each titan is sculpted and dressed: muscles, armour, horns, cloth, and what each form adds |
+| `js/creature.js` | Titan skeleton, skin shader and animation |
 | `js/destruct.js`, `js/physics.js`, `js/underground.js` | Building destruction, Jolt physics, pipes and flooding |
 | `js/campaign.js` | Chapters, missions, upgrades and saved progress. Change goals, points and difficulty at the top |
 | `js/boss.js` | The three machine bosses |
 | `js/worldgen.js`, `js/worlds.js`, `js/scenarios.js` | Generated worlds and missions |
+| `js/cities.js`, `js/landmarks.js` | The look of each real city, and its landmarks |
+| `js/crowd.js` | Props drawn in batches: what is in view, what is hidden behind buildings, detail levels, flat pictures of distant trees, and compact models |
+| `js/lighting.js` | Lighting shortcuts and the baked street light |
 | `js/detail.js` | Rooftops, carved stone, parks, camps and hive growths |
 | `js/real.js` | Real terrain, city plans and street furniture |
 | `js/pad.js` | Controller support and button mapping |
@@ -48,6 +54,19 @@ Then open http://localhost:5178. Campaign progress is saved in your browser.
 | `city/` | Street plans and buildings (ODbL), described and credited in `city/CREDITS.txt` |
 | `land/` | Elevation patches, credited in `land/CREDITS.txt` |
 | `street/` | Street furniture, every creator listed in `street/CREDITS.txt` |
+
+## Keeping it fast
+
+Every frame draws only what can be seen, at the detail its distance deserves:
+
+- Props outside the view, or hidden behind intact buildings, are skipped (`Sight` in `js/crowd.js`)
+- Props have three detail levels, and leafy trees become flat pictures taken from eight sides when far away. Titans have three levels too, and cast shadows from the lightest
+- Each kind of prop is one draw call. Outskirts and landmark skins are batched over wide areas
+- Models store normals, colours and bone weights in small number types
+- Lamps that are off, sunlight on faces turned away and reflections on rough walls are not computed (`js/lighting.js`)
+- If frames still run long, the game lowers its drawing resolution by itself
+
+`perfRun`, `kinds`, `costs` and `worldTour` in `js/devtools.js` measure all of this. Compare two versions one after the other, because timings drift as the computer warms up.
 
 ## Credits
 

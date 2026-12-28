@@ -17,12 +17,14 @@ export class Pipeline {
         vec3 n=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(d.z)?c:d));float R=9.,rs=min(R*uF/-p.z,.16);float ph=texture2D(tNoise,gl_FragCoord.xy/256.).a*6.283,o=0.;
         for(int i=0;i<9;i++){float f=(float(i)+.6)/9.,t=ph+float(i)*2.4;vec3 s=vp(vUv+vec2(cos(t)*px.x/px.y,sin(t))*rs*f)-p;float l=length(s);o+=max(0.,dot(n,s)/l-.07)*smoothstep(R*1.6,0.,l);}
         gl_FragColor=vec4(clamp(1.-o/9.*2.6,0.,1.));}`);
-    this.comb = mk({ tScene: { value: null }, tFx: { value: null }, tAo: { value: null }, tDepth: { value: null }, uNF: nf, pi, cm, apx: px(), uAoOn: { value: 1 }, uSh: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uAsp: { value: 1 }, uTime: U.uTime, tNoise: U.tNoise, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uHor: U.uHor, uAmb: U.uAmb, uFog: U.uFog, uFogH: U.uFogH }, `
-      uniform sampler2D tScene,tFx,tAo,tDepth;uniform mat4 pi,cm;uniform vec2 apx;uniform float uAoOn,uAsp;uniform vec4 uSh[4];varying vec2 vUv;${LIN}${GLSL.fog}
+    this.comb = mk({ tScene: { value: null }, tFx: { value: null }, tAo: { value: null }, tDepth: { value: null }, uNF: nf, pi, cm, apx: px(), uAoOn: { value: 1 }, uSh: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, uAsp: { value: 1 }, uTime: U.uTime, tNoise: U.tNoise, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uHor: U.uHor, uAmb: U.uAmb, uFog: U.uFog, uFogH: U.uFogH, tSkyMap: U.tSkyMap, uSkyMap: U.uSkyMap }, `
+      uniform sampler2D tScene,tFx,tAo,tDepth;uniform mat4 pi,cm;uniform vec2 apx;uniform float uAoOn,uAsp,uSkyMap;uniform sampler2D tSkyMap;uniform vec4 uSh[4];varying vec2 vUv;${LIN}${GLSL.fog}
       void main(){vec2 uv=vUv;for(int i=0;i<4;i++){vec2 d=(vUv-uSh[i].xy)*vec2(uAsp,1.);float l=length(d),k=(l-uSh[i].z)/(.035+uSh[i].z*.16);uv-=d/max(l,1e-3)*exp(-k*k)*uSh[i].w*step(.0001,uSh[i].w);}
         vec3 c=texture2D(tScene,uv).rgb;float d=texture2D(tDepth,uv).r;
         if(d<.99999){vec4 p=pi*vec4(vec3(uv,d)*2.-1.,1.);vec3 v=p.xyz/p.w;float t=length(v);vec3 w=normalize((cm*vec4(v,0.)).xyz);
           if(uAoOn>.5){float z=lin(d),s=0.,ws=0.;for(int i=0;i<4;i++){vec2 o=(vec2(i==0||i==2?-.75:.75,i<2?-.75:.75))*apx*1.5;float zz=lin(texture2D(tDepth,uv+o).r),k=exp(-abs(zz-z)*.35)+1e-3;s+=texture2D(tAo,uv+o).r*k;ws+=k;}c*=mix(1.,s/ws,exp(-t*.0012)*.9);}
+          // streets walled in by tall buildings see little sky, so what the sun does not reach is darker there
+          if(uSkyMap>.5){vec3 q=cm[3].xyz+w*t;vec2 m=q.xz/1280.+.5;if(q.y>-3.&&all(greaterThan(m,vec2(0.)))&&all(lessThan(m,vec2(1.)))){vec4 s=texture2D(tSkyMap,m);float H=max(s.g*255.,1.),o=(1.-s.r)*pow(clamp(1.-q.y/H,0.,1.),1.5),lit=dot(c,vec3(.3,.6,.1))/max(dot(uAmb+uSunCol*.12,vec3(.3,.6,.1)),1e-3);c*=1.-.6*o*smoothstep(.85,.15,lit);}}
           c=mix(c,fogColor(w),fogAmount(cm[3].xyz,w,t));}
         vec4 f=texture2D(tFx,uv);gl_FragColor=vec4(min(c*(1.-min(f.a,1.))+f.rgb,vec3(60.)),1.);}`);
     this.dn = mk({ t: { value: null }, px: px(), th: { value: 0 } }, `uniform sampler2D t;uniform vec2 px;uniform float th;varying vec2 vUv;vec3 s(vec2 o){return texture2D(t,vUv+o*px).rgb;}void main(){vec3 c=s(vec2(0.))*.25+(s(vec2(-1.))+s(vec2(1.))+s(vec2(1.,-1.))+s(vec2(-1.,1.)))*.125+(s(vec2(2.,0.))+s(vec2(-2.,0.))+s(vec2(0.,2.))+s(vec2(0.,-2.)))*.0625;

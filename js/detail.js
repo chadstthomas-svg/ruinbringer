@@ -9,17 +9,17 @@ const own = v => rng((v.seed * 1e6 + v.x * 131 + v.z * 977 + v.y * 7) | 0), TILT
 export const pad = v => v.style === S.GLASS && v.H > 60 && Math.min(v.W, v.D) > 19 && v.seed * 3.3 % 1 > .5; // has a helipad; the roof shader paints it
 
 // ---------- roofs ----------
-export function roofs(v, few) {
-  const { W, H, D } = v, st = v.style; if (st > S.METAL || H < 6 || W < 10 || D < 10) return; const r = own(v), area = W * D, hx = W / 2 - 1.4, hz = D / 2 - 1.4, used = v.deco.map(d => [d[0], d[1], d[2] / 2, d[4] / 2]); for (const k of v.kids) used.push([k.x - v.x, k.z - v.z, k.W / 2 + .8, k.D / 2 + .8]);
+export function roofs(v, few, L) {
+  const { W, H, D } = v, st = v.style; if (v.roofK || st > S.METAL || H < 6 || W < 10 || D < 10) return; const r = own(v), area = W * D, hx = W / 2 - 1.4, hz = D / 2 - 1.4, used = v.deco.map(d => [d[0], d[1], d[2] / 2, d[4] / 2]); for (const k of v.kids) used.push([k.x - v.x, k.z - v.z, k.W / 2 + .8, k.D / 2 + .8]);
   const spot = (w, d) => { if (hx < w / 2 || hz < d / 2) return null; for (let n = 10; n--;) { const x = r.range(-1, 1) * (hx - w / 2), z = r.range(-1, 1) * (hz - d / 2); if (used.every(u => Math.abs(u[0] - x) > u[2] + w / 2 + .7 || Math.abs(u[1] - z) > u[3] + d / 2 + .7)) { used.push([x, z, w / 2, d / 2]); return [x, z]; } } return null; };
   const add = (x, z, w, h, d, s, y = 0, sd = .3, rot) => v.deco.push([x, z, w, h, d, s, y, sd, rot]), old = st === S.BRICK || st === S.STONE && v.seed < .5; let p;
   if (pad(v) && !v.kids.length) used.push([0, 0, 7.5, 7.5]);
-  if (H < 75 && Math.max(W, D) > 19 && r() < .15) { // a billboard at the edge, facing the street
+  if (H < 75 && Math.max(W, D) > 19 && r() < (L ? L.board : .15)) { // a billboard at the edge, facing the street
     const a = W >= D, s = r() < .5 ? 1 : -1, e = (a ? D : W) / 2 - 1.3, sd = r(); used.push(a ? [0, s * e, 7, .8] : [s * e, 0, .8, 7]); for (const o of [-5, 0, 5]) { add(a ? o : s * e, a ? s * e : o, .35, 3, .35, S.FIN, 0, .2); add(a ? o : s * (e - 1), a ? s * (e - 1) : o, .25, 7, .25, S.FIN, 0, .2); }
     add(a ? 0 : s * e, a ? s * e : 0, a ? 13 : .4, 6, a ? .4 : 13, S.SIGN, 3, sd); add(a ? 0 : s * (e + .5), a ? s * (e + .5) : 0, a ? 13 : .9, .12, a ? .9 : 13, S.FIN, 2.7, .2);
   }
   if (st !== S.METAL && (p = spot(4.4, 5.6))) { add(...p, 4.4, 3.2, 5.6, S.TRIM, 0, old ? .1 : .7); add(...p, 5, .3, 6.2, S.FIN, 3.2, .2); add(p[0] + 2.22, p[1], .12, 2.2, 1.2, S.FIN, 0, .2); add(p[0] + 2.6, p[1], .5, .15, 1.2, S.LIGHT, 2.35, .2); }
-  if (old && H < 115 && r() < .5 && (p = spot(5, 5))) { for (const a of [-1.6, 1.6]) for (const b of [-1.6, 1.6]) add(p[0] + a, p[1] + b, .3, 3.6, .3, S.FIN, 0, .2); add(...p, 4.5, .25, 4.5, S.FIN, 3.6, .2); add(...p, 3.9, 4.4, 3.9, S.DECO, 3.85, .8); add(...p, 3.9, 4.4, 3.9, S.DECO, 3.85, .8, TURN); add(...p, 3, .8, 3, S.DECO, 8.25, .8, TURN); } // water tank
+  if (old && H < 115 && r() < (L ? L.tank : .5) && (p = spot(5, 5))) { for (const a of [-1.6, 1.6]) for (const b of [-1.6, 1.6]) add(p[0] + a, p[1] + b, .3, 3.6, .3, S.FIN, 0, .2); add(...p, 4.5, .25, 4.5, S.FIN, 3.6, .2); add(...p, 3.9, 4.4, 3.9, S.DECO, 3.85, .8); add(...p, 3.9, 4.4, 3.9, S.DECO, 3.85, .8, TURN); add(...p, 3, .8, 3, S.DECO, 8.25, .8, TURN); } // water tank
   const k = few ? .5 : 1; for (let n = clamp(Math.round(area / 280 * k), 1, 5); n--;) { const m = r.int(2, 4), a = r() < .5; if (!(p = spot(a ? m * 3.1 : 2.4, a ? 2.4 : m * 3.1))) continue; for (let i = 0; i < m; i++) { const o = (i - (m - 1) / 2) * 3.1, x = p[0] + (a ? o : 0), z = p[1] + (a ? 0 : o); add(x, z, 2.4, 1.5, 2.1, S.DECO, .3, .1 + r() * .3); add(x, z, 1.6, .16, 1.6, S.FIN, 1.8, .2); } } // air conditioning
   if (area > 420) for (let n = few ? 1 : r.int(1, 3); n--;) { const L = r.range(7, 15), a = r() < .5; if (!(p = spot(a ? L : 1.2, a ? 1.2 : L))) continue; add(...p, a ? L : 1.1, .9, a ? 1.1 : L, S.DECO, .5, .15); for (const e of [-1, 1]) add(p[0] + (a ? e * L / 2 : 0), p[1] + (a ? 0 : e * L / 2), 1.5, 1.6, 1.5, S.DECO, 0, .25); } // ducts
   if (!old && st !== S.METAL && r() < .5) for (let n = 2; n--;) { const w = r.range(8, 13); if (!(p = spot(w, 7))) continue; for (let i = -1; i < 2; i++) { add(p[0], p[1] + i * 2.4, w, .12, 1.8, S.FIN, .75, .1, TILT); add(p[0], p[1] + i * 2.4, w * .9, .7, .12, S.FIN, 0, .7); } } // solar panels
