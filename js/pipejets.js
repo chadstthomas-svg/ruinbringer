@@ -16,7 +16,7 @@ for (let i = 0; i < SIDES; i++) {
 // several metres above a nearby opening. Only the visible plume uses this.
 function surface(W,x,z,y) {
   const flow = W.under?.flow;
-  if (!flow?.wet) return y;
+  if (!flow?.wet || flow.wall[flow.cell(x,z)]) return y;
   const u = (x+HALF)*GN/(2*HALF)-.5, v = (z+HALF)*GN/(2*HALF)-.5;
   const i = Math.floor(u), j = Math.floor(v);
   if (i < 0 || i >= GN-1 || j < 0 || j >= GN-1) return y;

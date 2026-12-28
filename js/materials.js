@@ -357,7 +357,9 @@ export function floodMaterial(tex, fluid) {
     sh.vertexShader = patch(sh.vertexShader, { common: '#include <common>\nuniform sampler2D tG,tW;varying vec3 vWP;', begin_vertex: `vec3 transformed=position;{vec2 q=(modelMatrix*vec4(position,1.)).xz/${(HALF * 2).toFixed(1)}+.5;float d=texture2D(tW,q).r;transformed.y=texture2D(tG,q).r+(d>.004?d:-.45);}vWP=(modelMatrix*vec4(transformed,1.)).xyz;` });
     sh.fragmentShader = patch(sh.fragmentShader, {
       common: `#include <common>\nuniform sampler2D tG,tW;varying vec3 vWP;uniform vec3 uAmb;${GLSL.common}`,
-      color_fragment: `vec2 q_=vWP.xz/${(HALF * 2).toFixed(1)}+.5;if(q_.x<0.||q_.x>1.||q_.y<0.||q_.y>1.)discard;vec4 W_=texture2D(tW,q_);float D_=W_.r;if(D_<.012)discard;vec2 v_=W_.gb;float sp=length(v_),t0=fract(uTime*.45),t1=fract(uTime*.45+.5),kb=abs(t0*2.-1.);
+      color_fragment: `vec2 q_=vWP.xz/${(HALF * 2).toFixed(1)}+.5;if(q_.x<0.||q_.x>=1.||q_.y<0.||q_.y>=1.)discard;
+        if(texelFetch(tW,ivec2(q_*vec2(textureSize(tW,0))),0).a<0.)discard;
+        vec4 W_=texture2D(tW,q_);float D_=W_.r;if(D_<.012)discard;vec2 v_=W_.gb;float sp=length(v_),t0=fract(uTime*.45),t1=fract(uTime*.45+.5),kb=abs(t0*2.-1.);
         #define FLOW(s,ch) mix(texture2D(tNoise,vWP.xz*s-v_*s*t0*2.2).ch,texture2D(tNoise,vWP.xz*s-v_*s*t1*2.2+.31).ch,kb)
         float n0=FLOW(.05,r),n1=FLOW(.17,g),n2=FLOW(.45,g);vec3 E_=vec3(0.);float R_=.05,ab=1.-exp(-D_*1.35);
         ${L[1] === 2 ? 'float cr=smoothstep(.55,.35,n0*.55+n1*.45+min(sp,4.)*-.05);diffuseColor.rgb=mix(vec3(.025,.018,.016),vec3(.06,.03,.02),n1);R_=.8;E_=(vec3(1.,.17,.02)*cr*7.+vec3(1.,.62,.2)*cr*cr*9.)+vec3(.5,.05,.0)*smoothstep(.12,.0,D_)*3.;diffuseColor.a=smoothstep(.012,.05,D_);'

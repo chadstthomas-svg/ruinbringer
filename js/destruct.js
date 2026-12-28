@@ -134,6 +134,7 @@ export class World {
     if (i0 > i1 || j0 > j1) return;
     this.gdirty = true;
     this.terrain?.mark(i0,j0,i1,j1);
+    this.under?.flow?.invalidate(i0,j0,i1,j1);
     const d = this.pd;
     if (!d) this.pd = [i0, j0, i1, j1];
     else {
@@ -213,6 +214,7 @@ export class World {
       const x0 = Math.min(b.x0, b.q[0]), x1 = Math.max(b.x1, b.q[3]), z0 = Math.min(b.z0, b.q[2]), z1 = Math.max(b.z1, b.q[5]);
       for (let i = Math.floor(x0 / 64); i <= Math.floor(x1 / 64); i++) for (let k = Math.floor(z0 / 64); k <= Math.floor(z1 / 64); k++) { const c = this.key(i, k); (this.grid.get(c) || this.grid.set(c, []).get(c)).push(b); }
     }
+    this.under?.flow?.structure(b);
     return b;
   }
   release(v) { for (let i = 0; i < v.slots.length; i++) { const s = v.slots[i], p = v.in[i]; p.M.set(ZERO, s * 16); p.touch(s); p.free.push(s); } v.slots.length = v.boxes.length = v.in.length = v.from.length = 0; }
@@ -294,6 +296,7 @@ export class World {
   }
   kill(v, id, push) {
     v.hp[id] = 0; v.alive--; v.hurt = true; const b = v.b;
+    if (!v.body && b) this.under?.flow?.structure(b);
     if (!v.body && b) { if (this.phys) this.phys.crack(v); b.left--; b.dirty = true; if (!b.ghost) this.dead++; this.killedNow++; }
     if (this.fx && Math.random() < this.chip) {
       v.local(id, _v); if (v.body) _v.add(v.rel).applyMatrix4(v.body.matrix); else _v.add(_v2.set(v.x, v.y, v.z));
@@ -505,7 +508,9 @@ export class World {
       if (nv.alive) { if (this.phys) this.phys.crack(v); if (nv.alive === nv.n) nv.hurt = false; v.alive -= nv.alive; v.hurt = true; b.left -= nv.alive; if (!b.ghost) this.dead += nv.alive; this.killedNow += nv.alive; n += nv.alive; vols.push(nv); this.rebuild(v); }
     };
     const all = (v, f, l) => { take(v, f, l); }; for (const [v, f, l] of parts) { all(v, f, l); if (!l) { const rec = k => { take(k, 0); k.kids.forEach(rec); }; if (v !== parts[0][0]) v.kids.forEach(rec); else if (parts.length === 1) v.kids.forEach(rec); } }
-    if (!n) return; com.divideScalar(n);
+    if (!n) return;
+    this.under?.flow?.structure(b);
+    com.divideScalar(n);
     let lo = 1e9, hi = -1e9; for (const v of vols) { const f = v.nx * v.nz; for (let o = 0; o < v.n; o++) if (v.hp[o]) { const j = (o / f) | 0; lo = Math.min(lo, v.y + j * CY); break; } hi = Math.max(hi, v.y + v.H); }
     const til = Math.hypot(tx, tz), h = hi - lo, w = Math.max(vols[0].W, vols[0].D);
     const body = { vols, n0: n, n, pos: com.clone(), quat: new THREE.Quaternion(), vel: V3(), w: V3(tz, 0, -tx).normalize().multiplyScalar(til > .02 ? .02 + til * .08 : 0), matrix: new THREE.Matrix4(), age: 0, r: Math.max(h, w) / 2, b, hinge: null };

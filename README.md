@@ -47,7 +47,8 @@ Then open http://localhost:5178. Campaign progress is saved in your browser.
 | `js/machine-detail.js` | Detailed tanks, aircraft and boss parts |
 | `js/creature.js` | Titan skeleton, skin shader and animation |
 | `js/strike.js` | Where beams and bolts land, and knocking off roofs, tanks and ledges |
-| `js/destruct.js`, `js/physics.js`, `js/underground.js` | Building destruction, Jolt physics, pipes and flooding |
+| `js/destruct.js`, `js/physics.js` | Building destruction and Jolt physics |
+| `js/underground.js`, `js/pipejets.js`, `js/flood.js` | Broken mains, jets, wall barriers and shallow water transport |
 | `js/campaign.js` | Chapters, missions, upgrades and saved progress. Change goals, points and difficulty at the top |
 | `js/boss.js` | The three machine bosses |
 | `js/worldgen.js`, `js/worlds.js`, `js/scenarios.js` | Generated worlds and missions |

@@ -101,3 +101,9 @@ console.log('PASS  57 pipe discharge, impulse, particle direction, pressure life
 const jets=run('pipe-jet-gate');
 assert.equal(jets.passed,63);
 console.log('PASS  63 live jet geometry, submersion, fade, visibility, reuse, disposal and capacity checks.');
+const source=run('flood-source-gate');
+assert.equal(source.passed,56);
+console.log('PASS  56 flood source, thin wall, domain edge, overtopping and water balance checks.');
+const barrier=run('flood-wall-gate');
+assert.equal(barrier.passed,104);
+console.log('PASS  104 live wall, collapse, reclosure, jet, rubble and shallow street checks.');

@@ -3,46 +3,16 @@
 import * as THREE from 'three';
 import { U, clamp, rand, V3 } from './util.js';
 import { HALF, GN, PITCH, plainMaterial, floodMaterial } from './materials.js';
+import { Flow } from './flood.js';
 import { PipeJets } from './pipejets.js';
 import { paintGeo, bx, merge } from './models.js';
+
+export { Flow };
 
 const T = HALF * 2 / GN, SL = 8, NS = HALF * 2 / SL, _a = V3(), _b = V3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), Y = V3(0, 1, 0), _s = V3(1, 1, 1);
 // Bound the simulation independently of camera and preset. Dry vents never evict
 // hydraulic outlets, whose highest previous budget was 14 continuous jet forces.
 const SOURCE_LIMIT = 14; // per group (flowing or dry)
-
-// ---------- flood water ----------
-// Water depth on the ground grid. Flow runs between neighbouring cells, driven by the height of the surface.
-export class Flow {
-  constructor(W) {
-    this.W = W; const n = GN * GN; this.d = new Float32Array(n); this.qx = new Float32Array(n); this.qz = new Float32Array(n); this.k = new Float32Array(n).fill(1); this.wall = new Uint8Array(n); this.a = null; this.wet = false; this.acc = 0; this.tick = 0;
-    this.px = new Float32Array(n * 4); this.tex = new THREE.DataTexture(this.px, GN, GN, THREE.RGBAFormat, THREE.FloatType); this.tex.magFilter = this.tex.minFilter = THREE.LinearFilter; this.tex.needsUpdate = true; U.tW.value = this.tex; this.vol = 0;
-  }
-  cell(x, z) { const i = Math.floor((x + HALF) / T), j = Math.floor((z + HALF) / T); return i < 2 || j < 2 || i > GN - 3 || j > GN - 3 ? -1 : j * GN + i; }
-  add(x, z, m3) { const o = this.cell(x, z); if (o < 0 || this.W.sea(x)) return; const h = m3 / (T * T); this.d[o] += h * .4; for (const q of [1, -1, GN, -GN]) this.d[o + q] += h * .15; const i = o % GN, j = (o / GN) | 0; this.grow(i - 2, j - 2, i + 2, j + 2); this.wet = true; }
-  grow(i0, j0, i1, j1) {
-    const a = this.a, c = v => clamp(v, 2, GN - 3), n = a ? [Math.min(a[0], c(i0)), Math.min(a[1], c(j0)), Math.max(a[2], c(i1)), Math.max(a[3], c(j1))] : [c(i0), c(j0), c(i1), c(j1)]; if (a && n.every((v, i) => v === a[i])) return;
-    for (let j = n[1]; j <= n[3]; j++) for (let i = n[0]; i <= n[2]; i++) if (!a || i < a[0] || i > a[2] || j < a[1] || j > a[3]) this.check(i, j); this.a = n;
-  }
-  check(i, j) { const x = (i + .5) * T - HALF, z = (j + .5) * T - HALF, o = j * GN + i; this.wall[o] = this.W.solid(x, Math.max(1.5, this.W.gd[o * 4] + 1), z) ? 1 : 0; }
-  at(x, z, out) {
-    if (!this.wet) return null; const o = this.cell(x, z); if (o < 0) return null; const d = this.d[o]; if (d < .02) return null; out.d = d; out.y = this.W.gd[o * 4] + d; const k = 1 / (2 * T * Math.max(d, .15)); out.vx = clamp((this.qx[o - 1] + this.qx[o]) * k, -13, 13); out.vz = clamp((this.qz[o - GN] + this.qz[o]) * k, -13, 13); return out;
-  }
-  update(dt) {
-    if (!this.wet) return; this.acc += dt; if (this.acc < 1 / 32) return; const h = Math.min(this.acc, .05); this.acc = 0; this.tick++; const [i0, j0, i1, j1] = this.a, { d, qx, qz, k, wall, px } = this, g = this.W.gd, G = 15;
-    for (let j = j0 + (this.tick % 24); j <= j1; j += 24) for (let i = i0; i <= i1; i++) if (wall[j * GN + i]) this.check(i, j); // fallen buildings let water through
-    const face = (q, o, p) => { if (wall[o] || wall[p]) { q[o] = 0; return; } const dh = g[o * 4] + d[o] - g[p * 4] - d[p], up = q[o] !== 0 ? (q[o] > 0 ? d[o] : d[p]) : dh > 0 ? d[o] : d[p], w = Math.max(up, dh > 0 ? d[o] : d[p]); if (w < .006) { q[o] = 0; return; } q[o] = (q[o] + h * G * w * dh) / (1 + h * .05 / (w * w + .02)); const m = w * T * 14; if (q[o] > m) q[o] = m; else if (q[o] < -m) q[o] = -m; };
-    for (let j = j0 - 1; j <= j1; j++) for (let i = i0 - 1, o = j * GN + i; i <= i1; i++, o++) { if (d[o] > 0 || d[o + 1] > 0) face(qx, o, o + 1); else qx[o] = 0; if (d[o] > 0 || d[o + GN] > 0) face(qz, o, o + GN); else qz[o] = 0; }
-    const A = T * T; for (let j = j0; j <= j1; j++) for (let i = i0, o = j * GN + i; i <= i1; i++, o++) { const out = Math.max(0, qx[o]) - Math.min(0, qx[o - 1]) + Math.max(0, qz[o]) - Math.min(0, qz[o - GN]); k[o] = out > 0 ? Math.min(1, d[o] * A / (out * h)) : 1; }
-    let ei = 0, vol = 0, X0 = 1e9, X1 = -1, Z0 = 1e9, Z1 = -1; for (let j = j0 - 1; j <= j1; j++) for (let i = i0 - 1, o = j * GN + i; i <= i1; i++, o++) { qx[o] *= qx[o] > 0 ? k[o] : k[o + 1]; qz[o] *= qz[o] > 0 ? k[o] : k[o + GN]; }
-    const dr = h * .0022; for (let j = j0; j <= j1; j++) for (let i = i0, o = j * GN + i; i <= i1; i++, o++) {
-      let v = d[o] + (qx[o - 1] - qx[o] + qz[o - GN] - qz[o]) * h / A; if (g[o * 4] > -.6) v -= dr; if (v < .003) v = 0; if (this.W.coast && i > 268) v = 0; d[o] = v; const p = o * 4;
-      if (v > 0) { vol += v; if (i < X0) X0 = i; if (i > X1) X1 = i; if (j < Z0) Z0 = j; if (j > Z1) Z1 = j; const w = 1 / (2 * T * Math.max(v, .1)); px[p] = v; px[p + 1] = clamp((qx[o - 1] + qx[o]) * w, -14, 14); px[p + 2] = clamp((qz[o - GN] + qz[o]) * w, -14, 14); px[p + 3] = 1; } else { px[p] = 0; px[p + 1] = px[p + 2] = 0; px[p + 3] = Math.max(0, px[p + 3] - h * .02); }
-    }
-    this.vol = vol * A; if (X1 >= 0) this.grow(X0 - 2, Z0 - 2, X1 + 2, Z1 + 2); this.box = X1 >= 0 ? [X0, Z0, X1, Z1] : null; if (this.tick % 2 === 0) this.tex.needsUpdate = true;
-  }
-  dispose() { this.tex.dispose(); U.tW.value = U.tDry; }
-}
 
 // ---------- what runs where ----------
 // r radius, y depth of the middle, off distance from the road's centre line, at which lines it runs
@@ -217,7 +187,7 @@ export class Under {
       if (l.line) {
         if (l.rate) {
           // Volume is independent of visibility, frame quality and particle count.
-          this.flow.add(l.x + l.dx*3, l.z + l.dz*3, l.rate*p*dt);
+          this.flow.add(l.x + l.dx*3, l.z + l.dz*3, l.rate*p*dt, l);
           loud = Math.max(loud, p*clamp(1 - l.distance/420));
         }
         if (l.k === 'water' && W.phys && (l.push -= dt) < 0 && p > 0) {
@@ -229,7 +199,7 @@ export class Under {
         if (!l.show) l.f = 0;
         continue;
       }
-      if (l.rate) { this.flow.add(l.x + l.dx * 3, l.z + l.dz * 3, l.rate * p * dt); loud = Math.max(loud, p * clamp(1 - l.distance / 420)); }
+      if (l.rate) { this.flow.add(l.x + l.dx * 3, l.z + l.dz * 3, l.rate * p * dt, l); loud = Math.max(loud, p * clamp(1 - l.distance / 420)); }
       l.push -= dt; const up = l.k === 'geyser' ? 30 : l.k === 'hydrant' ? 17 : 0; if (l.push < 0 && W.phys && (up || l.k === 'water')) { l.push = .12; W.phys.kick(_a.set(l.x + l.dx * 4, y + 1, l.z + l.dz * 4), up ? 3.4 : 6, up * .5 || 5, up ? null : _b.set(l.dx * 26, 6, l.dz * 26)); }
       // Discard hidden spray time. Returning to a leak must not replay old particles.
       if (!l.show) { l.f = 0; continue; }
