@@ -19,6 +19,8 @@ node tests/skills/verify.mjs .
 node tests/saves/progress.mjs .
 ```
 
+For the paired city comparison, run `node tests/combat/terrain-rays.mjs .` in a full Git clone with commit `c99fead` available and Edge installed. This test checks repeated steps on four surfaces and compares rays against the same meshes for all three methods.
+
 See [destruction checks](destruction/README.md) for the individual gates. See [developer duels](combat/duels.md) for the seed sweep and [the results](combat/duel-results.md) for pilot differences. These simulations do not establish human match balance.
 
 ## Browser

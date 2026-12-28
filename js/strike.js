@@ -12,15 +12,21 @@ function slab(o, d, x0, y0, z0, x1, y1, z1, from, to) {
   if (Math.abs(d.z) > 1e-9) { a = (z0 - o.z) / d.z; b = (z1 - o.z) / d.z; if (a > b) { const t = a; a = b; b = t; } if (a > T0) T0 = a; if (b < T1) T1 = b; if (T0 > T1) return false; } else if (o.z < z0 || o.z > z1) return false;
   return true;
 }
-// Ray against one drawn piece: any box, turned or leaning, narrowing to its top by `taper`. o is measured from the volume's foot.
+// Positive taper narrows the roof. Negative taper widens it beyond the base.
+function taperAt(v,i) {
+  const part=v.in?.[i];
+  return part?.kind>2 ? part.aT.array[v.slots[i]*2] : 0;
+}
+// Clip against a drawn piece in the local frame of the volume.
 function piece(o, d, m, taper, from, to) {
   if (!taper && !m[1] && !m[2] && !m[4] && !m[6] && !m[8] && !m[9]) { const x = Math.abs(m[0]) / 2, y = Math.abs(m[5]) / 2, z = Math.abs(m[10]) / 2; return slab(o, d, m[12] - x, m[13] - y, m[14] - z, m[12] + x, m[13] + y, m[14] + z, from, to); }
-  const R = (Math.abs(m[0]) + Math.abs(m[1]) + Math.abs(m[2]) + Math.abs(m[4]) + Math.abs(m[5]) + Math.abs(m[6]) + Math.abs(m[8]) + Math.abs(m[9]) + Math.abs(m[10])) / 2, cx = o.x - m[12], cy = o.y - m[13], cz = o.z - m[14], along = -(cx * d.x + cy * d.y + cz * d.z); if (along < from - R || along > to + R || cx * cx + cy * cy + cz * cz - along * along > R * R) return false;
+  // A negative taper flares outward, so the width at the roof can exceed the base.
+  const R = (Math.max(1,1-taper)*(Math.abs(m[0]) + Math.abs(m[1]) + Math.abs(m[2])) + Math.abs(m[4]) + Math.abs(m[5]) + Math.abs(m[6]) + Math.abs(m[8]) + Math.abs(m[9]) + Math.abs(m[10])) / 2, cx = o.x - m[12], cy = o.y - m[13], cz = o.z - m[14], along = -(cx * d.x + cy * d.y + cz * d.z); if (along < from - R || along > to + R || cx * cx + cy * cy + cz * cz - along * along > R * R) return false;
   const bx = m[5] * m[10] - m[6] * m[9], by = m[6] * m[8] - m[4] * m[10], bz = m[4] * m[9] - m[5] * m[8], det = m[0] * bx + m[1] * by + m[2] * bz; if (Math.abs(det) < 1e-9) return false;
   T0 = from; T1 = to; let px = 0, vx = 0, py = 0, vy = 0;
   for (let k = 0; k < 3; k++) {
     const x = k === 0 ? bx : k === 1 ? m[9] * m[2] - m[10] * m[1] : m[1] * m[6] - m[2] * m[5], y = k === 0 ? by : k === 1 ? m[10] * m[0] - m[8] * m[2] : m[2] * m[4] - m[0] * m[6], z = k === 0 ? bz : k === 1 ? m[8] * m[1] - m[9] * m[0] : m[0] * m[5] - m[1] * m[4];
-    const p = (x * cx + y * cy + z * cz) / det, v = (x * d.x + y * d.y + z * d.z) / det; if (k === 0) { px = p; vx = v; } if (k === 1) { py = p; vy = v; }
+    const p = (x * cx + y * cy + z * cz) / det, v = (x * d.x + y * d.y + z * d.z) / det; if (k === 0) { px = p; vx = v; if(taper)continue; } if (k === 1) { py = p; vy = v; }
     if (Math.abs(v) < 1e-9) { if (Math.abs(p) > .5) return false; continue; } let a = (-.5 - p) / v, b = (.5 - p) / v; if (a > b) { const t = a; a = b; b = t; } if (a > T0) T0 = a; if (b < T1) T1 = b; if (T0 > T1) return false;
   }
   // Both sloping faces constrain the interval. A ray outside the
@@ -37,7 +43,7 @@ function piece(o, d, m, taper, from, to) {
 }
 const len = (m, k) => Math.hypot(m[k], m[k + 1], m[k + 2]);
 // Too thin to stop a beam: rails, wires, poles. They burn off as it passes.
-const thin = m => { const a = len(m, 0), b = len(m, 4), c = len(m, 8), hi = Math.max(a, b, c), lo = Math.min(a, b, c), mid = a + b + c - hi - lo; return mid < 1.3; };
+const thin = (m,taper) => { const a = len(m, 0)*Math.max(1,1-taper), b = len(m, 4), c = len(m, 8), hi = Math.max(a, b, c), lo = Math.min(a, b, c), mid = a + b + c - hi - lo; return mid < 1.3; };
 
 export const newHit = () => ({ v: null, id: -1, b: null, body: null, piece: null, thin: [] });
 export const Strike = {
@@ -45,7 +51,12 @@ export const Strike = {
   fit(b) {
     const Q = b.q = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]; for (const v of b.vols) {
       const q = v.q = [v.x - v.W / 2, v.y, v.z - v.D / 2, v.x + v.W / 2, v.y + v.H, v.z + v.D / 2];
-      for (const m of v.boxes) { const x = (Math.abs(m[0]) + Math.abs(m[4]) + Math.abs(m[8])) / 2, y = (Math.abs(m[1]) + Math.abs(m[5]) + Math.abs(m[9])) / 2, z = (Math.abs(m[2]) + Math.abs(m[6]) + Math.abs(m[10])) / 2, X = v.x + m[12], Y = v.y + m[13], Z = v.z + m[14]; q[0] = Math.min(q[0], X - x); q[1] = Math.min(q[1], Y - y); q[2] = Math.min(q[2], Z - z); q[3] = Math.max(q[3], X + x); q[4] = Math.max(q[4], Y + y); q[5] = Math.max(q[5], Z + z); }
+      for (let i=0;i<v.boxes.length;i++) {
+        const m=v.boxes[i],width=Math.max(1,1-taperAt(v,i));
+        const x=(width*Math.abs(m[0])+Math.abs(m[4])+Math.abs(m[8]))/2,
+              y=(width*Math.abs(m[1])+Math.abs(m[5])+Math.abs(m[9]))/2,
+              z=(width*Math.abs(m[2])+Math.abs(m[6])+Math.abs(m[10]))/2,
+              X = v.x + m[12], Y = v.y + m[13], Z = v.z + m[14]; q[0] = Math.min(q[0], X - x); q[1] = Math.min(q[1], Y - y); q[2] = Math.min(q[2], Z - z); q[3] = Math.max(q[3], X + x); q[4] = Math.max(q[4], Y + y); q[5] = Math.max(q[5], Z + z); }
       for (let k = 0; k < 3; k++) { Q[k] = Math.min(Q[k], q[k]); Q[k + 3] = Math.max(Q[k + 3], q[k + 3]); }
     }
   },
@@ -97,8 +108,8 @@ export const Strike = {
   },
   pieces(v, o, d, start, best, H, b, body) {
     const B = v.boxes, F = v.from; for (let i = 0; i < B.length; i++) {
-      if (F[i] === 0 && !body) continue; const m = B[i], P = v.in[i]; if (!piece(o, d, m, P.kind > 2 ? P.aT.array[v.slots[i] * 2] : 0, start, best)) continue;
-      if (thin(m)) { if (F[i] && H.thin) H.thin.push(v,F[i],T0); continue; }
+      if (F[i] === 0 && !body) continue; const m = B[i], taper = taperAt(v,i); if (!piece(o, d, m, taper, start, best)) continue;
+      if (thin(m,taper)) { if (F[i] && H.thin) H.thin.push(v,F[i],T0); continue; }
       best = T0; H.v = v; H.id = -1; H.b = b; H.body = body; H.piece = F[i] || null;
     }
     H.limit = best;
