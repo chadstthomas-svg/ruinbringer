@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="Ruinbringer">
+  <rect width="48" height="48" rx="9" fill="#171419"/>
+  <path fill="#ff9745" d="M6 10h9v16h4V5h10v15h4v-9h9v29H6z"/>
+  <path d="M30 5 18 23h7l-9 20 18-23h-7l7-15z" fill="#171419"/>
+</svg>

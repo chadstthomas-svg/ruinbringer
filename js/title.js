@@ -72,7 +72,7 @@ export class Title {
   fit(w, h) { const c = this.G.camera, t = Math.tan(c.fov * Math.PI / 360); return Math.max(w / 2 / (t * c.aspect), h / 2 / t); }
   to(p) { this.phase = p; this.t = 0; this.onPhase && this.onPhase(); }
   // Any button moves it along: change, then fire, then skip ahead. Returns true when it is time for the menu.
-  press() { const p = this.phase, t = this.t; if (p === 'idle') this.rise(); else if (p === 'ready') this.begin(); else if (p === 'charge' || p === 'fire') { if (t > .5) this.reveal(); } else if (p !== 'rise' && t > .7) return true; return false; }
+  press() { const p = this.phase, t = this.t; if (p === 'idle') this.rise(); else if (p === 'ready') this.begin(); else if (p === 'charge' || p === 'fire') { if (t > .5) this.reveal(); } else if (p === 'reveal' || p === 'hold') return true; return false; }
   skip() { if (this.phase === 'reveal' || this.phase === 'hold') return this.t > .7; this.reveal(); return false; }
   rise() { this.to('rise'); this.G.player.transform(3); }
   begin() { const G = this.G; this.to('charge'); G.audio.roar(G.player.key, 1); G.player.roarT = 1; }
