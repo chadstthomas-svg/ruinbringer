@@ -397,14 +397,25 @@ export class World {
       if (p.st === 2) continue; const dx = p.x - c.x, dz = p.z - c.z, d2 = dx * dx + dz * dz + (c.y - p.y - 2) ** 2; if (d2 > r2) continue; if (p.st === 1 && p.v[1] > 4) continue;
       const d = Math.sqrt(dx * dx + dz * dz) + .5, f = (1.3 - Math.sqrt(d2) / r) * clamp(dmg * .5, 8, 46); p.st = 1; if (p.y === 0) p.y = this.height(p.x, p.z);
       p.v = [dx / d * f + (push ? push.x * .3 : 0), f * rand(.6, 1.2), dz / d * f + (push ? push.z * .3 : 0), rand(-5, 5), rand(-3, 3), rand(-5, 5)]; p.t = 0; this.killedProps = (this.killedProps || 0) + 1; if (p.opt.onHit) p.opt.onHit(p);
-      if (this.phys && p.opt.body) { p.st = 0; const h = p.h || this.body(p, false); if (!h || !h.on || (h.b.IsActive() && this.phys.vy(h) > 5)) continue; const k = (h.heavy || 1); this.phys.vel(h, p.v[0] / k, p.v[1] / k, p.v[2] / k, 4); }
+      if (this.phys && p.opt.body) {
+        const h = p.h || this.body(p, false);
+        // Keep the simple solver in charge when the Jolt prop budget is full.
+        if (h) {
+          p.st = 0;
+          if (!h.on || (h.b.IsActive() && this.phys.vy(h) > 5)) continue;
+          const k = h.heavy || 1; this.phys.vel(h, p.v[0] / k, p.v[1] / k, p.v[2] / k, 4);
+        }
+      }
       if (p.boom && this.fx && !p.burnt && dmg > 30 && Math.random() < .45) { p.burnt = true; this.fx.boom(_v2.set(p.x, p.y + 1, p.z), 5); if (p.mesh.instanceColor) { p.mesh.setColorAt(p.i, new THREE.Color(.035, .03, .028)); p.mesh.instanceColor.needsUpdate = true; } }
     }
   }
   stepProps(dt) {
     for (const p of this.props) {
       if (p.st !== 1) continue; p.t += dt; p.v[1] -= GRAV * 1.4 * dt; p.x += p.v[0] * dt; p.y += p.v[1] * dt; p.z += p.v[2] * dt; for (let k = 0; k < 3; k++) p.r[k] += p.v[k + 3] * dt;
-      const h = this.height(p.x, p.z) + .5; if (p.y < h) { p.y = h; if (p.v[1] < -5) { p.v[1] *= -.3; } else p.v[1] = 0; for (const k of [0, 2, 3, 4, 5]) p.v[k] *= .6; if (p.t > .4 && Math.abs(p.v[0]) + Math.abs(p.v[2]) < 1 && p.v[1] === 0) p.st = 0; }
+      // Props can launch from below the half-metre resting offset.
+      const ground = this.height(p.x, p.z), h = ground + .5;
+      if (p.v[1] <= 0 && p.y < h) { p.y = h; if (p.v[1] < -5) { p.v[1] *= -.3; } else p.v[1] = 0; for (const k of [0, 2, 3, 4, 5]) p.v[k] *= .6; if (p.t > .4 && Math.abs(p.v[0]) + Math.abs(p.v[2]) < 1 && p.v[1] === 0) p.st = 0; }
+      else if (p.y < ground) p.y = ground;
       _m.compose(_v.set(p.x, p.y, p.z), _q.setFromEuler(_e.set(...p.r)), _s.setScalar(p.s)); p.mesh.setMatrixAt(p.i, _m); p.mesh.instanceMatrix.needsUpdate = true;
     }
   }

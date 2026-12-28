@@ -75,7 +75,11 @@ if(uBreak.w>.0001){
     this.rts = []; this._p = new THREE.Vector4(); this._v = new THREE.Vector3(); this.exposure = 1;
   }
   size(w, h) {
-    this.w = w = Math.max(320, w | 0); this.h = h = Math.max(200, h | 0); this.rts.forEach(r => r.dispose()); const HF = { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false }, rt = (a, b, o = HF) => { const r = new THREE.WebGLRenderTarget(Math.max(1, a | 0), Math.max(1, b | 0), o); this.rts.push(r); return r; };
+    w = Math.max(320, w | 0); h = Math.max(200, h | 0);
+    if (this.rts.length && w === this.w && h === this.h && !!this.aoT === !!this.q.ao && this.sc.samples === (this.q.msaa ?? 0)) return;
+    this.w = w; this.h = h;
+    this.rts.forEach(r => r.dispose()); this.rts.length = 0;
+    const HF = { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false }, rt = (a, b, o = HF) => { const r = new THREE.WebGLRenderTarget(Math.max(1, a | 0), Math.max(1, b | 0), o); this.rts.push(r); return r; };
     this.sc = rt(w, h, { type: THREE.HalfFloatType, samples: this.q.msaa }); this.sc.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
     this.fx = rt(w * .5, h * .5); this.aoT = this.q.ao ? rt(w * .5, h * .5, { depthBuffer: false }) : null; this.full = rt(w, h); this.ldr = rt(w, h, { depthBuffer: false }); this.bl = []; let a = w / 2, b = h / 2; for (let i = 0; i < 6 && b > 6; i++) { this.bl.push(rt(a, b)); a /= 2; b /= 2; }
   }

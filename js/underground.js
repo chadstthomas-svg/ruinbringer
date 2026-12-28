@@ -6,6 +6,9 @@ import { HALF, GN, PITCH, plainMaterial, floodMaterial } from './materials.js';
 import { paintGeo, bx, merge } from './models.js';
 
 const T = HALF * 2 / GN, SL = 8, NS = HALF * 2 / SL, _a = V3(), _b = V3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), Y = V3(0, 1, 0), _s = V3(1, 1, 1);
+// Bound the simulation independently of camera and preset. Dry vents never evict
+// hydraulic outlets, whose highest previous budget was 14 continuous jet forces.
+const SOURCE_LIMIT = 14; // per group (flowing or dry)
 
 // ---------- flood water ----------
 // Water depth on the ground grid. Flow runs between neighbouring cells, driven by the height of the surface.
@@ -60,6 +63,7 @@ function pipeGeo(t, len) {
 export class Under {
   constructor(W, sc, r, q) {
     this.W = W; this.flow = new Flow(W); this.group = new THREE.Group(); W.group.add(this.group); this.leaks = []; this.fuse = []; this.stats = { breaks: 0 }; this.boom = null; this.fluid = sc.fluid || (W.kind === 'alien' ? 'ichor' : 'water'); this.queue = []; this.max = q.phys > 200 ? 14 : 9;
+    this.emitters = [];
     this.nets = NETS[W.kind].map(t => {
       const lines = []; for (let i = -7; i <= 6; i++) { const road = i * PITCH + PITCH / 2, l = (t.mid ? i * PITCH : road) + t.off; if (Math.abs(l) < 620 && !(t.step && (i & 1))) lines.push(l); } const pick = a => t.few ? [...a].sort(() => r() - .5).slice(0, t.few) : a;
       const n = { ...t, ax: [pick(lines), pick(lines)], st: null, vis: new Map(), free: [], n: 0, piece: 0 }; n.st = n.ax.map(a => new Uint8Array(a.length * NS));
@@ -103,7 +107,34 @@ export class Under {
     }
     if (n.k === 'water') this.blowCovers(ax ? (first + .5) * SL - HALF : l, ax ? l : (first + .5) * SL - HALF, 78, 3);
   }
-  leak(o) { o.t = 0; o.f = 0; o.push = 0; if (this.leaks.length >= this.max) { let b = 0, bs = -1; const c = this.cam || o; this.leaks.forEach((q, i) => { const s = Math.hypot(q.x - c.x, q.z - c.z) * (q.rate ? 1 : 2.2) + q.t * 6; if (s > bs) { bs = s; b = i; } }); this.leaks.splice(b, 1); } this.leaks.push(o); }
+  leak(o) {
+    let count = 0, oldest = -1;
+    for (let i = 0; i < this.leaks.length; i++) {
+      const q = this.leaks[i];
+      if (!!q.rate !== !!o.rate) continue;
+      count++;
+      if (oldest < 0 || q.t > this.leaks[oldest].t) oldest = i;
+    }
+    if (count >= SOURCE_LIMIT) this.leaks.splice(oldest, 1);
+    o.t = 0; o.f = 0; o.push = 0; this.leaks.push(o);
+  }
+  // Reconsider nearby sprays each frame. The choice affects visuals only.
+  selectEmitters(dt) {
+    const list = this.emitters, c = this.cam;
+    list.length = 0;
+    for (const l of this.leaks) {
+      l.show = false;
+      l.distance = c ? Math.hypot(l.x - c.x, l.z - c.z) : 0;
+      if (!this.W.fx || l.distance > 520 || l.t + dt > l.life) continue;
+      l.priority = l.distance * (l.rate ? 1 : 2.2) + l.t * 6;
+      list.push(l);
+    }
+    if (list.length > this.max) {
+      list.sort((a, b) => a.priority - b.priority);
+      list.length = this.max;
+    }
+    for (const l of list) l.show = true;
+  }
   // Pressure blows manhole covers off and the street starts to flood.
   blowCovers(x, z, r, max, kind = 'geyser') {
     const l = this.covers.filter(p => !p.blown && Math.hypot(p.x - x, p.z - z) < r && Math.hypot(p.x - x, p.z - z) > 4).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, max);
@@ -123,11 +154,15 @@ export class Under {
       f.s += f.dir * 2; f.left--; f.t = rand(.16, .3);
     }
     let loud = 0; const c = this.cam, wc = this.spray || [.6, .66, .7];
+    this.selectEmitters(dt);
     for (let i = this.leaks.length - 1; i >= 0; i--) {
-      const l = this.leaks[i]; l.t += dt; const p = clamp((l.life - l.t) / 6) * Math.min(1, l.t * 3 + .3), g = W.height(l.x, l.z), y = Math.max(l.y, g + .2); if (l.t > l.life) { this.leaks.splice(i, 1); continue; } const near = c ? Math.hypot(l.x - c.x, l.z - c.z) : 0; l.f += dt * p;
-      if (l.rate) { this.flow.add(l.x + l.dx * 3, l.z + l.dz * 3, l.rate * p * dt); loud = Math.max(loud, p * clamp(1 - near / 420)); }
+      const l = this.leaks[i]; l.t += dt; const p = clamp((l.life - l.t) / 6) * Math.min(1, l.t * 3 + .3), g = W.height(l.x, l.z), y = Math.max(l.y, g + .2); if (l.t > l.life) { this.leaks.splice(i, 1); continue; }
+      if (l.rate) { this.flow.add(l.x + l.dx * 3, l.z + l.dz * 3, l.rate * p * dt); loud = Math.max(loud, p * clamp(1 - l.distance / 420)); }
       l.push -= dt; const up = l.k === 'geyser' ? 30 : l.k === 'hydrant' ? 17 : 0; if (l.push < 0 && W.phys && (up || l.k === 'water')) { l.push = .12; W.phys.kick(_a.set(l.x + l.dx * 4, y + 1, l.z + l.dz * 4), up ? 3.4 : 6, up * .5 || 5, up ? null : _b.set(l.dx * 26, 6, l.dz * 26)); }
-      if (!fx || near > 520) continue; const lava = this.fluid === 'lava', gl = this.fluid === 'ichor';
+      // Discard hidden spray time. Returning to a leak must not replay old particles.
+      if (!l.show) { l.f = 0; continue; }
+      l.f += Math.min(dt, .05) * p;
+      const lava = this.fluid === 'lava', gl = this.fluid === 'ichor';
       if (l.rate) { // jets: white streaks and spray, or glowing droplets
         const step = l.k === 'water' ? .035 : .045; while (l.f > step) {
           l.f -= step; const s = l.k === 'hydrant' ? .5 : 1, vx = up ? rand(-3.5, 3.5) * s : l.dx * rand(9, 19) + rand(-2, 2), vy = up ? up * rand(.8, 1.1) : rand(5, 13), vz = up ? rand(-3.5, 3.5) * s : l.dz * rand(9, 19) + rand(-2, 2);

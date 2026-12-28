@@ -1,0 +1,45 @@
+// Run from the tests folder or give the absolute path of a trusted game checkout.
+import {fileURLToPath} from 'node:url';
+import {dirname,resolve} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import assert from 'node:assert/strict';
+const dir=dirname(fileURLToPath(import.meta.url)),game=resolve(process.argv[2] || resolve(dir,'../..'));
+function run(test) {
+ const output=execFileSync(process.execPath,[resolve(dir,test+'.mjs'),game],{cwd:dir,encoding:'utf8',maxBuffer:16*1024*1024});
+ return JSON.parse(output);
+}
+const pool=run('Pool and resize');
+assert.equal(pool.pool.length,9);assert.equal(pool.resize.length,2);
+console.log('PASS  Mass and inertia match newly created Jolt bodies. Render targets stay bounded.');
+const debris=run('Debris trials');
+assert.equal(debris.pool.length,121);assert.equal(debris.remaining,0);
+for(const r of debris.pool)assert(Math.abs(r.ratio-1)<.001);
+for(const r of debris.mass)assert(Math.abs(r.newBody-r.reused)<.001);
+console.log('PASS  121 slab calls and five convex samples. No bodies left after disposal.');
+const vehicle=run('Vehicle probes');
+for(const hz of [30,56,57,60,120]){
+ const r=vehicle.rates.find(a=>a.hz===hz&&a.solver==='simple');
+ assert(r&&r.peakY>16&&r.peakY<18,'Fallback car at '+hz+' Hz');
+}
+for(const r of vehicle.rates.filter(a=>a.solver==='jolt'))assert(r.peakY>19&&r.peakY<21);
+const limit=run('Prop budget').results;
+for(const r of limit){
+ assert.deepEqual(r.halfSecond.coords,r.halfSecond.mesh);
+ assert(r.halfSecond.coords[1]>10);
+ assert.equal(r.bodiesAtEnd,r.bodiesIncludingGround);
+ assert.equal(r.killedProps,1);
+}
+const full=limit.find(r=>r.full);
+assert.equal(full.bodiesAtEnd,11000);assert.equal(full.hasBody,false);
+assert.equal(full.start.simpleActive,true);assert.equal(full.sevenSeconds.simpleActive,false);
+console.log('PASS  Vehicle takeoff, healthy Jolt launches and the real 11,000-body prop limit.');
+const parked=run('Terrain Jolt').parked.filter(r=>!r.wake);
+assert.equal(parked.length,24);
+for(const r of parked){
+ assert.equal(r.first.active,r.d>0);
+ assert(Math.abs(r.later.origin-r.later.ground)<.7,r.k+' gap at depth '+r.d);
+}
+console.log('PASS  24 parking checks across six models, including flat controls.');
+const water=run('Check leak budgets');
+assert.equal(water.controls.length+water.overflow.length+water.onReturn.length,48);
+console.log('PASS  48 leak cases across camera distance, quality, visibility, overflow and expiry.');

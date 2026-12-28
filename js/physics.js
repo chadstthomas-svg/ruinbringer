@@ -46,7 +46,14 @@ export class Phys {
     const d = this.W.pd; if (!d || --this.gt > 0) return; this.gt = 2; this.W.pd = null; const B = 5, i0 = Math.max(0, Math.floor(d[0] / B) * B), j0 = Math.max(0, Math.floor(d[1] / B) * B), w = Math.min(GN, (Math.floor(d[2] / B) + 1) * B) - i0, h = Math.min(GN, (Math.floor(d[3] / B) + 1) * B) - j0, g = this.W.gd; if (w <= 0 || h <= 0) return; // a crater past the edge of the map
     if (this.buf.size() < w * h) this.buf.resize(w * h); const a = new Float32Array(J.HEAPF32.buffer, J.getPointer(this.buf.data()), w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) a[j * w + i] = clamp(g[((j + j0) * GN + i + i0) * 4], -59, 99);
     this.hf.SetHeights(i0, j0, w, h, this.buf.data(), w, jolt.GetTempAllocator()); V.Set(0, 0, 0); I.NotifyShapeChanged(this.gid, V, false, J.EActivation_DontActivate);
-    const x0 = i0 * T - HALF, x1 = x0 + w * T, z0 = j0 * T - HALF, z1 = z0 + h * T; for (const k of this.list) if (k.on && !k.b.IsActive() && k.x > x0 && k.x < x1 && k.z > z0 && k.z < z1 && Math.abs(k.y - this.W.height(k.x, k.z)) > .8 + k.half && this.awake < this.cap * 1.6) { I.ActivateBody(k.id); this.awake++; }
+    const x0 = i0 * T - HALF, x1 = x0 + w * T, z0 = j0 * T - HALF, z1 = z0 + h * T;
+    for (const k of this.list) {
+      if (this.awake >= this.cap * 1.6) break;
+      if (!k.on || k.x <= x0 || k.x >= x1 || k.z <= z0 || k.z >= z1 || k.b.IsActive()) continue;
+      // Car origins are at road level, with about 0.1 m clearance under the collision box.
+      const gap = Math.abs(k.y - this.W.height(k.x, k.z));
+      if (gap > (k.prop?.opt?.body?.k === 'car' ? .25 : .8 + k.half)) { I.ActivateBody(k.id); this.awake++; }
+    }
   }
   // ---------- buildings ----------
   wall(v) { this.pend.add(v); v.pt = 0; }
@@ -73,7 +80,24 @@ export class Phys {
     c.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia; c.mMassPropertiesOverride.mMass = o.mass || 1; const b = I.CreateBody(c); J.destroy(c); const h = { b, id: b.GetID(), on: true, x, y, z, half: .5, buoy: .4, sx: 1, sy: 1, sz: 1, age: 0, ...o }; I.AddBody(h.id, o.asleep ? J.EActivation_DontActivate : J.EActivation_Activate); this.list.push(h); if (!o.asleep) this.awake++; return h;
   }
   // Give an old piece a new life somewhere else.
-  reuse(h, shape, x, y, z, rot, mass) { if (h.shape !== shape) { I.SetShape(h.id, shape, true, J.EActivation_DontActivate); h.shape = shape; } P.Set(x, y, z); Q.Set(rot.x, rot.y, rot.z, rot.w); I.SetPositionAndRotation(h.id, P, Q, J.EActivation_Activate); h.x = x; h.y = y; h.z = z; h.age = 0; if (!h.on) { h.on = true; I.AddBody(h.id, J.EActivation_Activate); } this.awake++; }
+  reuse(h, shape, x, y, z, rot, mass) {
+    const previous = Number.isFinite(h.mass) && h.mass > 0 ? h.mass : 1;
+    const target = Number.isFinite(mass) && mass > 0 ? mass : previous;
+    const shapeChanged = h.shape !== shape;
+    if (shapeChanged) {
+      I.SetShape(h.id, shape, true, J.EActivation_DontActivate);
+      h.shape = shape;
+    }
+    // SetShape recomputes mass and inertia from density, even at the same target mass.
+    if (shapeChanged || target !== h.mass) h.b.GetMotionProperties().ScaleToMass(target);
+    h.mass = target;
+    P.Set(x, y, z);
+    Q.Set(rot.x, rot.y, rot.z, rot.w);
+    I.SetPositionAndRotation(h.id, P, Q, J.EActivation_Activate);
+    h.x = x; h.y = y; h.z = z; h.age = 0;
+    if (!h.on) { h.on = true; I.AddBody(h.id, J.EActivation_Activate); }
+    this.awake++;
+  }
   vel(h, x, y, z, a = 0) { V.Set(x, y, z); V2.Set(rand(-a, a), rand(-a, a), rand(-a, a)); I.SetLinearAndAngularVelocity(h.id, V, V2); if (!h.b.IsActive()) { I.ActivateBody(h.id); this.awake++; } }
   push(h, x, y, z) { if (!h.b.IsActive()) { if (this.awake > this.cap * 1.6) return; I.ActivateBody(h.id); this.awake++; } V.Set(x, y, z); I.AddLinearVelocity(h.id, V); }
   // Blast wave: throws everything loose inside a sphere outwards.

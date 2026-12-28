@@ -1,0 +1,19 @@
+# Ruinbringer destruction regressions
+
+Run from this directory with Node 26.15.0. The tests use the actual game modules and local copies of the same Three and Jolt versions used by the browser. They run in separate processes. The checkout under test must be trusted.
+
+```sh
+npm install --no-save --no-package-lock --ignore-scripts three@0.186.1 jolt-physics@1.0.0
+node verify.mjs
+```
+
+Pass a different game root as the first argument to verify.mjs to check another build. Set RUIN_JOLT_FILE to an absolute path to jolt-physics.wasm-compat.js if using a separate installation. Only the test directory needs Node packages. No changes to the game import map are required.
+
+| Handoff | What the gate checks |
+| --- | --- |
+| 06, 69 | Render target lifetimes, quality changes, reused box mass and inertia, recycled slab and hull mass |
+| 70 | Launch near ground, both sides of the 56–57 Hz cutoff, normal Jolt and the real body limit |
+| 71 | Parking on flat and freshly cut ground, six stock models, no explosion |
+| 76, 77 | Active flood sources and requested jet forces vs visible sprays, overload and hidden particle time |
+
+Each named probe also takes a checkout path and writes JSON. Pass --record after the checkout path to Pool and resize.mjs to measure an older build without requiring a pass. The wall and military observations in the probes are diagnostics for other open issues. Debris mass uses Jolt inverse mass, and the box inertia comparison uses Jolt's inverse inertia diagonal. Renderer disposal is counted through Three events without a GPU. The leak tests run real flow updates with counters for kicks and FX. This suite does not certify mission scores, GPU speed or the visual quality of a collapse.
