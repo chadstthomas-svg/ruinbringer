@@ -231,14 +231,12 @@ export function groundMaterial(tex, kind, plan) {
   m.onBeforeCompile = sh => {
     share(sh, ['uTime', 'tNoise', 'uHeat', 'uHeatV', 'uHeatOn', 'uNight', 'uWet', 'tC', 'tD', 'tW', 'uLava', 'uDeep', 'uNatS', 'uLine']); sh.uniforms.tG = { value: tex }; if (plan) sh.uniforms.tS = { value: plan };
     sh.vertexShader = patch(sh.vertexShader, {
-      common: '#include <common>\nuniform sampler2D tG;varying vec3 vWP;vec4 gs(vec2 p){vec2 u=p/' + (HALF * 2).toFixed(1) + '+.5;return texture2D(tG,u);}',
-      beginnormal_vertex: `vec3 objectNormal=vec3(0.,1.,0.);vec2 gp=position.xz;bool inM=max(abs(gp.x),abs(gp.y))<${(HALF - 5).toFixed(1)};
-        if(inM){float e=4.;objectNormal=normalize(vec3(gs(gp-vec2(e,0.)).r-gs(gp+vec2(e,0.)).r,2.*e,gs(gp-vec2(0.,e)).r-gs(gp+vec2(0.,e)).r));}`,
-      begin_vertex: 'vec3 transformed=position;if(inM)transformed.y=gs(gp).r;vWP=transformed;',
+      common: '#include <common>\nattribute float cut;varying float vCut;varying vec3 vWP;',
+      begin_vertex: '#include <begin_vertex>\nvWP=transformed;vCut=cut;',
     });
     sh.fragmentShader = patch(sh.fragmentShader, {
       common: `#include <common>
-        uniform sampler2D tG,tW;varying vec3 vWP;uniform float uNight,uWet,uLava,uDeep,uNatS;uniform vec3 uLine;uniform vec4 uCov;${GLSL.common}${GLSL.heat}${SURF_GLSL}
+        uniform sampler2D tG,tW;varying vec3 vWP;varying float vCut;uniform float uNight,uWet,uLava,uDeep,uNatS;uniform vec3 uLine;uniform vec4 uCov;${GLSL.common}${GLSL.heat}${SURF_GLSL}
         #ifdef PLAN
         uniform sampler2D tS;
         #endif
@@ -305,9 +303,36 @@ export function groundMaterial(tex, kind, plan) {
             vec3 rc=vec3(.12,.09,.13);
           #endif
           vec4 d1=texture2D(tNoise,p*.045+.3),d2=texture2D(tNoise,p*.12);// cut ground: a shell of broken paving, then soil, then bedrock, read across the slope so steep walls do not smear
-          vec3 wn=normalize(cross(dFdx(vWP),dFdy(vWP)));float base=${kind===0?'0.':'min(G.r,0.)*0.'},dk=smoothstep(-.7,-1.7,vWP.y+(b.g-.5)*.8),stone=smoothstep(-5.5,-9.,vWP.y+(b.r-.5)*5.);vec2 qv=abs(wn.y)>.62?p:abs(wn.x)>abs(wn.z)?vWP.zy:vWP.xy;
-          Surf Q=Surf(vec3(.2),.9,vec2(0.),1.);if(rb>.004||dk>0.)Q=surfLod(dk<.5?S_RUBBLE:stone>.5?S_ROCK:S_SOIL,qv*(dk<.5?.09:.115),px*.045);if(dk>=.5){rb=1.;F_=qv;}if(dk>=.5)Q.c=mix(vec3(dot(Q.c,vec3(.3,.6,.1))),Q.c,.6);vec3 rcol=dk>=.5?Q.c*mix(vec3(1.),rc*3.2,.2)*(stone>.5?.75:1.1)*(.6+.6*d2.r)*mix(.55,1.,Q.ao)*(.75+.35*sin(vWP.y*1.7+b.r*6.)*.5+.12):rc*tone(Q,S_RUBBLE)*(.7+.5*d2.r)*(.75+.25*smoothstep(0.,.22,d1.b));S_=mix(S_,Q.n,rb);E_*=1.-rb;
+          // Depth below this patch of original terrain, including elevated roads.
+          vec3 wn=normalize(cross(dFdx(vWP),dFdy(vWP)));
+          float dk=smoothstep(.55,1.65,vCut+(b.g-.5)*.7),stone=smoothstep(5.5,9.,vCut+(b.r-.5)*4.);
+          float disturbed=smoothstep(.035,.48,abs(vCut));
+          float lip=disturbed*(1.-dk)*(.55+.45*(1.-abs(wn.y)));
+          rb=max(rb,disturbed);
+          vec2 qv=abs(wn.y)>.62?p:abs(wn.x)>abs(wn.z)?vWP.zy:vWP.xy;
+          // Use the local surface on the lip. Heavy structural rubble can
+          // still cover a natural surface after a building lands on it.
+          #if KIND==0
+            float crust=S_RUBBLE;
+          #elif KIND==2
+            float crust=S_CHITIN;
+          #else
+            float crust=G.b>.65?S_RUBBLE:S_ROCK;
+          #endif
+          Surf Q=Surf(vec3(.2),.9,vec2(0.),1.);
+          if(rb>.004||dk>0.)Q=surfLod(dk<.5?crust:stone>.5?S_ROCK:S_SOIL,qv*(dk<.5?.09:.115),px*.045);
+          vec3 rcol;
+          if(dk>=.5){
+            rb=1.;F_=qv;
+            Q.c=mix(vec3(dot(Q.c,vec3(.3,.6,.1))),Q.c,.6);
+            rcol=Q.c*mix(vec3(1.),rc*3.2,.2)*(stone>.5?.75:1.1)*(.6+.6*d2.r)
+              *mix(.55,1.,Q.ao)*(.87+.175*sin(vWP.y*1.7+b.r*6.));
+          }else rcol=rc*tone(Q,crust)*(.7+.5*d2.r)*(.75+.25*smoothstep(0.,.22,d1.b));
+          S_=mix(S_,Q.n,rb);E_*=1.-rb;
           C_=mix(C_,rcol,rb);B_=mix(B_,(d1.b*.8+d2.b*.2)*near,rb);R_=mix(R_,.95,rb);
+          // Hairline breaks stop at the disturbed edge, including on painted crossings.
+          float fissure=abs(d1.g+.22*d2.r-.61);
+          C_*=1.-.65*lip*near*(1.-smoothstep(.008,.03+fwidth(fissure),fissure));
           C_=mix(C_,vec3(.02,.018,.016),clamp(G.g*(.6+.7*b.r),0.,.93)*(1.-dk*.55));
           { float mg=smoothstep(uDeep+4.,uDeep-3.,vWP.y+(b.r-.5)*4.);if(mg>0.){float fl=nz(p*.02+uTime*vec2(.004,.003),px*.014).b,f2=nz(p*.06-uTime*.006,px*.04).b;float cr=smoothstep(.35,.75,b.r*.6+d2.g*.45);float hc=(smoothstep(.26,.0,fl)*.8+smoothstep(.2,.0,f2)*.45)*mix(1.,.12,cr)+smoothstep(.3,.12,b.r)*.6;float wq=(gu.x>0.&&gu.x<1.&&gu.y>0.&&gu.y<1.)?texture2D(tW,gu).r:0.;hc*=1.-.93*smoothstep(.05,.8,wq);C_=mix(C_,vec3(.022,.017,.015)*(.6+d2.r),mg);R_=mix(R_,.95,mg);E_+=mg*(vec3(1.,.13,.015)*(.06+hc*4.5)+vec3(1.,.6,.2)*hc*hc*6.);} }
           { vec4 w4=(gu.x>0.&&gu.x<1.&&gu.y>0.&&gu.y<1.)?texture2D(tW,gu):vec4(0.);float wk=clamp(w4.a,0.,1.)*(1.-uCov.w*.4);C_*=1.-.5*wk;R_=mix(R_,.16,wk*.85);S_*=1.-.6*wk; }

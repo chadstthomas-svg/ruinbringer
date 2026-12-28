@@ -102,6 +102,16 @@ export class Fighter {
   }
   dist() { return this.pos.distanceTo(this.G.camera.position); }
   sync(dt) { this.body.group.position.copy(this.pos); this.body.group.rotation.y = this.yaw; }
+  get grounded() { return !this.air && !this.fling && !this.seized && !this.dash && (!this.plan.hover || this.dead); }
+  // A shove or blast can move the fighter or the ground after its animation tick.
+  refreshGround() {
+    if (!this.grounded) return;
+    const W = this.G.world, group = this.body.group;
+    this.pos.y = W.height(this.pos.x, this.pos.z);
+    if (!W.gdirty && group.position.equals(this.pos) && group.rotation.y === this.yaw) return;
+    this.sync(0);
+    this.body.plant(W, true);
+  }
   update(dt, I) {
     const G = this.G, W = G.world, P = this.plan, fx = G.fx, gy = W.height(this.pos.x, this.pos.z); this.aim = I.aim; I = stepTech(this, dt, I); this.sinceHit += dt; this.hitT = Math.max(0, this.hitT - dt * 3); this.stag = Math.max(0, this.stag - dt * 1.8); this.roarT = Math.max(0, this.roarT - dt); this.novaCd = Math.max(0, this.novaCd - dt); this.dashCd = Math.max(0, this.dashCd - dt);
     if (this.morph) { this.morphing(dt); I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, meleeHold: false, nova: false, rage: false, run: false, deep: false }; } const rawI = I; if (I.nova && !this.dead && !this.morph && this.burstCd <= 0 && this.energy >= 25 && (this.fling && this.fling.t > .12 || this.seized || this.stag >= .5) && !G.over) { this.burst(); I = { ...I, nova: false }; } const act = !this.dead && this.stag < .5; const rawUp = I.up; if (this.fling || this.dash || this.rush || this.grab) I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, meleeHold: false, nova: false, rage: false, run: false, deep: false }; if (this.dash) this.dashing(dt); if (this.dead) I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, nova: false, rage: false, run: false };
@@ -116,14 +126,23 @@ export class Fighter {
     if (this.fling) this.fly(dt, { up: rawUp }); else { this.tilt = damp(this.tilt, this.rush ? P.fly ? 1.05 : .32 : 0, this.rush ? 12 : 7, dt); this.body.group.rotation.z = damp(this.body.group.rotation.z, 0, 8, dt); } const flung = !!this.fling;
     const busy = this.beam || this.charge > .15 || this.bomb > 0 || this.deep > 0 || this.wind > .1 || powering, sp = (this.air && P.fly ? (I.run ? P.air * 1.55 : P.air) : (I.run ? P.run : P.speed)) * (busy ? .32 : 1) * (this.rageT > 0 ? 1.25 : 1) * this.slow * (this.stag > 0 ? .4 : 1), tx = I.mx * sp, tz = I.mz * sp, k = this.air && !P.fly ? .8 : this.air ? 3.2 : 4.5;
     if (!flung) { this.vel.x = damp(this.vel.x, tx, k, dt); this.vel.z = damp(this.vel.z, tz, k, dt); } this.slow = damp(this.slow, 1, 3, dt);
-    const base = gy + (this.dead ? 0 : P.hover || 0);
     if (flung) { /* fly() moves it */ } else if (P.fly) {
       if (I.up && !this.air) { this.air = true; this.vel.y = 30; fx.ring(_a.set(this.pos.x, gy, this.pos.z), 8, 20, 50, 9); G.audio.whoosh(); }
       if (this.air) { const want = this.dead ? -60 : I.up ? 48 : I.down ? -62 : 0; this.vel.y = damp(this.vel.y, want, 4, dt); if (this.pos.y > 190 && this.vel.y > 0) this.vel.y *= .8; }
     } else if (I.up && !this.air && act && !busy) { this.air = true; this.vel.y = 56; this.pos.y += .5; fx.ring(_a.set(this.pos.x, gy, this.pos.z), 10, 26, 60, 11); W.crater(this.pos.x, this.pos.z, 12, 1.6); G.audio.thud(1); G.shake(.8); }
     if (this.air && !P.fly && !flung) this.vel.y -= 36 * dt;
     if (!flung) this.pos.addScaledVector(this.vel, dt); const lim = 612; this.pos.x = clamp(this.pos.x, -lim, lim); this.pos.z = clamp(this.pos.z, -lim, lim);
-    if (flung) { /* no landing yet */ } else if (this.air) { if (this.pos.y <= base) { const v = -this.vel.y; this.pos.y = base; if (!P.hover || this.dead) { this.air = false; } this.vel.y = Math.max(0, this.vel.y); if (v > 30 && !P.hover) this.land(v); } } else this.pos.y = damp(this.pos.y, base, 14, dt);
+    const base = W.height(this.pos.x, this.pos.z) + (this.dead ? 0 : P.hover || 0);
+    if (!flung && this.air && this.pos.y <= base) {
+      const v = -this.vel.y;
+      this.pos.y = base;
+      if (!P.hover || this.dead) this.air = false;
+      this.vel.y = Math.max(0, this.vel.y);
+      if (v > 30 && !P.hover) {
+        this.land(v);
+        this.pos.y = W.height(this.pos.x, this.pos.z);
+      }
+    } else if (!flung && !this.air) this.pos.y = this.grounded ? base : damp(this.pos.y, base, 14, dt);
 
     // facing
     const ax = I.aim.x - this.pos.x, az = I.aim.z - this.pos.z, ay = Math.atan2(ax, az), sv = Math.hypot(this.vel.x, this.vel.z), face = this.tech?.active ? Math.atan2(this.tech.active.dir.x,this.tech.active.dir.z) : busy || I.fire || this.meleeT > 0 || I.lock ? ay : (Math.hypot(I.mx, I.mz) > .1 ? Math.atan2(this.vel.x, this.vel.z) : this.yaw);
@@ -164,7 +183,7 @@ export class Fighter {
     if(this.morph){const m=this.morph; if(m.grown)for(let j=m.first;j<this.body.extras.length;j++){const e=this.body.extras[j];e.material.userData.grow.value=growAt(m.t)} u.uChg.value=Math.max(u.uChg.value,(quiet?.1:.27)*Math.sin(Math.PI*m.t)**2); }
     this.sync(dt); const c = this.center(_a), h = Math.hypot(ax, az); const fwd = (this.vel.x * Math.sin(this.yaw) + this.vel.z * Math.cos(this.yaw)) / 90;
     this.body.group.rotation.x = damp(this.body.group.rotation.x, this.air && P.fly ? clamp(fwd, -.4, 1) * .55 : 0, 5, dt); if (Math.abs(this.tilt) > .02) this.body.group.rotation.x = this.tilt; this.body.group.rotation.order = 'YXZ';
-    this.body.animate(dt, { tech:this.tech?.active, morph:this.morph, time: G.time + (this.ai ? 7 : 0), move: this.move, run: this.runA, air: this.air, fwd, turn: this.turn, aimYaw: wrapAngle(ay - this.yaw), aimPitch: Math.atan2(I.aim.y - c.y, h), charge: this.charge, charging: this.charge > 0, firing: !!this.beam, power: powering, bomb: this.bomb > 0 || this.deep > .02, melee: this.meleeT, mv: this.mv, wind: this.wind, grab: !!this.grab, rush: !!this.rush, side: this.side, stomp: this.stompT, stag: this.stag, roar: this.roarT, dead: this.dead });
+    this.body.animate(dt, { tech:this.tech?.active, morph:this.morph, time: G.time + (this.ai ? 7 : 0), move: this.move, run: this.runA, air: this.air, fwd, turn: this.turn, aimYaw: wrapAngle(ay - this.yaw), aimPitch: Math.atan2(I.aim.y - c.y, h), charge: this.charge, charging: this.charge > 0, firing: !!this.beam, power: powering, bomb: this.bomb > 0 || this.deep > .02, melee: this.meleeT, mv: this.mv, wind: this.wind, grab: !!this.grab, rush: !!this.rush, side: this.side, stomp: this.stompT, stag: this.stag, roar: this.roarT, dead: this.dead }, this.grounded ? W : null);
     if (this.tech) paintSkill(this, dt);
   }
   step(f, sv) {

@@ -74,6 +74,18 @@ console.log('PASS  102 flight paths including wing clearance, fresh breaches and
 const tanks=run('tank-gate');
 assert.equal(tanks.passed,26);assert.deepEqual(tanks.failures,[]);
 console.log('PASS  26 track, gravity, fragment, water, kill credit, wreck pool and beam cover checks.');
+const mesh=run('ground-mesh-gate');
+assert.equal(mesh.passed,39);assert.equal(mesh.points,39597);
+console.log('PASS  39 terrain checks with 39,597 mesh raycasts, seam topology and near/far quality changes.');
+const ground=run('ground-jolt-gate');
+assert.equal(ground.passed,20);assert.equal(ground.points,25767);assert.equal(ground.remaining,0);
+console.log('PASS  20 height field cases with 25,767 Jolt rays, including consecutive cuts at 30, 60 and 120 Hz.');
+const support=run('ground-contact-gate');
+assert.equal(support.passed,33);assert.equal(support.failed,0);
+console.log('PASS  33 grounded pose, landing, track suspension, wheel support and parking cases.');
+const soil=run('ground-soil-gate');
+assert.equal(soil.passed,10);
+console.log('PASS  10 raised rim, shared normal, excavation limit, scorch and fallback vehicle cases.');
 const water=run('Check leak budgets');
 assert.equal(water.controls.length+water.overflow.length+water.onReturn.length,48);
 console.log('PASS  48 leak cases across camera distance, quality, visibility, overflow and expiry.');

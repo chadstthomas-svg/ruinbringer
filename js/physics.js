@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { clamp, rand } from './util.js';
 import { HALF, GN } from './materials.js';
-import { blastVehicle, roadProp } from './vehicles.js';
+import { blastVehicle, roadProp, lostSupport } from './vehicles.js';
 
 const URL_ = 'https://cdn.jsdelivr.net/npm/jolt-physics@1.0.0/dist/jolt-physics.wasm-compat.js';
 let J = null, jolt = null, ps = null, I = null, job = null, V, V2, P, Q, Q0, N0;
@@ -76,19 +76,21 @@ export class Phys {
     const s = new J.HeightFieldShapeSettings(); s.mOffset = new J.Vec3(-HALF + T / 2, 0, -HALF + T / 2); s.mScale = new J.Vec3(T, 1, T); s.mSampleCount = GN; s.mBlockSize = 5; s.mMinHeightValue = -60; s.mMaxHeightValue = 100; s.mBitsPerSample = 8;
     s.mHeightSamples.resize(GN * GN); const a = new Float32Array(J.HEAPF32.buffer, J.getPointer(s.mHeightSamples.data()), GN * GN), g = this.W.gd; for (let i = 0; i < GN * GN; i++) a[i] = clamp(g[i * 4], -59, 99);
     const r = s.Create(), sh = r.Get(); sh.AddRef(); this.hf = J.castObject(sh, J.HeightFieldShape); this.hfs = sh; const c = new J.BodyCreationSettings(sh, new J.RVec3(0, 0, 0), Q0, J.EMotionType_Static, ST); c.mFriction = .9;
-    this.gb = I.CreateBody(c); this.gid = this.gb.GetID(); I.AddBody(this.gid, J.EActivation_DontActivate); J.destroy(c); J.destroy(s); this.buf = new J.ArrayFloat(); this.gt = 0;
+    this.gb = I.CreateBody(c); this.gid = this.gb.GetID(); I.AddBody(this.gid, J.EActivation_DontActivate); J.destroy(c); J.destroy(s); this.buf = new J.ArrayFloat();
   }
   dig() { // push changed ground heights into Jolt, in whole blocks
-    const d = this.W.pd; if (!d || --this.gt > 0) return; this.gt = 2; this.W.pd = null; const B = 5, i0 = Math.max(0, Math.floor(d[0] / B) * B), j0 = Math.max(0, Math.floor(d[1] / B) * B), w = Math.min(GN, (Math.floor(d[2] / B) + 1) * B) - i0, h = Math.min(GN, (Math.floor(d[3] / B) + 1) * B) - j0, g = this.W.gd; if (w <= 0 || h <= 0) return; // a crater past the edge of the map
+    const d = this.W.pd; if (!d) return; this.W.pd = null; const B = 5, i0 = Math.max(0, Math.floor(d[0] / B) * B), j0 = Math.max(0, Math.floor(d[1] / B) * B), w = Math.min(GN, (Math.floor(d[2] / B) + 1) * B) - i0, h = Math.min(GN, (Math.floor(d[3] / B) + 1) * B) - j0, g = this.W.gd; if (w <= 0 || h <= 0) return; // a crater past the edge of the map
     if (this.buf.size() < w * h) this.buf.resize(w * h); const a = new Float32Array(J.HEAPF32.buffer, J.getPointer(this.buf.data()), w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) a[j * w + i] = clamp(g[((j + j0) * GN + i + i0) * 4], -59, 99);
     this.hf.SetHeights(i0, j0, w, h, this.buf.data(), w, jolt.GetTempAllocator()); V.Set(0, 0, 0); I.NotifyShapeChanged(this.gid, V, false, J.EActivation_DontActivate);
     const x0 = i0 * T - HALF, x1 = x0 + w * T, z0 = j0 * T - HALF, z1 = z0 + h * T;
     for (const k of this.list) {
       if (this.awake >= this.cap * 1.6) break;
-      if (!k.on || k.x <= x0 || k.x >= x1 || k.z <= z0 || k.z >= z1 || k.b.IsActive()) continue;
-      // Car origins are at road level, with about 0.1 m clearance under the collision box.
-      const gap = Math.abs(k.y - this.W.height(k.x, k.z));
-      if (gap > (k.prop?.opt?.body?.k === 'car' ? .25 : .8 + k.half)) { I.ActivateBody(k.id); this.awake++; }
+      const body = k.prop?.opt?.body, car = body?.k === 'car';
+      const reach = car ? (body.w+body.l)*.5*k.prop.s + T : 0;
+      if (!k.on || k.x < x0-reach || k.x > x1+reach || k.z < z0-reach || k.z > z1+reach || k.b.IsActive()) continue;
+      const wake = car ? lostSupport(this.W,k.prop,k.x,k.y,k.z,k.b.GetRotation())
+        : Math.abs(k.y-this.W.height(k.x,k.z)) > .8+k.half;
+      if (wake) { I.ActivateBody(k.id); this.awake++; }
     }
   }
   // ---------- buildings ----------
@@ -203,7 +205,23 @@ export class Phys {
   }
   drop(f) { const k = f.kin; if (!k || k.w !== this) return; for (const b of k.b) { this.kin.splice(this.kin.indexOf(b), 1); I.RemoveBody(b.GetID()); I.DestroyBody(b.GetID()); } f.kin = null; const i = this.fs.indexOf(f); if (i >= 0) this.fs.splice(i, 1); }
   fs = [];
-  feet(dt) { for (const f of [...this.fs]) { { const d = Math.abs(f.kin.s / (f.sc || 1) - 1); if (d > .04 || d && !f.morph) this.titan(f); /* while it grows, new solids only every few percent */ } const k = f.kin, s = f.sc || 1; Q.Set(0, Math.sin(f.yaw / 2), 0, Math.cos(f.yaw / 2)); ['footL', 'footR'].forEach((n, i) => { f.body.point(n, 0, 0, 3, _p); P.Set(_p.x, Math.max(_p.y, f.pos.y) + .5 * s * (f.ratio || 1), _p.z); I.MoveKinematic(k.b[i].GetID(), P, Q, dt); }); P.Set(f.pos.x, f.pos.y + f.plan.h * .58, f.pos.z); I.MoveKinematic(k.b[2].GetID(), P, Q, dt); } }
+  feet(dt) {
+    for (const f of [...this.fs]) {
+      const s = f.sc || 1, d = Math.abs(f.kin.s/s-1);
+      if (d > .04 || d && !f.morph) this.titan(f);
+      const k = f.kin, ratio = f.ratio || 1;
+      Q.Set(0, Math.sin(f.yaw/2), 0, Math.cos(f.yaw/2));
+      for (let i = 0; i < 2; i++) {
+        f.body.point(i ? 'footR' : 'footL', 0, 0, 3, _p);
+        // While transforming, use the half-height of the last installed box.
+        const floor = f.grounded ? this.W.height(_p.x,_p.z) + 3*k.s*ratio : -Infinity;
+        P.Set(_p.x, Math.max(floor, Math.max(_p.y, f.pos.y) + .5*s*ratio), _p.z);
+        I.MoveKinematic(k.b[i].GetID(), P, Q, dt);
+      }
+      P.Set(f.pos.x, f.pos.y + f.plan.h*.58, f.pos.z);
+      I.MoveKinematic(k.b[2].GetID(), P, Q, dt);
+    }
+  }
   // ---------- each frame ----------
   step(dt) {
     if (dt <= 0) return; const t0 = performance.now(), W = this.W, wet = W.under && W.under.flow.wet; this.dig(); this.walls(); this.feet(dt); let n = 0;

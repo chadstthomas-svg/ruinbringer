@@ -1,11 +1,11 @@
 // The destructible world. Buildings are grids of cells; intact ones draw as a single box.
 // When cells die, supports are re-checked and unsupported parts break away, topple and crush what they hit.
 import * as THREE from 'three';
-import { clamp, lerp, rand, hash3, V3 } from './util.js';
+import { clamp, rand, hash3, V3 } from './util.js';
 import { Herd, Sight } from './crowd.js';
 import { Phys, joltReady } from './physics.js';
 import { contacts, collideSections, land, wake } from './collapse.js';
-import { blastVehicle, axleFloor, roadProp, rotateVehicle } from './vehicles.js';
+import { blastVehicle, axleFloor, roadProp, rotateVehicle, lostSupport } from './vehicles.js';
 import { Strike } from './strike.js';
 import { STYLE, HALF, GN, buildingMaterial, buildingDepth, skinDepth, orgDepth, leafDepth, plainMaterial } from './materials.js';
 
@@ -81,7 +81,8 @@ export class World {
   get high() { return this.pools.reduce((n, p) => n + p.high, 0); }
   pool(v) { if (v.pools) return v.pools; const i = Math.floor(v.x / REG), k = Math.floor(v.z / REG), key = i + ',' + k; let p = this.regions.get(key); if (!p) { const at = (s, kinds) => { const a = Math.floor(v.x / s), b = Math.floor(v.z / s), id = kinds[0] + ':' + s + ':' + a + ',' + b; let q = this.wide.get(id); if (!q) this.wide.set(id, q = kinds.map(t => new Pool(this, t, (a + .5) * s, (b + .5) * s, s))); return q; }, out = Math.max(Math.abs(v.x), Math.abs(v.z)) > CORE, [w, sk] = at(out ? WIDE : REG, [0, 3]), [a, b] = at(REG, [1, 2]); this.regions.set(key, p = [w, a, b, sk]); } for (const q of p) q.reach(v.y + v.H + 12); return v.pools = p; }
   // Skip small detail that would be under a pixel or two at this distance.
-  cull(cam, P, renderer) {
+  cull(cam, P, renderer, fighters) {
+    this.terrain?.focus(P?.pos, cam.position, fighters);
     if (this.sight.look(cam, P)) for (const h of this.herds) h.cull(this.sight); else for (const h of this.herds) if (h.dirty) h.cull(this.sight);
     for (const p of this.pools) { const D = Math.hypot(p.cx - cam.position.x, p.cz - cam.position.z) - p.half; if (p.kind > 2) { p.mesh.visible = p.high > 0; p.mesh.castShadow = D < 275; continue; } if (p.kind) { p.mesh.visible = D < this.fine * (p.kind > 1 ? .5 : 1); p.mesh.castShadow = D < (p.kind > 1 ? 30 : 90); } }
   }
@@ -99,8 +100,13 @@ export class World {
 
   // ---------- ground ----------
   height(x, z) {
-    const u = clamp((x + HALF) / TEX - .5, 0, GN - 1.001), v = clamp((z + HALF) / TEX - .5, 0, GN - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, d = this.gd, o = (j * GN + i) * 4;
-    return lerp(lerp(d[o], d[o + 4], a), lerp(d[o + GN * 4], d[o + GN * 4 + 4], a), b);
+    // Jolt joins the low-index corner to its opposite. Bilinear interpolation
+    // rounds this crease away, most visibly at a steep crater rim.
+    const u = clamp((x + HALF) / TEX - .5, 0, GN-1), v = clamp((z + HALF) / TEX - .5, 0, GN-1);
+    const i = Math.min(u | 0, GN-2), j = Math.min(v | 0, GN-2), a = u-i, b = v-j;
+    const d = this.gd, o = (j*GN+i)*4, h = d[o], f = d[o+GN*4+4];
+    if (a >= b) return h + a*(d[o+4]-h) + b*(f-d[o+4]);
+    return h + b*(d[o+GN*4]-h) + a*(f-d[o+GN*4]);
   }
   sea(x) { return this.coast && x > 434; }
   // How deep is the water here, and which way does it run? Sea and flooded streets alike.
@@ -116,31 +122,69 @@ export class World {
     const sh = b.k === 'car' ? F.carShape(b.w * s, b.h * s, b.l * s) : b.k === 'tube' ? F.tube(b.r * s, b.h * s, b.ax) : F.carShape(+(b.w * s).toFixed(1), +(b.h * s).toFixed(1), +(b.l * s).toFixed(1));
     return p.h = F.add(sh, p.x, p.y + (b.up || 0) * s, p.z, _q, { mesh: p.mesh, i: p.i, sx: s, sy: s, sz: s, half: b.h * s * .5, buoy: b.buoy ?? .5, mass: b.m * s * s * s, heavy: b.heavy || 1, asleep, prop: p, friction: b.fr ?? .7 });
   }
-  paint(x, z, r, fn) {
+  paint(x, z, r, fn, relief = true) {
     const i0 = Math.max(0, Math.floor((x - r + HALF) / TEX)), i1 = Math.min(GN - 1, Math.ceil((x + r + HALF) / TEX)), j0 = Math.max(0, Math.floor((z - r + HALF) / TEX)), j1 = Math.min(GN - 1, Math.ceil((z + r + HALF) / TEX));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const dx = (i + .5) * TEX - HALF - x, dz = (j + .5) * TEX - HALF - z, d = Math.hypot(dx, dz) / r; if (d < 1) fn((j * GN + i) * 4, d, i, j);
     }
-    this.soil(i0, j0, i1, j1);
+    if (relief) this.soil(i0, j0, i1, j1);
+    else this.gdirty = true;
   }
-  soil(i0, j0, i1, j1) { this.gdirty = true; const d = this.pd; if (!d) this.pd = [i0, j0, i1, j1]; else { d[0] = Math.min(d[0], i0); d[1] = Math.min(d[1], j0); d[2] = Math.max(d[2], i1); d[3] = Math.max(d[3], j1); } }
+  soil(i0, j0, i1, j1) {
+    if (i0 > i1 || j0 > j1) return;
+    this.gdirty = true;
+    this.terrain?.mark(i0,j0,i1,j1);
+    const d = this.pd;
+    if (!d) this.pd = [i0, j0, i1, j1];
+    else {
+      d[0] = Math.min(d[0], i0); d[1] = Math.min(d[1], j0);
+      d[2] = Math.max(d[2], i1); d[3] = Math.max(d[3], j1);
+    }
+  }
+  originalGround() {
+    if (!this.initialGround) {
+      this.initialGround = new Float32Array(GN*GN);
+      for (let n = 0; n < this.initialGround.length; n++) this.initialGround[n] = this.gd[n*4];
+    }
+    return this.initialGround;
+  }
   // Dig a bowl. floor: how far down this kind of blow can reach.
   crater(x, z, r, depth, floor = -10.5) {
-    const g = this.gd; if (this.sea(x)) return;
+    const g = this.gd; if (this.sea(x) || !(r > 0 && depth > 0)) return;
+    const rim = [], original = this.originalGround();
+    let removed = 0, requested = 0, deposit = 0;
     let i0 = GN, j0 = GN, i1 = -1, j1 = -1;
     this.paint(x, z, r * 1.7, (o, d0, i, j) => {
       const before = g[o];
       const d = d0 * 1.7, n = hash3(i, j, 3);
-      if (d < 1) g[o] = Math.min(g[o], Math.max(g[o] - depth * (1 - d * d) * (.75 + n * .5), floor - n * 1.5)); else g[o] = Math.min(g[o] + depth * .22 * (1.7 - d) * n, 9);
+      if (d < 1) {
+        const cut = depth * (1 - d*d) * (.75 + n*.5);
+        g[o] = Math.min(before, Math.max(before-cut, floor-n*1.5, -59));
+        requested += cut;
+        removed += before-g[o];
+      } else {
+        const amount = depth * .22 * (1.7-d) * n;
+        rim.push(o,amount);
+        deposit += amount;
+      }
       if (g[o] < before) {
         i0 = Math.min(i, i0); i1 = Math.max(i, i1); j0 = Math.min(j, j0); j1 = Math.max(j, j1);
       }
       g[o + 1] = Math.min(1, g[o + 1] + (1.7 - d) * .55); g[o + 2] = Math.min(1, g[o + 2] + (d > .6 ? .45 : .15) * n);
     });
+    // Only a fraction of removed soil falls back onto the lip. Reaching the
+    // floor stops the berm growing. A deposit never cuts down a hillside.
+    const share = removed && deposit ? Math.min(1, removed/requested, .25*removed/deposit) : 0;
+    for (let k = 0; k < rim.length && share; k += 2) {
+      const o = rim[k], initial = original[o/4];
+      const limit = Math.min(99, Math.max(0,initial)+9);
+      g[o] = Math.max(g[o],Math.min(limit,g[o]+rim[k+1]*share));
+      this.gmax = Math.max(this.gmax,g[o]);
+    }
     if (i1 >= 0) this.undermine(i0, j0, i1, j1);
     if (this.under && depth > 1.2) this.under.dig(x, z, r, depth);
   }
-  scorch(x, z, r, a) { const g = this.gd; this.paint(x, z, r, (o, d) => { g[o + 1] = Math.min(1, g[o + 1] + a * (1 - d)); }); }
+  scorch(x, z, r, a) { const g = this.gd; this.paint(x, z, r, (o, d) => { g[o + 1] = Math.min(1, g[o + 1] + a * (1 - d)); }, false); }
   rubble(x, z, amt) {
     const i = Math.floor((x + HALF) / TEX + rand(-.8, .8)), j = Math.floor((z + HALF) / TEX + rand(-.8, .8)); if (i < 1 || j < 1 || i >= GN - 1 || j >= GN - 1) return;
     const o = (j * GN + i) * 4, g = this.gd; if (g[o] < 11) g[o] += amt * rand(.5, 1.5); g[o + 2] = Math.min(1, g[o + 2] + .3);
@@ -629,8 +673,18 @@ export class World {
       if (p.boom && this.fx && !p.burnt && dmg > 30 && Math.random() < .45) { p.burnt = true; this.fx.boom(_v2.set(p.x, p.y + 1, p.z), 5); if (p.mesh.instanceColor) { p.mesh.setColorAt(p.i, new THREE.Color(.035, .03, .028)); p.mesh.instanceColor.needsUpdate = true; } }
     }
   }
-  stepProps(dt) {
+  stepProps(dt, edits) {
     for (const p of this.props) {
+      // The lightweight solver also handles cars over Jolt's body budget.
+      // Wake them from their last displayed pose without granting hit credit.
+      if (edits && !p.h && p.st === 0 && p.opt.body?.k === 'car') {
+        const i = (p.x+HALF)/TEX-.5, j = (p.z+HALF)/TEX-.5;
+        const pad = 1 + (p.opt.body.w+p.opt.body.l)*p.s*.5/TEX;
+        if (i < edits[0]-pad || i > edits[2]+pad || j < edits[1]-pad || j > edits[3]+pad) continue;
+        const y = p.mesh.instanceMatrix.array[16*p.i+13];
+        if (!lostSupport(this,p,p.x,y,p.z)) continue;
+        p.y = y; p.t = 0; p.v = [0,0,0,0,0,0]; p.st = 1;
+      }
       if (p.st !== 1) continue; p.t += dt; p.v[1] -= GRAV * 1.4 * dt; p.x += p.v[0] * dt; p.y += p.v[1] * dt; p.z += p.v[2] * dt;
       if (roadProp(p)) rotateVehicle(p,dt);
       else for (let k = 0; k < 3; k++) p.r[k] += p.v[k + 3] * dt;
@@ -649,12 +703,18 @@ export class World {
     collideSections(this);
     for (let i = this.bodies.length - 1; i >= 0; i--) if (!this.finishBody(this.bodies[i])) this.bodies.splice(i, 1);
     this.stepFalls(dt);
-    if (this.under) this.under.update(dt); if (this.phys) this.phys.step(dt); this.stepDebris(dt); this.stepProps(dt); this.flush();
+    if (this.under) this.under.update(dt);
+    const edits = this.pd;
+    if (this.phys) this.phys.step(dt);
+    else this.pd = null;
+    this.stepDebris(dt);
+    this.stepProps(dt, edits);
+    this.flush();
   }
   flush() {
     for (const p of this.pools) p.flush();
-    if (this.gdirty) { this.gtex.needsUpdate = true; this.gdirty = false; }
+    if (this.gdirty) { this.terrain?.flush(); this.gtex.needsUpdate = true; this.gdirty = false; }
   }
-  dispose() { this.pendingFalls.length = 0; if (this.phys) { this.phys.dispose(); this.phys = null; } if (this.under) this.under.dispose(); for (const h of this.herds) h.dispose(); if (this.streets) this.streets.dispose(); this.scene.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (o.dispose) o.dispose(); }); this.gtex.dispose(); }
+  dispose() { this.pendingFalls.length = 0; if (this.phys) { this.phys.dispose(); this.phys = null; } if (this.under) this.under.dispose(); for (const h of this.herds) h.dispose(); if (this.streets) this.streets.dispose(); this.scene.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); if (o.dispose) o.dispose(); }); this.gtex.dispose(); this.plan?.dispose(); }
 }
 Object.assign(World.prototype, Strike);

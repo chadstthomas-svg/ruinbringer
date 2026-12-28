@@ -9,6 +9,50 @@ import { BONES, PAR, PLANS, FORMS, geometry, growth, levels } from './titans.js'
 import { U, GLSL, clamp, damp, lerp, V3 } from './util.js';
 export { BONES, PLANS, FORMS };
 
+// Solve the uphill leg in hip space. Keep the animated knee plane, both bone
+// lengths and the foot's orientation. A very high ledge supports just one foot.
+const upper = V3(), lower = V3(), axis = V3(), bend = V3(), goal = V3(), knee = V3();
+const turn = new THREE.Quaternion(), shinBefore = new THREE.Quaternion(), shinAfter = new THREE.Quaternion();
+function flexLeg(b, side, rise, scale) {
+  const leg = b['leg' + side], shin = b['shin' + side], foot = b['foot' + side];
+  rise = Math.min(rise, .35 * (leg.matrixWorld.elements[13] - foot.matrixWorld.elements[13]));
+  if (rise < .0001) return 0;
+  shinBefore.multiplyQuaternions(leg.quaternion, shin.quaternion);
+  upper.copy(shin.position).applyQuaternion(leg.quaternion);
+  lower.copy(foot.position).applyQuaternion(shinBefore);
+  goal.addVectors(upper, lower);
+  axis.copy(goal).normalize();
+  bend.copy(upper).addScaledVector(axis, -upper.dot(axis));
+  if (bend.lengthSq() < 1e-6) bend.set(0, 0, 1);
+  b.hips.getWorldQuaternion(turn).invert();
+  goal.add(axis.set(0, rise / scale, 0).applyQuaternion(turn));
+  const d = goal.length(), a = upper.length(), c = lower.length();
+  if (d <= Math.abs(a - c) || d >= a + c) return 0;
+  axis.copy(goal).divideScalar(d);
+  bend.addScaledVector(axis, -bend.dot(axis)).normalize();
+  if (!bend.lengthSq()) return 0;
+  const along = (a * a - c * c + d * d) / (2 * d);
+  knee.copy(axis).multiplyScalar(along).addScaledVector(bend, Math.sqrt(Math.max(0, a * a - along * along)));
+  shinAfter.setFromUnitVectors(lower.normalize(), goal.sub(knee).normalize()).multiply(shinBefore);
+  leg.quaternion.premultiply(turn.setFromUnitVectors(upper.normalize(), knee.normalize()));
+  shin.quaternion.copy(leg.quaternion).invert().multiply(shinAfter);
+  foot.quaternion.premultiply(turn.copy(shinAfter).invert().multiply(shinBefore));
+  return rise;
+}
+
+// Sample the toe pad across its width, in the animated foot's heading. Limit
+// ankle pitch at abrupt lips, and release the correction as the foot swings up.
+function pitchFoot(world, foot, scale, ground, clearance) {
+  const weight = clamp(1 - clearance / (3 * scale));
+  if (!weight) return;
+  const m = foot.matrixWorld.elements, d = Math.hypot(m[8], m[10]);
+  if (d < scale * .5) return;
+  const dx = m[8] / d, dz = m[10] / d, reach = 10.5 * scale, width = 3 * scale;
+  const x = m[12] + dx * reach, z = m[14] + dz * reach;
+  const toe = Math.max(world.height(x, z), world.height(x + dz * width, z - dx * width), world.height(x - dz * width, z + dx * width));
+  foot.rotateX(-clamp(Math.atan2(toe - ground, reach), -.3, .58) * weight);
+}
+
 export class Body {
   constructor(key, tint) {
     const plan = this.plan = PLANS[key]; this.u = { uCol: { value: new THREE.Color(tint ?? plan.col) }, uChg: { value: 0 }, uAura: { value: 0 }, uHit: { value: 0 }, uCrack: { value: plan.crack || 0 }, uSkin: { value: new THREE.Color(1, 1, 1) }, uGrow: { value: 0 } }; this.key = key; this.form = 0; this.extras = [];
@@ -72,7 +116,7 @@ vec3 N=normalize(objectNormal);float k=uP*(1.1+4.6*vF*vF);transformed+=N*k+vec3(
   setForm(n) { for (let i = this.form + 1; i <= n; i++) { const F = FORMS[this.key][i]; if (!F.add) continue; const e = new THREE.SkinnedMesh(castLayer(this.key, i), this.skinMat(true)); e.castShadow = true; this.level(e); this.mesh.add(e); e.bind(this.mesh.skeleton, this.mesh.bindMatrix); this.extras.push(e); } this.form = n; }
   glowUp(dt, power) { const F = FORMS[this.key][this.form], u = this.u, k = 1 - Math.exp(-2.4 * dt); for (const e of this.extras) { const g = e.material.userData.grow; g.value = Math.min(1, g.value + dt * .75); } u.uCrack.value = lerp(u.uCrack.value, (this.plan.crack || 0) + F.ck * .55, k); const s = u.uSkin.value; s.r = lerp(s.r, F.skin[0], k); s.g = lerp(s.g, F.skin[1], k); s.b = lerp(s.b, F.skin[2], k); this.au.uP.value = damp(this.au.uP.value, power, 5, dt); this.aura.visible = this.au.uP.value > .03; }
   // s: what the fighter is doing. Sets target joint angles; the joints ease towards them.
-  animate(dt, s) {
+  animate(dt, s, world) {
     const T = this.t, p = this.plan, S = Math.sin, C = Math.cos, tm = s.time, titan = !p.fly; for (const n of BONES) T[n].fill(0);
     const m = s.move, ph = this.phase, air = s.air, arms = (fn) => { fn('L', 1); fn('R', -1); };
     if (!air) {
@@ -101,8 +145,37 @@ vec3 N=normalize(objectNormal);float k=uP*(1.1+4.6*vF*vF);transformed+=N*k+vec3(
     if (s.rush) pose(T, POSES.ram[1], s.side, 1); if (s.wind > 0) pose(T, POSES.wind[1], s.side, clamp(s.wind * 5)); if (s.grab) pose(T, POSES.hold[1], s.side, 1); let spun = 0; if (s.melee > 0 && s.mv) { spun = act(T, s.mv, 1 - s.melee, s.side); if (titan && s.mv === 'spin') for (let i = 0; i < 7; i++) T['t' + i][1] = s.side * .16; }
     direct(this,s); if(s.tech)gesture(this,s); const sp = s.tech ? 30 : s.morph ? 18 : s.melee > 0 && s.mv || s.rush ? 24 : s.stomp > 0 || s.firing ? 15 : 8.5; for (const n of BONES) { const o = this.c[n], t = T[n]; for (let i = 0; i < 3; i++) o[i] = damp(o[i], t[i], sp, dt); this.b[n].rotation.set(o[0], o[1], o[2]); }
     this.b.hips.rotation.y += spun; this.b.hips.position.y = this.hipY + (air ? S(tm * 1.6) * .8 : 0);
-    // Keep the lowest foot planted on the ground whatever the pose.
-    this.mesh.updateMatrixWorld(true); const gy = this.group.matrixWorld.elements[13], sc = this.group.scale.y; let lf = 1e9; for (const f of ['footL', 'footR']) lf = Math.min(lf, (this.b[f].matrixWorld.elements[13] - gy) / sc); this.lift = damp(this.lift, air ? 0 : this.lift + (this.foot0 - lf) , 30, dt); this.lift = clamp(this.lift, -26, 8); this.mesh.position.y = this.lift; this.mesh.updateMatrixWorld(true);
+    if (!air && world) {
+      this.swing = s.stomp || s.melee || s.tech || s.rush || s.morph ? 1 : clamp(m * 4);
+      this.plant(world);
+    } else {
+      // Airborne poses and the standalone model viewer have no ground contact.
+      this.group.updateMatrixWorld(true);
+      const gy = this.group.matrixWorld.elements[13], sc = this.group.scale.y;
+      const lf = Math.min(this.b.footL.matrixWorld.elements[13], this.b.footR.matrixWorld.elements[13]);
+      this.lift = clamp(damp(this.lift, air ? 0 : this.lift + this.foot0 - (lf - gy) / sc, 30, dt), -26, 8);
+      this.mesh.position.set(0, this.lift, 0);
+      this.mesh.updateMatrixWorld(true);
+    }
+  }
+  plant(world, repeat = false) {
+    // Restore the animated pose before solving a second time after a late impact.
+    if (repeat) for (const n of ['legL', 'shinL', 'footL', 'legR', 'shinR', 'footR']) this.b[n].rotation.set(...this.c[n]);
+    this.mesh.position.set(0, 0, 0);
+    this.group.updateMatrixWorld(true);
+    const sc = this.group.scale.y, sole = this.foot0 * sc;
+    const L = this.b.footL.matrixWorld.elements, R = this.b.footR.matrixWorld.elements;
+    const gl = world.height(L[12], L[14]), gr = world.height(R[12], R[14]);
+    const l = gl + sole - L[13], r = gr + sole - R[13];
+    // Leave airborne stride and strike arcs intact while settling both feet at rest.
+    const swing = this.swing || 0, left = l + Math.max(0, L[13] - R[13]) * swing, right = r + Math.max(0, R[13] - L[13]) * swing;
+    const up = flexLeg(this.b, left > right ? 'L' : 'R', Math.abs(left - right), sc);
+    const lift = Math.max(Math.min(left, right), Math.max(l, r) - up);
+    pitchFoot(world, this.b.footL, sc, gl, lift + (left > right ? up : 0) - l);
+    pitchFoot(world, this.b.footR, sc, gr, lift + (left > right ? 0 : up) - r);
+    this.lift = lift / sc;
+    this.mesh.position.set(0, this.lift, 0).applyQuaternion(turn.copy(this.group.quaternion).invert());
+    this.mesh.updateMatrixWorld(true);
   }
   point(name, x, y, z, out) { return out.set(x, y, z).applyMatrix4(this.b[name].matrixWorld); }
   dispose() { clearAscent(this);this.aura.material.dispose(); this.extras.forEach(e => e.material.dispose()); this.mesh.material.dispose(); this.mesh.skeleton.dispose(); }

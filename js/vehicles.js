@@ -83,6 +83,20 @@ export function rotateVehicle(p,dt) {
   p.r[0]=angles.x; p.r[1]=angles.y; p.r[2]=angles.z;
 }
 
+// Sample both axles with the actual pitch, yaw and roll. A missing patch
+// under one wheel can leave the centre of the chassis fully supported.
+export function lostSupport(W, p, x, y, z, rotation) {
+  if (Math.abs(y-W.height(x,z)) > .25) return true;
+  if (rotation) rot.set(rotation.GetX(),rotation.GetY(),rotation.GetZ(),rotation.GetW());
+  else rot.setFromEuler(angles.set(...p.r));
+  const {w,l} = p.opt.body;
+  for (let n = 0; n < 4; n++) {
+    point.set((n&1 ? 1 : -1)*w*p.s*.39,0,(n&2 ? 1 : -1)*l*p.s*.31).applyQuaternion(rot);
+    if (Math.abs(y+point.y-W.height(x+point.x,z+point.z)) > .25) return true;
+  }
+  return false;
+}
+
 // A front axle can meet a curb before the mesh origin reaches it. Apply
 // an upward correction at the leading wheels while the car is near ground.
 export function axleFloor(W,p,ground,dt) {

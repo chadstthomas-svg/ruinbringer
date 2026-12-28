@@ -5,6 +5,7 @@ import { STYLE as S, HALF, GN, PITCH, groundMaterial, waterMaterial, mountainMat
 import { merge, CARS, carBody, busGeo, truckGeo, treeGeo, lampGeo, signalGeo, hydrantGeo, coverGeo, holeGeo, benchGeo, shardGeo, rockGeo } from './models.js';
 import { BIOMES } from './worlds.js';
 import { World, Volume, CX, CY, CZ } from './destruct.js';
+import { Terrain } from './terrain.js';
 import { KIT } from './real.js';
 import { LOOK, paintCity, hue } from './cities.js';
 import { SITES, raise, pitched } from './landmarks.js';
@@ -151,10 +152,13 @@ export function buildWorld(scene, sc, seed, q, renderer, real = {}) {
   place(W, extra, { bio, kind, seed });
 
   // ground: a fine grid for craters plus a wide apron to the horizon
-  const gm = groundMaterial(W.gtex, gk, RC ? (W.plan = RC.tex()) : null), TN = 5, tw = HALF * 2 / TN, seg = Math.round(q.ground / TN); for (let i = 0; i < TN; i++) for (let k = 0; k < TN; k++) { const x = (i + .5) * tw - HALF, z = (k + .5) * tw - HALF, g = new THREE.PlaneGeometry(tw, tw, seg, seg).rotateX(-Math.PI / 2).translate(x, 0, z), m = new THREE.Mesh(g, gm); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, -10, z), tw * .71 + 60); m.receiveShadow = true; W.group.add(m); }
+  const gm = groundMaterial(W.gtex, gk, RC ? (W.plan = RC.tex()) : null);
+  new Terrain(W, gm);
   const F = 4200, ap = (x0, z0, x1, z1, y) => { const a = new THREE.PlaneGeometry(x1 - x0, z1 - z0, 8, 8).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, y, (z0 + z1) / 2); a.deleteAttribute('uv'); return a; }, H = HALF, E = coast ? 436 : F, yy = -.25;
   const rim = [ap(-F, -F, -H, F, yy), ap(-H, -F, E, -H, yy), ap(-H, H, E, F, yy)]; if (!coast) rim.push(ap(H, -H, F, H, yy));
-  const ring = new THREE.Mesh(merge(rim), gm); ring.frustumCulled = false; W.group.add(ring);
+  const ring = new THREE.Mesh(merge(rim), gm);
+  ring.geometry.setAttribute('cut', new THREE.BufferAttribute(new Float32Array(ring.geometry.attributes.position.count), 1));
+  ring.frustumCulled = false; W.group.add(ring);
   const mh = kind === 'alien' ? 420 : bio ? bio.mount * (g0.peaks || 1) : kind === 'desert' ? 260 : 0;
   if (mh) { // a ring of ridges between the edge of the map and the sky
     const NA = L ? 340 : 260, NR = L ? 40 : 22, near = kind === 'city' ? 1750 : 1000, P = [], X = [], ox = r() * 50; for (let j = 0; j <= NR; j++) for (let i = 0; i < NA; i++) { const a = i / NA * 6.28319, R = lerp(near, 4300, (j / NR) ** 1.25), x = Math.cos(a) * R, z = Math.sin(a) * R, n = (f, k) => 1 - Math.abs(noise3(x * f + ox, k, z * f) * 2 - 1), t = clamp(L ? (R - near) / 900 : j / 5), h = (L ? relief(x, z, 24) ** 1.25 * (.82 + .3 * n(.0031, 5) ** 2 + .07 * n(.009, 9)) + n(.0013, 1) ** 2 * .22 * clamp((R - 2400) / 1500) : n(.0011, 1) ** 2 * .62 + n(.0027, 5) ** 2 * .27 + n(.008, 9) * .11) * mh * 1.5 * t * t * (3 - 2 * t) * (coast ? clamp((300 - x) / 900) : 1); P.push(x, h - 4, z); if (j < NR) { const b = (i + 1) % NA, o = j * NA; X.push(o + i, o + b, o + i + NA, o + b, o + b + NA, o + i + NA); } }
