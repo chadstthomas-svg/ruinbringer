@@ -1,0 +1,12 @@
+// Tiny static server for playing locally:  node serve.mjs  ->  http://localhost:5178
+import http from 'http'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
+const root = path.dirname(fileURLToPath(import.meta.url));
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
+http.createServer((q, r) => {
+  let p = path.normalize(path.join(root, decodeURIComponent(q.url.split('?')[0])));
+  if (!p.startsWith(root)) { r.writeHead(403); return r.end(); }
+  if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
+  if (!fs.existsSync(p)) { r.writeHead(404); return r.end('not found'); }
+  r.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' });
+  fs.createReadStream(p).pipe(r);
+}).listen(5178, '127.0.0.1', () => console.log('Ruinbringer: http://localhost:5178'));

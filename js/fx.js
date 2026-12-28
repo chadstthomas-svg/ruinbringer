@@ -1,0 +1,129 @@
+// Smoke, fire, sparks, beams, shockwaves, light flashes and rain. All drawn in one soft, half-size layer.
+import * as THREE from 'three';
+import { U, GLSL, HN, clamp, rand, lerp, V3 } from './util.js';
+
+const _v = V3(), _d = V3(), _q = new THREE.Quaternion(), Z = V3(0, 0, 1);
+const DEPTH = /* glsl */`uniform sampler2D tDepth;uniform vec2 uRes,uNF;float lin(float d){float z=d*2.-1.;return 2.*uNF.x*uNF.y/(uNF.y+uNF.x-z*(uNF.y-uNF.x));}
+  float sceneZ(){return lin(texture2D(tDepth,gl_FragCoord.xy/uRes).r);}`;
+
+export class FX {
+  constructor(q) {
+    this.scene = new THREE.Scene(); this.N = q.particles; const N = this.N; this.n = 0;
+    this.sh = { tDepth: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNF: { value: new THREE.Vector2(1, 6000) } };
+    // particle state
+    this.p = new Float32Array(N * 16); // x y z size | vx vy vz grow | life max drag lift | r g b kind
+    this.e = new Float32Array(N * 4); // rot spin seed alpha
+    this.order = new Uint16Array(N); this.dist = new Float32Array(N);
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+    const mk = (n, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; }; this.a0 = mk('i0', 4); this.a1 = mk('i1', 4); this.a2 = mk('i2', 4); this.a3 = mk('i3', 4); this.geo = g;
+    const u = { ...this.sh }; for (const k of ['uTime', 'tNoise', 'uSunDir', 'uSunCol', 'uHor', 'uAmb', 'uFog', 'uFogH']) u[k] = U[k];
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: u, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+      vertexShader: /* glsl */`attribute vec4 i0,i1,i2,i3;varying vec2 vU;varying vec4 vC,vM;varying vec3 vP,vRt,vUp;varying float vZ;
+        void main(){vU=position.xy;vC=i1;vM=vec4(i2.y,i2.z,i2.w,i2.x);vec3 r=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]),u=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
+          float c=cos(i2.x),s=sin(i2.x);vec2 q;
+          if(i2.y>1.5&&i2.y<2.5){vec3 v=i3.xyz;vec2 d=vec2(dot(v,r),dot(v,u));float l=length(d);d=l>.01?d/l:vec2(1.,0.);vec2 o=position.xy*vec2(i0.w+l*.022,i0.w);q=vec2(o.x*d.x-o.y*d.y,o.x*d.y+o.y*d.x);}
+          else q=vec2(position.x*c-position.y*s,position.x*s+position.y*c)*i0.w;
+          vRt=r*c+u*s;vUp=u*c-r*s;vec3 w=i0.xyz+r*q.x+u*q.y;vP=w;vec4 mv=viewMatrix*vec4(w,1.);vZ=-mv.z;gl_Position=projectionMatrix*mv;}`,
+      fragmentShader: /* glsl */`${GLSL.common}${GLSL.fog}${DEPTH}varying vec2 vU;varying vec4 vC,vM;varying vec3 vP,vRt,vUp;varying float vZ;
+        void main(){float r2=dot(vU,vU);if(r2>1.)discard;float dz=sceneZ()-vZ;if(dz<-1.)discard;float kind=vM.x,age=vM.y,seed=vM.z;
+          if(kind>1.5){float a=exp(-r2*(kind>2.5?3.2:4.))*(1.-r2);if(kind>2.5)a=a*a;a*=smoothstep(-1.,1.,dz);gl_FragColor=vec4(vC.rgb*a*vC.a,0.);return;}
+          vec2 uv=vU*.19+seed*vec2(7.3,3.1);float n=texture2D(tNoise,uv+age*.03).r*.62+texture2D(tNoise,uv*2.7-age*.05).g*.38;
+          float body=smoothstep(1.,.15,sqrt(r2)+(n-.5)*1.15);float a=body*smoothstep(0.,1.,body+.1);a*=vC.a*smoothstep(0.,1.,dz/9.)*smoothstep(3.,22.,vZ);if(a<.004)discard;
+          float z=sqrt(max(0.,1.-r2));vec2 b=vU*.85+(n-.5)*1.3;vec3 V=normalize(cameraPosition-vP),N=normalize(vRt*b.x+vUp*b.y+V*z*.8);
+          float l=clamp(dot(N,uSunDir)*.62+.38,0.,1.);l*=l;float bk=pow(max(0.,dot(-V,uSunDir)),6.)*(1.-a)*.7;
+          vec3 c=vC.rgb*(uSunCol*(l*.42+bk)+uAmb*(.85+.45*N.y))*(.62+.6*n);
+          vec3 em=vec3(0.);if(kind>.5){float h=clamp((1.-age*1.45)*1.25+(n-.5)*1.5,0.,1.);em=(vec3(1.,.2,.03)*smoothstep(.05,.45,h)*2.2+vec3(1.,.55,.14)*smoothstep(.35,.8,h)*4.5+vec3(1.,.85,.6)*smoothstep(.75,1.,h)*6.);c*=.35;}
+          vec3 d=vP-cameraPosition;float t=length(d);d/=t;float f=fogAmount(cameraPosition,d,t);c=mix(c,fogColor(d),f);
+          gl_FragColor=vec4((c+em*(1.-f))*a,a);}`,
+    });
+    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.scene.add(this.mesh);
+    this.beams = []; this.shocks = []; this.heatI = 0; this.lights = []; this.shake = 0; this.jobs = [];
+  }
+  addLights(scene) { for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffffff, 0, 420, 1.35); scene.add(l); this.lights.push({ l, t: 0, m: 1, i: 0 }); } }
+  flash(p, col, i, t = .35) { let b = this.lights[0]; for (const L of this.lights) if (L.t <= 0) { b = L; break; } else if (L.t < b.t) b = L; b.l.position.copy(p); b.l.position.y += 8; b.l.color.set(col); b.i = i; b.t = b.m = t; }
+  // kind 0 smoke, 1 fire turning to smoke, 2 spark streak, 3 glow
+  add(x, y, z, s, vx, vy, vz, grow, life, drag, lift, r, g, b, a, kind) {
+    let i; if (this.n < this.N) i = this.n++; else i = (Math.random() * this.N) | 0; const o = i * 16, p = this.p; p[o] = x; p[o + 1] = y; p[o + 2] = z; p[o + 3] = s; p[o + 4] = vx; p[o + 5] = vy; p[o + 6] = vz; p[o + 7] = grow; p[o + 8] = 0; p[o + 9] = life; p[o + 10] = drag; p[o + 11] = lift; p[o + 12] = r; p[o + 13] = g; p[o + 14] = b; p[o + 15] = kind;
+    const q = i * 4; this.e[q] = rand(6.28); this.e[q + 1] = rand(-.25, .25); this.e[q + 2] = Math.random(); this.e[q + 3] = a;
+  }
+  dustCol = [.42, .385, .34];
+  dust(p, s, n = 1, sp = 6, a = .62) { const c = this.dustCol; for (let i = 0; i < n; i++) { const t = rand(.75, 1.15); this.add(p.x + rand(-s, s) * .3, p.y + rand(-1, 3), p.z + rand(-s, s) * .3, s * rand(.6, 1), rand(-sp, sp), rand(.2, 1) * sp * .5, rand(-sp, sp), s * .32, rand(2.6, 6), .9, .5, c[0] * t, c[1] * t, c[2] * t, a, 0); } }
+  smoke(p, s, n = 1, dark = .12, life = 5) { for (let i = 0; i < n; i++) { const t = dark * rand(.7, 1.3); this.add(p.x + rand(-s, s) * .4, p.y, p.z + rand(-s, s) * .4, s * rand(.5, 1), rand(-2, 2), rand(5, 12), rand(-2, 2), s * .4, life * rand(.7, 1.2), .3, 1.5, t, t * .95, t * .9, .6, 0); } }
+  fire(p, s, n, sp = 12) { for (let i = 0; i < n; i++) this.add(p.x + rand(-s, s) * .4, p.y + rand(-s, s) * .3, p.z + rand(-s, s) * .4, s * rand(.45, .95), rand(-sp, sp), rand(0, sp), rand(-sp, sp), s * .55, rand(1, 2.3), 1.7, 3, .13, .12, .11, .9, 1); }
+  sparks(p, n, sp, c = [1, .55, .18], s = .55) { for (let i = 0; i < n; i++) { const a = rand(6.28), u = rand(-.2, 1), k = Math.sqrt(Math.max(0, 1 - u * u)), v = sp * rand(.3, 1); this.add(p.x, p.y, p.z, s * rand(.5, 1.2), Math.cos(a) * k * v, u * v, Math.sin(a) * k * v, 0, rand(.4, 1.5), .5, -22, c[0] * 7, c[1] * 7, c[2] * 7, 1, 2); } }
+  glow(p, s, c, life = .1, a = 1) { this.add(p.x, p.y, p.z, s, 0, 0, 0, 0, life, 0, 0, c.r, c.g, c.b, a, 3); }
+  glass(p, push) { for (let i = 0; i < 3; i++) this.add(p.x + rand(-3, 3), p.y + rand(-2, 2), p.z + rand(-3, 3), .32, rand(-12, 12), rand(-2, 8), rand(-12, 12), 0, rand(1, 2.4), .2, -24, 1.4, 1.7, 2, .8, 2); }
+  heat(p, r, h = 1, c = 1) {
+    const H = U.uHeat.value, V = U.uHeatV.value; for (let i = 0; i < HN; i++) if (V[i].x > .3 && _v.set(H[i].x, H[i].y, H[i].z).distanceTo(p) < H[i].w * .6) { H[i].w = Math.max(H[i].w, r); V[i].x = Math.max(V[i].x, h); V[i].y = Math.max(V[i].y, c); return; }
+    const i = this.heatI = (this.heatI + 1) % HN; H[i].set(p.x, p.y, p.z, r); V[i].set(h, c);
+  }
+  shock(p, size, str = 1, dur = .7) { if (this.shocks.length > 3) this.shocks.shift(); this.shocks.push({ p: p.clone(), size, str, t: 0, dur }); }
+  boom(p, r) { this.fire(p, r, r > 12 ? 9 : 4, r * 1.3); this.sparks(p, Math.min(26, 5 + r), 18 + r * 2.2); this.smoke(p, r * .9, r > 9 ? 3 : 1, .1); this.flash(p, 0xff9040, 90 * r, .3); this.onBoom && this.onBoom(p, r); }
+  ring(p, r, n = 26, sp = 55, s = 12) { const c = this.dustCol; for (let i = 0; i < n; i++) { const a = i / n * 6.283 + rand(.2), t = rand(.75, 1.1), v = sp * rand(.8, 1.1); this.add(p.x + Math.cos(a) * r, p.y + rand(1, 3), p.z + Math.sin(a) * r, s * rand(.6, 1), Math.cos(a) * v, rand(1, 6), Math.sin(a) * v, s * .5, rand(1.6, 3.4), 1.7, .3, c[0] * t, c[1] * t, c[2] * t, .55, 0); } }
+
+  // ---------- beams ----------
+  beam(color) {
+    const u = { uTime: U.uTime, tNoise: U.tNoise, ...this.sh, uCol: { value: new THREE.Color(color) }, uLen: { value: 1 }, uR: { value: 1 }, uPow: { value: 1 }, uLay: { value: 0 } };
+    const g = new THREE.CylinderGeometry(1, 1, 1, 28, 40, true).rotateX(Math.PI / 2).translate(0, 0, .5), grp = new THREE.Group();
+    for (let l = 0; l < 3; l++) {
+      const m = new THREE.ShaderMaterial({
+        uniforms: { ...u, uLay: { value: l } }, transparent: true, depthTest: false, depthWrite: false, side: THREE.FrontSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: l === 0 ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: l === 0 ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor,
+        vertexShader: /* glsl */`uniform float uTime,uLen,uR,uLay;varying vec3 vN,vV;varying vec2 vU;varying float vZ;
+          void main(){float z=position.z*uLen,a=atan(position.y,position.x);float r=uR*(uLay<.5?.52:uLay<1.5?1.:1.75);r*=1.+.12*sin(z*.09-uTime*34.+a*2.)+.07*sin(z*.31-uTime*61.+a*3.);r*=smoothstep(-.4,1.,z/(uR*3.));r*=1.+.35*smoothstep(uLen-uR*5.,uLen,z);
+            vec4 w=modelMatrix*vec4(position.xy*r,z,1.);vN=normalize(mat3(modelMatrix)*vec3(position.xy,0.));vV=cameraPosition-w.xyz;vU=vec2(a/6.2832,z);vec4 mv=viewMatrix*w;vZ=-mv.z;gl_Position=projectionMatrix*mv;}`,
+        fragmentShader: /* glsl */`${GLSL.common}${DEPTH}uniform vec3 uCol;uniform float uPow,uLay,uR,uLen;varying vec3 vN,vV;varying vec2 vU;varying float vZ;
+          void main(){float dz=sceneZ()-vZ;if(dz<-1.5)discard;float f=abs(dot(normalize(vN),normalize(vV)));float z=vU.y/uR;
+            float n=texture2D(tNoise,vec2(vU.x*1.+z*.02,z*.05-uTime*2.6)).r*.6+texture2D(tNoise,vec2(vU.x*3.-z*.03,z*.14-uTime*4.3)).g*.4;
+            float end=smoothstep(0.,1.2,z);vec3 c;float al=0.;
+            if(uLay<.5){float k=smoothstep(.0,.55,f+(n-.5)*.4);c=mix(uCol*3.,vec3(1.)*3.+uCol*3.,k)*(.75+.6*n);al=smoothstep(0.,.35,f);c*=al;}
+            else if(uLay<1.5){c=uCol*pow(f,1.6)*(.35+2.4*n*n)*1.7;}
+            else{float st=smoothstep(.62,.8,n)*3.;c=uCol*pow(f,2.6)*(.22+st*.5);}
+            gl_FragColor=vec4(c*uPow*end*smoothstep(-1.5,2.,dz),al*uPow*.85);}`,
+      });
+      const k = new THREE.Mesh(g, m); k.frustumCulled = false; k.renderOrder = 5 + (2 - l); grp.add(k);
+    }
+    const b = { grp, u, g, col: new THREE.Color(color), set: (o, d, len, r, pow) => { grp.position.copy(o); grp.quaternion.setFromUnitVectors(Z, d); u.uLen.value = Math.max(len, .1); u.uR.value = r; u.uPow.value = pow; grp.visible = pow > .01; }, color: c => { u.uCol.value.set(c); b.col.set(c); }, kill: () => { this.scene.remove(grp); g.dispose(); grp.children.forEach(x => x.material.dispose()); } };
+    grp.visible = false; this.scene.add(grp); return b;
+  }
+  // Charged energy ball
+  orb(color) {
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uTime: U.uTime, tNoise: U.tNoise, ...this.sh, uCol: { value: new THREE.Color(color) }, uPow: { value: 1 } }, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      vertexShader: 'varying vec3 vN,vV,vO;varying float vZ;void main(){vec4 w=modelMatrix*vec4(position,1.);vN=normalize(mat3(modelMatrix)*normal);vV=cameraPosition-w.xyz;vO=position;vec4 mv=viewMatrix*w;vZ=-mv.z;gl_Position=projectionMatrix*mv;}',
+      fragmentShader: `${GLSL.common}${DEPTH}uniform vec3 uCol;uniform float uPow;varying vec3 vN,vV,vO;varying float vZ;void main(){float dz=sceneZ()-vZ;if(dz<-1.)discard;float f=dot(normalize(vN),normalize(vV));vec3 q=normalize(vO);
+        float n=texture2D(tNoise,q.xy*.5+uTime*vec2(.35,.2)).r*.6+texture2D(tNoise,q.zy*1.1-uTime*vec2(.5,.7)).g*.4;float arc=smoothstep(.07,.0,abs(n-.5));
+        vec3 c=mix(uCol*2.2,vec3(2.6)+uCol*2.,smoothstep(.35,.95,f+(n-.5)*.5))*(.6+.8*n)+uCol*arc*5.;float a=smoothstep(0.,.35,f);gl_FragColor=vec4(c*a*uPow,a*uPow);}`,
+    });
+    const o = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), m); o.visible = false; o.frustumCulled = false; o.renderOrder = 9; this.scene.add(o); return o;
+  }
+  // ---------- rain ----------
+  // kind: rain, or slow drifting snow / ash
+  rain(n, kind = 'rain') {
+    if (this.rainM) { this.scene.remove(this.rainM); this.rainM.geometry.dispose(); this.rainM.material.dispose(); this.rainM = null; } if (!n) return;
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); const s = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) s[i] = Math.random(); g.setAttribute('sd', new THREE.InstancedBufferAttribute(s, 3)); g.instanceCount = n;
+    this.rainM = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { uTime: U.uTime, uAmb: U.uAmb, uSunCol: U.uSunCol, ...this.sh }, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: kind === 'rain' ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor, side: THREE.DoubleSide,
+      vertexShader: kind !== 'rain' ? `attribute vec3 sd;uniform float uTime;varying float vZ,vA;varying vec2 vQ;void main(){vec3 B=vec3(190.,130.,190.);vec3 p=sd*B;p.y-=uTime*(${kind === 'ash' ? '5.' : '9.'}+sd.x*6.);p.x+=uTime*(7.+sd.y*5.)+sin(uTime*.8+sd.z*40.)*2.5;p.z+=sin(uTime*.6+sd.x*50.)*2.5;p=mod(p-cameraPosition,B)-B*.5+cameraPosition;vec3 r=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]),u=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);vQ=vec2(position.x,position.y*2.-1.);p+=(r*vQ.x+u*vQ.y)*(.13+.16*sd.x);vec4 mv=viewMatrix*vec4(p,1.);vZ=-mv.z;vA=smoothstep(2.,9.,vZ)*smoothstep(110.,60.,vZ);gl_Position=projectionMatrix*mv;}` : `attribute vec3 sd;uniform float uTime;varying float vZ,vA;void main(){vec3 B=vec3(170.,120.,170.);vec3 p=sd*B;p.y-=uTime*(150.+sd.x*40.);p.x+=uTime*14.;p=mod(p-cameraPosition,B)-B*.5+cameraPosition;vec3 r=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);p+=r*position.x*.055+vec3(-.09,1.,0.)*position.y*4.2;vec4 mv=viewMatrix*vec4(p,1.);vZ=-mv.z;vA=smoothstep(2.,14.,vZ)*(1.-position.y);gl_Position=projectionMatrix*mv;}`,
+      fragmentShader: kind !== 'rain' ? `${DEPTH}uniform vec3 uAmb,uSunCol;varying float vZ,vA;varying vec2 vQ;void main(){if(sceneZ()<vZ)discard;float a=smoothstep(1.,.2,dot(vQ,vQ))*vA;gl_FragColor=vec4(${kind === 'ash' ? 'vec3(1.,.32,.08)*step(.93,fract(vA*91.7+vQ.x*0.))*2.+uAmb*.25' : 'uAmb*1.1+uSunCol*.12'},1.)*a*${kind === 'ash' ? '.6' : '.85'};}` : `${DEPTH}uniform vec3 uAmb;varying float vZ,vA;void main(){if(sceneZ()<vZ)discard;gl_FragColor=vec4((uAmb*.9+.05)*vA*.55,0.);}` })); this.rainM.frustumCulled = false; this.rainM.renderOrder = 20; this.scene.add(this.rainM);
+  }
+
+  update(dt, cam) {
+    const p = this.p, e = this.e; let n = this.n; // integrate, drop the dead
+    for (let i = 0; i < n; i++) {
+      const o = i * 16; p[o + 8] += dt; if (p[o + 8] >= p[o + 9]) { n--; if (i !== n) { p.copyWithin(o, n * 16, n * 16 + 16); e.copyWithin(i * 4, n * 4, n * 4 + 4); } i--; continue; }
+      const k = Math.exp(-p[o + 10] * dt); p[o + 4] *= k; p[o + 5] = p[o + 5] * k + p[o + 11] * dt; p[o + 6] *= k; p[o] += (p[o + 4] + 1.5 * (p[o + 15] < 2)) * dt; p[o + 1] += p[o + 5] * dt; p[o + 2] += p[o + 6] * dt; p[o + 3] += p[o + 7] * dt * Math.exp(-p[o + 8] * .8) * 1.4; e[i * 4] += e[i * 4 + 1] * dt;
+    } this.n = n;
+    const c = cam.position, D = this.dist, O = []; for (let i = 0; i < n; i++) { const o = i * 16; D[i] = (p[o] - c.x) ** 2 + (p[o + 1] - c.y) ** 2 + (p[o + 2] - c.z) ** 2 - (p[o + 15] >= 2 ? 1e7 : 0); O.push(i); } O.sort((a, b) => D[b] - D[a]);
+    const a0 = this.a0.array, a1 = this.a1.array, a2 = this.a2.array, a3 = this.a3.array;
+    for (let j = 0; j < n; j++) {
+      const i = O[j], o = i * 16, q = j * 4, w = i * 4, t = p[o + 8] / p[o + 9], kind = p[o + 15]; a0[q] = p[o]; a0[q + 1] = p[o + 1]; a0[q + 2] = p[o + 2]; a0[q + 3] = p[o + 3];
+      const fade = kind >= 2 ? 1 - t * t : Math.min(1, t * 12 + (kind === 1 ? .7 : 0)) * (1 - t) ** 1.1; a1[q] = p[o + 12]; a1[q + 1] = p[o + 13]; a1[q + 2] = p[o + 14]; a1[q + 3] = e[w + 3] * fade; a2[q] = e[w]; a2[q + 1] = kind; a2[q + 2] = t; a2[q + 3] = e[w + 2]; a3[q] = p[o + 4]; a3[q + 1] = p[o + 5]; a3[q + 2] = p[o + 6];
+    }
+    this.geo.instanceCount = n; for (const a of [this.a0, this.a1, this.a2, this.a3]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * 4); a.needsUpdate = true; } this.mesh.visible = n > 0;
+    for (const L of this.lights) { if (L.t > 0) { L.t -= dt; L.l.intensity = Math.max(0, L.t / L.m) * L.i; } else L.l.intensity = 0; }
+    const V = U.uHeatV.value; let on = 0; for (let i = 0; i < HN; i++) { V[i].x = Math.max(0, V[i].x - dt * (.12 + V[i].x * .1)); V[i].y = Math.max(0, V[i].y - dt * .012); if (V[i].x + V[i].y > 0) on = 1; } U.uHeatOn.value = on;
+    for (let i = this.shocks.length - 1; i >= 0; i--) { const s = this.shocks[i]; s.t += dt / s.dur; if (s.t >= 1) this.shocks.splice(i, 1); }
+    this.shake = Math.max(0, this.shake - dt * (1.6 + this.shake * 1.5));
+  }
+  clear() { this.n = 0; this.shocks.length = 0; U.uHeatV.value.forEach(v => v.set(0, 0)); this.shake = 0; this.lights.forEach(l => { l.t = 0; l.l.intensity = 0; }); }
+}

@@ -1,0 +1,73 @@
+// Game controllers: play, menus, rumble and button mapping. Works with any pad the browser reports;
+// the last one touched is the one in charge.
+import { clamp } from './util.js';
+
+// Laid out by position the way Xbox action games are: right trigger fires, bottom button jumps, left button strikes.
+export const ACTIONS = [ // id, label, default button (standard layout)
+  ['fire', 'Bolt / hold for beam', 7], ['deep', 'Earthbreaker (hold)', 6], ['bomb', 'Giant bomb (hold)', 5], ['power', 'Power up (hold)', 4], ['up', 'Leap or fly up', 0], ['down', 'Fly down', 1], ['melee', 'Strike / chase', 2], ['nova', 'Shockwave', 3], ['run', 'Run', 10], ['rage', 'Ascend', 11], ['pause', 'Pause', 9], ['hide', 'Hide display', 8],
+];
+const OLD = { fire: 7, deep: 6, melee: 5, bomb: 4, up: 0, down: 1, nova: 2, power: 3, run: 10, rage: 11, pause: 9, hide: 8 };
+export const KINDS = [['auto', 'Automatic'], ['lite', '8BitDo Lite 2'], ['xbox', 'Xbox'], ['nintendo', 'Nintendo'], ['sony', 'PlayStation']];
+const NAMES = {
+  lite: ['B', 'A', 'Y', 'X', 'L', 'R', 'L2', 'R2', 'Minus', 'Plus', 'Left stick press', 'Right stick press', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right', 'Home', 'Star'],
+  xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'Left stick press', 'Right stick press', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right', 'Xbox'],
+  sony: ['Cross', 'Circle', 'Square', 'Triangle', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right', 'PS', 'Touchpad'],
+  nintendo: ['B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', 'Minus', 'Plus', 'Left stick press', 'Right stick press', 'D-pad up', 'D-pad down', 'D-pad left', 'D-pad right', 'Home', 'Capture'],
+};
+// An 8BitDo Lite 2 with its switch on S reports itself as a Switch Pro Controller, so that id gets the Lite's names; "Button names" can override it.
+const brand = id => /2dc8|8bitdo|057e.*2009|2009.*057e|pro controller/i.test(id) ? 'lite' : /057e|nintendo|switch|joy-?con/i.test(id) ? 'nintendo' : /054c|sony|dualsense|dualshock|playstation|^wireless controller/i.test(id) ? 'sony' : 'xbox';
+
+// With the switch on D the Lite 2 may arrive in its raw button order. Put it in the standard one.
+const LITE = [1, 0, 4, 3, 6, 7, 8, 9, 10, 11, 13, 14], isLite = p => p.mapping !== 'standard' && /5112|5111|8bitdo lite/i.test(p.id);
+const down = b => !!b && (b.pressed || b.value > .35);
+function buttons(p) {
+  if (!isLite(p)) return p.buttons.map(down); const b = LITE.map(i => down(p.buttons[i])), h = p.axes[9], k = h === undefined || h > 1.05 || h < -1.05 ? -1 : Math.round((h + 1) * 3.5); // the D-pad is a hat: eight steps clockwise from up
+  b.push([7, 0, 1].includes(k), [3, 4, 5].includes(k), [5, 6, 7].includes(k), [1, 2, 3].includes(k), down(p.buttons[12])); return b;
+}
+
+export class Pad {
+  constructor(saved, onSave) {
+    this.save = onSave; this.map = Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])); this.rumbleOn = true; this.names = 'auto'; this.far = [0, 0, 0, 0, 0, 0]; if (saved) { for (const a of ACTIONS) if (Number.isInteger(saved.map && saved.map[a[0]])) this.map[a[0]] = saved.map[a[0]]; if (saved.rumble === false) this.rumbleOn = false; if (NAMES[saved.names]) this.names = saved.names; if (!saved.v && ACTIONS.every(a => this.map[a[0]] === OLD[a[0]])) this.map = Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])); }
+    this.idx = -1; this.pad = null; this.active = false; this.prev = {}; this.held = {}; this.hit = {}; this.lx = this.ly = this.rx = this.ry = 0; this.wait = null; this.rep = 0; this.dir = ''; this.quakeT = 0; this.blocked = false; this.kind = 'xbox';
+  }
+  store() { this.save({ v: 2, map: this.map, rumble: this.rumbleOn, names: this.names }); }
+  reset() { this.map = Object.fromEntries(ACTIONS.map(a => [a[0], a[2]])); this.store(); }
+  name(i) { return NAMES[this.style][i] || 'Button ' + (i + 1); }
+  get style() { return this.names === 'auto' ? this.kind : this.names; }
+  label(a) { return this.name(this.map[a]); }
+  title() { if (this.blocked) return 'This browser or page does not allow controllers.'; if (!this.pad) return 'No controller seen yet. Plug one in, click this page, then press any button on it.'; const n = this.pad.id.replace(/\s*\((STANDARD GAMEPAD|Vendor|.*Vendor:).*$/i, '').trim(); return `${n || 'Controller'} connected${this.style === 'lite' && !/lite/i.test(n) ? ', shown as an 8BitDo Lite 2' : ''}.`; }
+  // Read the pads. Returns true when something changed that menus should redraw for.
+  poll(dt) {
+    let l; try { l = navigator.getGamepads ? [...navigator.getGamepads()].filter(p => p && p.connected) : []; } catch { this.blocked = true; return false; }
+    const was = this.pad && this.pad.id, on = buttons; let cur = null;
+    for (const p of l) { const b = on(p), o = this.prev[p.index]; if (!o) { this.prev[p.index] = b; if (b.some(Boolean)) { this.idx = p.index; this.active = true; } continue; } if (b.some((v, i) => v && !o[i]) || p.axes.slice(0, 4).some(a => Math.abs(a) > .55 && Math.abs(a) <= 1.01)) { this.idx = p.index; if (b.some((v, i) => v && !o[i])) this.active = true; } }
+    cur = l.find(p => p.index === this.idx) || l[0] || null; this.pad = cur; this.held = {}; this.hit = {}; this.raw = -1; this.dx = this.dy = 0;
+    if (!cur) { const lost = !!was; this.lx = this.ly = this.rx = this.ry = 0; this.active = false; this.lost = lost; return lost; }
+    this.idx = cur.index; this.kind = brand(cur.id); const b = on(cur), o = this.prev[cur.index] || b; for (const p of l) if (p !== cur) this.prev[p.index] = on(p); this.prev[cur.index] = b; for (let i = 0; i < b.length; i++) if (b[i] && !o[i] && this.raw < 0) this.raw = i;
+    const ax = cur.axes, right = this.right(cur, b), stick = (x, y) => { x = x || 0; y = y || 0; const m = Math.hypot(x, y), k = m < .16 || m > 2 ? 0 : Math.min(1, (m - .16) / .8) / m; return [x * k, y * k]; }; [this.lx, this.ly] = stick(ax[0], ax[1]); [this.rx, this.ry] = stick(ax[right[0]], ax[right[1]]);
+    for (const a in this.map) { const i = this.map[a]; this.held[a] = !!b[i]; this.hit[a] = !!b[i] && !o[i]; }
+    this.b = b; this.o = o; // directions with key repeat, for menus
+    const d = b[12] || this.ly < -.6 ? 'up' : b[13] || this.ly > .6 ? 'down' : b[14] || this.lx < -.6 ? 'left' : b[15] || this.lx > .6 ? 'right' : ''; this.step = ''; if (d !== this.dir) { this.dir = d; this.step = d; this.rep = .42; } else if (d && (this.rep -= dt) < 0) { this.rep = .13; this.step = d; } if (this.step) this.active = true;
+    return cur.id !== was;
+  }
+  // Which axes the right stick is on. Unmapped pads differ, so watch which ones move while no trigger is down.
+  right(p, b) {
+    if (p.mapping === 'standard' || p.axes.length < 6) return [2, 3]; const f = this.far; if (this.farId !== p.id) { this.farId = p.id; f.fill(0); }
+    if (!b[6] && !b[7]) for (let i = 2; i < 6; i++) { const v = Math.abs(p.axes[i]); if (v < .97) f[i] = Math.max(f[i], v); } return f[5] > .3 ? [2, 5] : f[4] > .3 && f[2] < .3 ? [3, 4] : f[3] > .3 ? [2, 3] : [2, 5];
+  }
+  rumble(strong, weak, ms) { const a = this.pad && this.active && this.rumbleOn && this.pad.vibrationActuator; if (!a || !a.playEffect) return; try { const p = a.playEffect('dual-rumble', { duration: ms, strongMagnitude: clamp(strong), weakMagnitude: clamp(weak) }); if (p && p.catch) p.catch(() => {}); } catch { /* no motors */ } }
+  // Follow the camera shake, a few updates a second.
+  feel(dt, shake, buzz) { if ((this.quakeT -= dt) > 0) return; this.quakeT = .1; const s = clamp(shake * .42), w = clamp(shake * .25 + buzz * .35); if (s > .04 || w > .05) this.rumble(s, w, 140); }
+  // Move focus between the controls of a screen by direction.
+  nav(root) {
+    const list = [...root.querySelectorAll('button,select,input:not([type=text])')].filter(e => !e.disabled && e.offsetParent), cur = list.includes(document.activeElement) ? document.activeElement : null, go = e => { e.focus({ focusVisible: true }); e.scrollIntoView({ block: 'nearest' }); };
+    const s = this.step; if (s) {
+      if (!cur) { const m = root.querySelector('.main'); if (m) go(m); return null; }
+      if (cur.type === 'range' && (s === 'left' || s === 'right')) { s === 'left' ? cur.stepDown() : cur.stepUp(); cur.dispatchEvent(new Event('input', { bubbles: true })); return null; }
+      const r = cur.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2, v = s === 'up' || s === 'down', sg = s === 'up' || s === 'left' ? -1 : 1; let best = null, bd = 1e9;
+      for (const e of list) { if (e === cur) continue; const q = e.getBoundingClientRect(), x = q.x + q.width / 2 - cx, y = q.y + q.height / 2 - cy, a = (v ? y : x) * sg, gap = v ? Math.max(0, q.left - r.right, r.left - q.right) : Math.max(0, q.top - r.bottom, r.top - q.bottom); if (a < 4 || (v ? Math.abs(y) < Math.min(r.height, q.height) * .5 : gap > 0)) continue; const d = a + gap * 2.5 + Math.abs(v ? x : y) * .15; if (d < bd) { bd = d; best = e; } } if (best) go(best);
+    }
+    if (this.b && this.b[0] && !this.o[0]) { if (!cur) { const m = root.querySelector('.main'); if (m) go(m); } else if (cur.tagName === 'SELECT') { cur.selectedIndex = (cur.selectedIndex + 1) % cur.options.length; cur.dispatchEvent(new Event('change', { bubbles: true })); } else cur.click(); return null; }
+    if (this.b && this.b[1] && !this.o[1]) return 'back'; if (this.b && this.b[9] && !this.o[9]) return 'start'; return null;
+  }
+}

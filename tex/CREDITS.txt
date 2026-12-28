@@ -1,0 +1,13 @@
+Textures used by Ruinbringer
+
+Adapted from NVIDIA SimReady assets (https://huggingface.co/datasets/nvidia/simready-assets,
+revision c87614185fef57102b9c9dc1d44b5fa7a2a5d844), licensed CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/):
+  modular_warehouse_h450cm_straight_b01: concrete, panel, roof
+  structure_beam_a01: paint, rust
+Changes: resized to 1024 pixels, colour darkened slightly by occlusion, normal, roughness
+and occlusion maps repacked into one image. No endorsement by NVIDIA is implied.
+
+All other textures were rendered for this game with Pelagic Studio (Godot).
+
+Physics: Jolt Physics (JoltPhysics.js 1.0.0), copyright Jorrit Rouwe, MIT licence, loaded from cdn.jsdelivr.net.

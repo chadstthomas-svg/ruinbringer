@@ -1,0 +1,247 @@
+// Fighters (you and rivals), beams, blasts, energy bolts and the giant bomb.
+import * as THREE from 'three';
+import { clamp, damp, lerp, rand, wrapAngle, V3 } from './util.js';
+import { Body, PLANS, FORMS } from './creature.js';
+import { STYLE } from './materials.js';
+
+const _a = V3(), _b = V3(), _c = V3(), _d = V3(), _o = V3(), UP = V3(0, 1, 0);
+export const COST = { bolt: 3, beam: 14, nova: 28, bomb: 45, deep: 38 };
+// Power level shown on screen, from the destruction caused so far
+export const powerLevel = xp => Math.round(1000 * (1 + xp / 420) ** 1.55);
+
+export class Fighter {
+  constructor(G, key, o = {}) {
+    this.G = G; this.key = key; this.base = PLANS[key]; this.plan = { ...PLANS[key] }; this.sc = 1; this.xp = 0; this.form = 0; this.at = [0, 1e9, 1e9, 1e9]; this.morph = null; this.deep = 0; this.body = new Body(key, o.tint); this.col = new THREE.Color(o.tint ?? this.plan.col); this.baseCol = this.col.clone(); this.rageCol = new THREE.Color(this.plan.rage);
+    this.pos = V3(); this.vel = V3(); this.yaw = 0; this.maxHp = this.hp = this.plan.hp * (o.hp || 1); this.power = o.power || 1; this.energy = 100; this.rage = 0; this.rageT = 0; this.air = false; this.ai = !!o.ai;
+    this.charge = 0; this.held = 0; this.beam = null; this.meleeT = 0; this.meleeHit = true; this.side = 1; this.stompT = 0; this.novaCd = 0; this.bomb = 0; this.stag = 0; this.roarT = 0; this.hitT = 0; this.sinceHit = 9; this.dead = false; this.dir = V3(0, 0, 1); this.turn = 0; this.move = 0; this.runA = 0; this.stepT = 0; this.crushT = 0; this.slow = 1; this.dashCd = 0; this.combo = 0; this.comboT = 0; this.fling = null; this.dash = null; this.tilt = 0;
+    this.bm = G.fx.beam(this.col); this.orb = G.fx.orb(this.col); this.lamp = new THREE.PointLight(this.col, 0, 260, 1.3); G.scene.add(this.body.group, this.lamp);
+  }
+  spawn(p, yaw) { this.pos.copy(p); this.pos.y = this.G.world.height(p.x, p.z) + (this.plan.hover || 0); this.yaw = yaw; this.air = !!this.plan.hover; this.sync(0); }
+  center(o) { return o.set(this.pos.x, this.pos.y + this.plan.h * .58, this.pos.z); }
+  emit(o) { const e = this.plan.emit; if (e[0] === 'hands') { this.body.point('handL', 0, -2, 1, _a); this.body.point('handR', 0, -2, 1, o).add(_a).multiplyScalar(.5); return this.beam ? o.addScaledVector(this.dir, 4) : o; } return this.body.point(e[0], e[1], e[2], e[3], o); }
+  // Distance from a point to this fighter's body line
+  near(p) { const y = clamp(p.y, this.pos.y + this.plan.rad * .5, this.pos.y + this.plan.h * .92); return Math.hypot(p.x - this.pos.x, p.y - y, p.z - this.pos.z); }
+  // Damage: rises a little with every bit of destruction, a lot with every form
+  mul() { return this.power * FORMS[this.key][this.form].mul * (1 + Math.min(.5, this.xp / 60000)) * (this.rageT > 0 ? 1.7 : 1); }
+  get pl() { return Math.round(powerLevel(this.xp) * (this.rageT > 0 ? 1.7 : 1) * (this.deep || this.charge ? 1 + .25 * Math.max(this.deep, this.charge) : 1)); }
+  gain(n) { this.xp += n; if (!this.morph && !this.dead && this.form < 3 && this.xp >= this.at[this.form + 1]) this.transform(this.form + 1); }
+  size(s) { this.sc = s; const p = this.plan, b = this.base; for (const k of ['h', 'rad']) p[k] = b[k] * s; if (b.hover) p.hover = b.hover * s; const v = 1 + (s - 1) * .7; for (const k of ['speed', 'run', 'air']) if (b[k]) p[k] = b[k] * v; this.body.group.scale.setScalar(s); }
+  transform(n) {
+    const G = this.G, F = FORMS[this.key][n]; this.morph = { t: 0, from: this.sc, to: F.sc, n, next: 0 }; this.beam = null; this.charge = this.held = this.bomb = this.deep = 0; this.stag = 0; G.audio.roar(this.key, 1); G.audio.beam(1); if (!this.ai) { G.slowT = Math.max(G.slowT, .35); G.toast(F.name, 'Power level ' + this.pl.toLocaleString()); }
+  }
+  // The change itself: the ground shakes, rubble lifts off the street, then the new form bursts out.
+  morphing(dt) {
+    const M = this.morph, G = this.G, W = G.world, F = FORMS[this.key][M.n]; M.t += dt / 3.3; const t = Math.min(1, M.t); this.roarT = .4; G.shake(t < .56 ? .35 + t * 1.6 : .3, true); if (!this.ai) { G.white = Math.max(G.white, Math.exp(-(((t - .56) / .05) ** 2)) * 1.05); G.rush = clamp(t * 7) * clamp((.62 - t) * 14); G.rushC.copy(this.col).lerp(_c2.set(F.col), clamp(t * 2)); }
+    if ((M.next -= dt) < 0) { M.next = .16; const a = rand(6.28), R = this.plan.rad * rand(1.2, 3.2); if (W.phys) W.phys.kick(_a.set(this.pos.x, W.height(this.pos.x, this.pos.z), this.pos.z), 55 * this.sc, 7 + t * 8, _b.set(0, 14, 0)); W.chunk(this.pos.x + Math.cos(a) * R, W.height(this.pos.x, this.pos.z) + 1, this.pos.z + Math.sin(a) * R, 0, rand(16, 34), 0, rand(1, 2.6), 6); G.fx.ring(_a.set(this.pos.x, W.height(this.pos.x, this.pos.z), this.pos.z), this.plan.rad * 1.4, 12, 40 + t * 30, 7); this.center(_a); G.fx.flash(_a, F.col, 2600 * t, .22); }
+    this.baseCol.lerp(_c2.set(F.col), Math.min(1, dt * 3)); if (!M.grown && t > .55) { M.grown = true; this.body.setForm(M.n); this.form = M.n; } { const g = clamp((t - .5) / .16), e = g * g * (3 - 2 * g); this.size(lerp(M.from, M.to, e) * (1 + Math.sin(M.t * 70) * .012 * (1 - e) * Math.min(1, t * 3))); }
+    if (t >= 1) { this.morph = null; this.size(F.sc); this.baseCol.set(F.col); const old = this.maxHp, base = this.hp0 || (this.hp0 = old); this.maxHp = base * F.hp; this.hp = Math.min(this.maxHp, this.hp + this.maxHp * .45); this.energy = 100; this.center(_a); G.flash = 1; G.fx.shock(_a, 420, 3, 1.4); G.fx.flash(_a, F.col, 9000, 1); this.nova(58 * this.sc, 80); if (!this.ai) this.G.onForm && this.G.onForm(this); }
+  }
+  // Sent flying. The body ploughs through whatever is in the way until it runs out of speed.
+  launch(dir, v, up, by, n = 0) {
+    if (this.morph || this.G.over) return; const G = this.G; this.fling = { t: 0, by, n, skid: 0, wall: 0, down: up < -40, trail: 0 }; this.dash = null; this.vel.set(dir.x, 0, dir.z).normalize().multiplyScalar(v); this.vel.y = up; this.air = true; this.pos.y += up > 0 ? 6 * this.sc : 0; this.beam = null; this.charge = this.held = this.bomb = this.deep = 0; this.meleeT = 0; this.stag = 1; this.yaw = Math.atan2(-dir.x, -dir.z); G.audio.whoosh(2);
+  }
+  fly(dt, I) {
+    const G = this.G, W = G.world, P = this.plan, fx = G.fx, q = this.fling, p = this.pos, low = P.rad * .45; q.t += dt; this.stag = 1; this.vel.y -= 30 * dt; p.addScaledVector(this.vel, dt); const lim = 606; if (Math.abs(p.x) > lim || Math.abs(p.z) > lim) { p.x = clamp(p.x, -lim, lim); p.z = clamp(p.z, -lim, lim); this.vel.multiplyScalar(.2); } if (p.y > 260) this.vel.y = Math.min(this.vel.y, 0);
+    let g = W.height(p.x, p.z), sp = this.vel.length(); _d.copy(this.vel).normalize(); if ((q.trail -= dt) <= 0) {
+      q.trail = .045; _b.copy(this.vel).multiplyScalar(.55); let n = 0; for (const o of [0, 1]) n += W.damage(_a.copy(p).addScaledVector(_d, P.rad * o).setY(p.y + P.rad * (.5 + o * .3)), P.rad * 1.25, 460, _b); fx.dust(p, P.rad * .8, 1, 10, .5);
+      if (n) { this.vel.multiplyScalar(1 - Math.min(.16, n * .0016)); G.shake(Math.min(1.1, .2 + n * .02), true); G.audio.crunch(1); fx.dust(_a, 18, 3, 26); fx.sparks(_a, 12, 60); if (q.wall++ === 0 && sp > 60) { fx.shock(_a, 170, 1.6, .7); G.audio.collapse(1); G.audio.boom(.8); G.shake(1.6); fx.ring(_a, 12, 26, 70, 12); if (W.phys) W.phys.kick(_a, 34, 34, _b); this.hurt(45, null, false); } }
+    }
+    if (p.y <= g + low) {
+      p.y = g + low; const v = -this.vel.y; if (q.skid++ === 0) { // first touch
+        const s = clamp((sp + v) / 190, .35, 1.7), R = P.rad * (.9 + s * .8); W.crater(p.x, p.z, R, 3 + s * (q.down ? 15 : 5), q.down ? -30 : -10.5); _a.set(p.x, g + 3, p.z); W.damage(_a, R * 1.3, 220); fx.shock(_a, R * 8, 2, 1); fx.ring(_a, R, 50, 90 * s, 16); fx.fire(_a, R * .5, 8, 30); fx.flash(_a, 0xffa050, 6000, .5); G.shake(2 + s); G.audio.boom(1.2); G.audio.collapse(1); if (W.phys) W.phys.kick(_a, R * 2.6, 26 * s, null); for (let i = 0; i < 16 * s; i++) { const a = rand(6.28), c = Math.cos(a), z = Math.sin(a); W.slab(p.x + c * R * .8, g + 2, p.z + z * R * .8, c * rand(8, 30), rand(16, 44), z * rand(8, 30), 6, rand(.9, 1.6)); } this.hurt(q.down ? 110 : 40, null, false);
+      }
+      this.vel.y = v > 40 && q.skid < 3 && !q.down ? v * .28 : 0; const f = Math.exp(-(q.down ? 5 : 1.5) * dt); this.vel.x *= f; this.vel.z *= f; q.dug = (q.dug || 0) + sp * dt; if (q.dug > 9 && !W.sea(p.x)) { // dig a trench
+        q.dug = 0; W.crater(p.x, p.z, P.rad * .95, clamp(sp * .035, 1.2, 4.6)); fx.dust(p, 14, 3, 20); for (let i = 0; i < 3; i++) { const s = i & 1 ? 1 : -1; W.slab(p.x + _d.z * s * P.rad * .8, g + 2, p.z - _d.x * s * P.rad * .8, _d.z * s * rand(8, 20) + this.vel.x * .3, rand(10, 26), -_d.x * s * rand(8, 20) + this.vel.z * .3, 6, rand(.8, 1.4)); } fx.sparks(p, 8, 40);
+      }
+    }
+    sp = Math.hypot(this.vel.x, this.vel.z); const canTech = !this.dead && q.t > .42 && this.energy > 6; if ((canTech && I.up) || (q.skid && sp < 16) || (this.plan.fly && !q.skid && q.t > 2.3 && !this.dead) || q.t > 6) { // back in control
+      const tech = canTech && I.up; this.fling = null; this.stag = tech ? 0 : .8; this.vel.multiplyScalar(.12); if (tech) { this.energy -= 6; this.center(_a); fx.shock(_a, 150, 1.6, .6); fx.flash(_a, this.col, 3000, .3); G.audio.whoosh(2); this.dashCd = .5; } this.air = this.pos.y > g + low + 4; if (!this.air) this.pos.y = g;
+    }
+    this.tilt = damp(this.tilt, this.fling ? -1.32 : 0, 9, dt); this.body.group.rotation.z = this.fling && !q.skid ? Math.sin(q.t * 9) * .3 : 0;
+  }
+  // Vanish and reappear in the flight path of the enemy you just launched.
+  streak(p) { const fx = this.G.fx, c = this.col; for (let i = 0; i < 22; i++) { const a = rand(6.28), r = this.plan.rad * rand(.1, 1.1), y = rand(0, this.plan.h); for (let j = 0; j < 3; j++) fx.add(p.x + Math.cos(a) * r, p.y + y + j * 5, p.z + Math.sin(a) * r, rand(.7, 1.6), 0, rand(60, 190), 0, 0, rand(.14, .3), 0, 0, c.r * 2 + .6, c.g * 2 + .6, c.b * 2 + .6, 1, 3); } fx.shock(this.center(_c), 90, 1, .35); }
+  chase(foe) {
+    const G = this.G, q = foe.fling; this.energy -= 8; this.streak(this.pos); G.audio.whoosh(2); G.audio.zap(.8); const v = _d.copy(foe.vel), s = v.length() || 1; v.multiplyScalar(1 / s); this.pos.copy(foe.pos).addScaledVector(foe.vel, .16).addScaledVector(v, (this.plan.rad + foe.plan.rad) * .8); this.pos.x = clamp(this.pos.x, -606, 606); this.pos.z = clamp(this.pos.z, -606, 606); this.pos.y = Math.max(this.pos.y, G.world.height(this.pos.x, this.pos.z)); this.air = true; this.vel.set(0, 6, 0); this.yaw = Math.atan2(foe.pos.x - this.pos.x, foe.pos.z - this.pos.z); this.streak(this.pos); G.world.damage(this.center(_a), this.plan.rad * 1.5, 500, null); this.dash = { t: 0, foe, n: q.n + 1, dx: v.x, dz: v.z }; this.meleeT = 1; this.meleeHit = true; this.side = -this.side;
+  }
+  dashing(dt) {
+    const d = this.dash, G = this.G, f = d.foe; d.t += dt; this.vel.set(0, 2, 0); if (d.t < .15) return; this.dash = null; if (f.morph) return; const m = this.mul() * this.plan.melee, a = Math.atan2(d.dx, d.dz) + [0, Math.PI + rand(-.35, .35), rand(1, 2) * (this.side > 0 ? 1 : -1), 0][d.n]; f.center(_a); G.impact(_a, this, 1); f.hurt(70 * m * (f.ai ? 1 : .5), null, false); _d.set(Math.sin(a), 0, Math.cos(a)); f.launch(_d, [0, 125, 150, 45][d.n], [0, 62, 20, -210][d.n], this, d.n);
+  }
+  // Fourth blow of a rush: everything in front goes flying.
+  smash(ay) {
+    const G = this.G, W = G.world, m = this.mul() * this.plan.melee; _d.set(Math.sin(ay), 0, Math.cos(ay)); const d = _d.clone(); this.center(_a).addScaledVector(d, this.plan.rad + 15 * this.sc); const p = _a.clone(); _b.copy(d).multiplyScalar(105).setY(26); let n = 0; for (const y of [.2, .5, .8]) n += W.damage(_c.set(p.x, this.pos.y + this.plan.h * y, p.z), 25 * this.sc, 320, _b); if (W.phys) W.phys.kick(p, 34 * this.sc, 30, _b); let hit = null;
+    for (const f of G.fighters) if (f !== this && !f.dead && f.near(p) - f.plan.rad < 26 * this.sc) { hit = f; G.impact(f.center(_c), this, 1.15); f.hurt(105 * m * (f.ai ? 1 : .6), null, false); f.launch(d, 158, 24, this, 0); } G.army && G.army.area(p, 42 * this.sc, 200, this);
+    if (n && !hit) G.impact(p, this, .55); if (n || hit) { G.audio.boom(1.1); G.shake(1.7); G.fx.dust(p, 24, 9, 30); G.fx.shock(p, 150, 1.6, .6); G.fx.sparks(p, 30, 80, [this.col.r, this.col.g, this.col.b]); }
+  }
+  hurt(d, dir, heavy) {
+    if (this.dead || this.G.over) return; if (this.morph || (!this.ai && this.G.god)) d = 0; if (this.rageT > 0) d *= .6; if (!this.ai) d *= this.G.armor; this.hp -= d; this.hitT = Math.min(1, this.hitT + d / 60); this.sinceHit = 0; this.rage = Math.min(100, this.rage + d * .06);
+    if (heavy && d > 130 && dir && !this.fling && !this.dead) this.launch(dir, clamp(70 + d * .22, 80, 165), 30, null);
+    if (heavy && d > 40) { this.stag = 1; if (dir) this.vel.addScaledVector(dir, 30); if (this.charge > 0) { this.charge = this.held = 0; } }
+    if (this.hp <= 0) { this.hp = 0; this.dead = true; this.beam = null; this.charge = 0; this.bomb = 0; this.G.onDown(this); }
+  }
+  fire(c) {
+    const G = this.G; this.energy -= COST.beam + 22 * c; this.energy = Math.max(0, this.energy);
+    this.beam = { t: 0, dur: .75 + 2.5 * c, r: lerp(3.2, 11.5, c) * (.35 + .65 * this.sc) * (this.rageT > 0 ? 1.3 : 1), pow: c, len: 0, tick: 0, hit: false }; this.emit(_o); this.dir.copy(this.aim).sub(_o).normalize(); G.audio.beam(c, this.key, this); if (!this.ai || this.dist() < 300) G.shake(.4 + c); if (c > .5) { G.fx.shock(_o, 90, 1.1); if (this.pos.y < 20) { G.fx.ring(_a.set(this.pos.x, G.world.height(this.pos.x, this.pos.z), this.pos.z), 10, 24, 60, 11); } }
+  }
+  dist() { return this.pos.distanceTo(this.G.camera.position); }
+  sync(dt) { this.body.group.position.copy(this.pos); this.body.group.rotation.y = this.yaw; }
+  update(dt, I) {
+    const G = this.G, W = G.world, P = this.plan, fx = G.fx, gy = W.height(this.pos.x, this.pos.z); this.aim = I.aim; this.sinceHit += dt; this.hitT = Math.max(0, this.hitT - dt * 3); this.stag = Math.max(0, this.stag - dt * 1.8); this.roarT = Math.max(0, this.roarT - dt); this.novaCd = Math.max(0, this.novaCd - dt); this.dashCd = Math.max(0, this.dashCd - dt);
+    if (this.morph) { this.morphing(dt); I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, nova: false, rage: false, run: false, deep: false }; } const act = !this.dead && this.stag < .5; const rawUp = I.up; if (this.fling || this.dash) I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, nova: false, rage: false, run: false, deep: false }; if (this.dash) this.dashing(dt); if (this.dead) I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, nova: false, rage: false, run: false };
+    // energy and rage
+    const powering = act && (I.power || this.morph) && !this.beam && !I.fire && this.bomb <= 0; this.energy = clamp(this.energy + dt * (powering ? 42 : this.rageT > 0 ? 18 : 6.5), 0, 100); if (this.sinceHit > 7 && !this.dead) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * .012 * dt);
+    if (powering) { this.pw = Math.min(1, (this.pw || 0) + dt); G.shake(.25, true); if (Math.random() < dt * 9) { const a = rand(6.28); W.chunk(this.pos.x + Math.cos(a) * 22, gy + 1, this.pos.z + Math.sin(a) * 22, rand(-3, 3), rand(20, 42), rand(-3, 3), rand(.8, 2.4), 6); } if (Math.random() < dt * 5) fx.ring(_a.set(this.pos.x, gy, this.pos.z), 14, 12, 34, 7); } else this.pw = 0; G.audio.hold('power' + this.ai, powering, .5 + (this.pw || 0) * .5);
+    if (act && I.rage && this.rage >= 100 && this.rageT <= 0) { this.rageT = 20; this.rage = 0; this.hp = Math.min(this.maxHp, this.hp + this.maxHp * .3); this.energy = 100; this.roarT = 1.1; G.audio.roar(this.key, 1); G.shake(1.6); fx.shock(this.center(_a), 260, 2, 1); fx.flash(_a, this.rageCol, 6000, .9); this.nova(46, 70); G.toast && !this.ai && G.toast('Ascended', 'Stronger attacks for 20 seconds'); }
+    if (this.rageT > 0) { this.rageT -= dt; } this.col.lerpColors(this.col, this.rageT > 0 ? this.rageCol : this.baseCol, 1 - Math.exp(-6 * dt));
+
+    // movement
+    if (this.fling) this.fly(dt, { up: rawUp }); else { this.tilt = damp(this.tilt, 0, 7, dt); this.body.group.rotation.z = damp(this.body.group.rotation.z, 0, 8, dt); } const flung = !!this.fling;
+    const busy = this.beam || this.charge > .15 || this.bomb > 0 || this.deep > 0 || powering, sp = (this.air && P.fly ? (I.run ? P.air * 1.55 : P.air) : (I.run ? P.run : P.speed)) * (busy ? .32 : 1) * (this.rageT > 0 ? 1.25 : 1) * this.slow * (this.stag > 0 ? .4 : 1), tx = I.mx * sp, tz = I.mz * sp, k = this.air && !P.fly ? .8 : this.air ? 3.2 : 4.5;
+    if (!flung) { this.vel.x = damp(this.vel.x, tx, k, dt); this.vel.z = damp(this.vel.z, tz, k, dt); } this.slow = damp(this.slow, 1, 3, dt);
+    const base = gy + (this.dead ? 0 : P.hover || 0);
+    if (flung) { /* fly() moves it */ } else if (P.fly) {
+      if (I.up && !this.air) { this.air = true; this.vel.y = 30; fx.ring(_a.set(this.pos.x, gy, this.pos.z), 8, 20, 50, 9); G.audio.whoosh(); }
+      if (this.air) { const want = this.dead ? -60 : I.up ? 48 : I.down ? -62 : 0; this.vel.y = damp(this.vel.y, want, 4, dt); if (this.pos.y > 190 && this.vel.y > 0) this.vel.y *= .8; }
+    } else if (I.up && !this.air && act && !busy) { this.air = true; this.vel.y = 56; this.pos.y += .5; fx.ring(_a.set(this.pos.x, gy, this.pos.z), 10, 26, 60, 11); W.crater(this.pos.x, this.pos.z, 12, 1.6); G.audio.thud(1); G.shake(.8); }
+    if (this.air && !P.fly && !flung) this.vel.y -= 36 * dt;
+    if (!flung) this.pos.addScaledVector(this.vel, dt); const lim = 612; this.pos.x = clamp(this.pos.x, -lim, lim); this.pos.z = clamp(this.pos.z, -lim, lim);
+    if (flung) { /* no landing yet */ } else if (this.air) { if (this.pos.y <= base) { const v = -this.vel.y; this.pos.y = base; if (!P.hover || this.dead) { this.air = false; } this.vel.y = Math.max(0, this.vel.y); if (v > 30 && !P.hover) this.land(v); } } else this.pos.y = damp(this.pos.y, base, 14, dt);
+
+    // facing
+    const ax = I.aim.x - this.pos.x, az = I.aim.z - this.pos.z, ay = Math.atan2(ax, az), sv = Math.hypot(this.vel.x, this.vel.z), face = busy || I.fire || this.meleeT > 0 || I.lock ? ay : (Math.hypot(I.mx, I.mz) > .1 ? Math.atan2(this.vel.x, this.vel.z) : this.yaw);
+    let dy = wrapAngle(face - this.yaw); if (!this.dead && !flung) { const r = clamp(dy * 5, -(P.fly ? 7 : 3.4), P.fly ? 7 : 3.4); this.yaw += r * dt; this.turn = damp(this.turn, r, 5, dt); }
+    // walk through things
+    this.crushT -= dt; if (this.crushT <= 0 && !flung && (sv > 5 || Math.abs(this.vel.y) > 8 || this.dead)) {
+      this.crushT = .07; let n = 0; const d = 34 + sv * 1.5, nx = sv > 1 ? this.vel.x / sv * 3 : 0, nz = sv > 1 ? this.vel.z / sv * 3 : 0; _b.copy(this.vel).multiplyScalar(.7);
+      for (const h of [.1, .34, .6, .82]) n += W.damage(_a.set(this.pos.x + nx, this.pos.y + P.h * h, this.pos.z + nz), P.rad * (h > .7 ? .8 : 1.12), d, _b);
+      if (n) { this.slow = Math.max(.42, this.slow - n * .008 * (P.fly ? 1.2 : .7)); G.shake(Math.min(.5, n * .03), true); G.audio.crunch(Math.min(1, n / 20), this); for (let i = 0; i < Math.min(3, n); i++) fx.dust(_a.set(this.pos.x + rand(-P.rad, P.rad), this.pos.y + rand(4, P.h * .8), this.pos.z + rand(-P.rad, P.rad)), rand(8, 14), 1, 9); }
+    }
+    // steps
+    this.move = damp(this.move, this.air ? 0 : clamp(sv / P.speed), 7, dt); this.runA = damp(this.runA, clamp((sv - P.speed) / (P.run - P.speed)), 5, dt);
+    if (!this.air) { const o0 = Math.sin(this.body.phase - Math.PI / 2), cyc = 4 * this.sc * P.j.hips[1] * Math.sin(P.stride * (.6 + .4 * this.runA)) * .95; this.body.phase += sv / cyc * 6.283 * dt; const o1 = Math.sin(this.body.phase - Math.PI / 2); if (sv > 4 && o0 * o1 < 0) this.step(o1 > 0 ? 'footL' : 'footR', sv); }
+
+    // attacks
+    if (act) {
+      if (I.fire && !this.beam && this.bomb <= 0 && !powering) { this.held += dt; if (this.held > .2) { const mx = clamp((this.energy - COST.beam) / 22); if (this.energy >= COST.beam) this.charge = Math.min(mx, this.charge + dt / 2.3); else if (!this.ai && this.held < .25) G.audio.deny(); } }
+      else if (this.held > 0) { if (this.charge > .06) this.fire(this.charge); else if (!this.beam && this.energy >= COST.bolt) { this.energy -= COST.bolt; this.bolt(); } this.held = 0; this.charge = 0; }
+      this.comboT = Math.max(0, this.comboT - dt); if (this.comboT <= 0) this.combo = 0; const prey = I.melee && this.energy >= 8 && G.fighters.find(f => f !== this && f.fling && f.fling.by === this && f.fling.n < 3 && f.fling.t > .14 && !f.dead); if (I.melee) this.wantHit = .3; else this.wantHit = Math.max(0, (this.wantHit || 0) - dt);
+      if (prey) { this.wantHit = 0; this.chase(prey); }
+      else if (this.wantHit > 0 && this.meleeT <= 0 && !this.beam) { this.wantHit = 0; this.combo = this.combo >= 4 ? 1 : this.combo + 1; this.comboT = 1.1; this.meleeT = 1; this.meleeHit = false; this.side = -this.side; G.audio.whoosh(); if (P.fly && sv < 80) { _a.set(Math.sin(ay), 0, Math.cos(ay)); this.vel.addScaledVector(_a, 55); } }
+      if (I.nova && this.novaCd <= 0 && this.stompT <= 0 && this.energy >= COST.nova) { this.energy -= COST.nova; this.novaCd = 4; this.stompT = 1; this.stomped = false; }
+      if (I.bomb && !this.beam && (this.bomb > 0 || this.energy >= COST.bomb)) { if (this.bomb === 0) this.bomb = .02; const g = dt / 4.2; if (this.energy > 0) { this.bomb = Math.min(1, this.bomb + g); this.energy -= g * 55; } G.shake(.2 + this.bomb * .5, true); }
+      else if (this.bomb > 0) { if (this.bomb > .18) this.throwBomb(); this.bomb = 0; }
+      // Earthbreaker: gather power, then drive it into the ground
+      if (I.deep && !this.beam && !this.charge && (this.deep > 0 || this.energy >= COST.deep)) { this.deep = Math.min(1, Math.max(.02, this.deep) + dt / 1.7); G.shake(.15 + this.deep * .4, true); if (Math.random() < dt * 9) { G.deepAim(this, _b); fx.ring(_b, 6 + this.deep * 16, 10, -14, 5); fx.heat(_b, 6 + this.deep * 14, .5 + this.deep * .5, .3); } }
+      else if (this.deep > 0) { if (this.deep > .15 && this.energy >= COST.deep * .6) { this.energy = Math.max(0, this.energy - COST.deep); G.deepAim(this, _b); G.earthbreak(_b.clone(), this.deep, this); this.stompT = 1; this.stomped = true; } this.deep = 0; }
+    } else { this.held = 0; this.deep = 0; }
+    G.audio.hold('charge' + this.ai, this.charge > 0 || this.bomb > 0 || this.deep > 0, Math.max(this.charge, this.bomb, this.deep));
+    if (this.meleeT > 0) { this.meleeT = Math.max(0, this.meleeT - dt * (this.combo === 4 ? 1.9 : 3.3)); if (!this.meleeHit && this.meleeT < .62) { this.meleeHit = true; if (this.combo === 4) this.smash(ay); else this.strike(ay); } }
+    if (this.stompT > 0) { this.stompT = Math.max(0, this.stompT - dt * 1.5); if (!this.stomped && this.stompT < .5) { this.stomped = true; this.nova(76, 78); } }
+    this.updateBeam(dt); this.emit(_o); const orbP = _o;
+    if (this.bomb > 0) { const r = lerp(3, 27, this.bomb); this.center(orbP); orbP.y = this.pos.y + P.h + r + 8; this.orb.visible = true; this.orb.position.copy(orbP); this.orb.scale.setScalar(r * rand(.985, 1.015)); this.orb.material.uniforms.uCol.value.copy(this.col); fx.glow(orbP, r * 2.4, _c2.copy(this.col).multiplyScalar(.9), .05); for (let i = 0; i < 2; i++) { const a = rand(6.28), q = rand(30, 90); fx.add(orbP.x + Math.cos(a) * q, orbP.y + rand(-60, 20), orbP.z + Math.sin(a) * q, .7, -Math.cos(a) * q * 1.6, rand(10, 50), -Math.sin(a) * q * 1.6, 0, .55, 0, 0, this.col.r * 6, this.col.g * 6, this.col.b * 6, 1, 2); } }
+    else if (this.charge > 0) { const r = lerp(1, 5.4, this.charge) * rand(.92, 1.08); this.orb.visible = true; this.orb.position.copy(orbP); this.orb.scale.setScalar(r); this.orb.material.uniforms.uCol.value.copy(this.col); fx.glow(orbP, r * 3.4, _c2.copy(this.col).multiplyScalar(1.1), .05); if (Math.random() < .3 + this.charge) { const a = rand(6.28), b = rand(-1, 1), q = rand(14, 34); fx.add(orbP.x + Math.cos(a) * q, orbP.y + b * q, orbP.z + Math.sin(a) * q, .4, -Math.cos(a) * q * 2.4, -b * q * 2.4, -Math.sin(a) * q * 2.4, 0, .4, 0, 0, this.col.r * 6, this.col.g * 6, this.col.b * 6, 1, 2); } if (this.charge > .5 && Math.random() < dt * 4) fx.ring(_a.set(this.pos.x, gy, this.pos.z), 14, 10, 30, 6); if (this.charge > .75) G.shake(.22, true); }
+    else this.orb.visible = false;
+    const li = Math.max(this.charge * 900, this.bomb * 2600, this.beam ? 1500 : 0, this.rageT > 0 ? 500 : 0, powering || this.morph ? 1700 : 0) * rand(.85, 1.1); this.lamp.intensity = damp(this.lamp.intensity, li, 14, dt); this.lamp.color.copy(this.col); this.lamp.position.copy(this.orb.visible ? this.orb.position : _o).addScaledVector(this.dir, 5);
+    if (this.rageT > 0 || powering) for (let i = 0; i < 2; i++) { const a = rand(6.28), r = P.rad * rand(.7, 1.3); fx.add(this.pos.x + Math.cos(a) * r, this.pos.y + rand(0, P.h * .7), this.pos.z + Math.sin(a) * r, rand(2.5, 6), 0, rand(35, 70), 0, 2, rand(.3, .6), 0, 0, this.col.r * .5, this.col.g * .5, this.col.b * .5, 1, 3); }
+
+    const u = this.body.u; u.uChg.value = damp(u.uChg.value, Math.max(this.charge, this.beam ? .9 : 0, this.bomb, this.deep, powering ? .5 : 0), 8, dt); this.body.glowUp(dt, this.dead ? 0 : this.morph ? (this.morph.t < .56 ? 1.35 : .7) : Math.max(this.rageT > 0 ? .9 : 0, powering ? .75 : 0, this.charge * .55, this.deep * .8, this.bomb * .7, this.form === 3 ? .34 : 0)); u.uAura.value = damp(u.uAura.value, this.rageT > 0 ? .8 : powering ? .35 : 0, 5, dt); u.uHit.value = this.hitT * .7; u.uCol.value.copy(this.col);
+    this.sync(dt); const c = this.center(_a), h = Math.hypot(ax, az); const fwd = (this.vel.x * Math.sin(this.yaw) + this.vel.z * Math.cos(this.yaw)) / 90;
+    this.body.group.rotation.x = damp(this.body.group.rotation.x, this.air && P.fly ? clamp(fwd, -.4, 1) * .55 : 0, 5, dt); if (Math.abs(this.tilt) > .02) this.body.group.rotation.x = this.tilt; this.body.group.rotation.order = 'YXZ';
+    this.body.animate(dt, { time: G.time + (this.ai ? 7 : 0), move: this.move, run: this.runA, air: this.air, fwd, turn: this.turn, aimYaw: wrapAngle(ay - this.yaw), aimPitch: Math.atan2(I.aim.y - c.y, h), charge: this.charge, charging: this.charge > 0, firing: !!this.beam, power: powering, bomb: this.bomb > 0 || this.deep > .02, melee: this.meleeT, side: this.side, stomp: this.stompT, stag: this.stag, roar: this.roarT, dead: this.dead });
+  }
+  step(f, sv) {
+    const G = this.G; this.body.point(f, 0, 0, 3, _a); const h = G.world.height(_a.x, _a.z), big = this.plan.fly ? .5 : 1, near = clamp(1 - this.dist() / 420); _a.y = h; G.audio.thud(.35 * big + sv * .004, near); G.shake((.1 + sv * .004) * big * near, true); if (!G.world.sea(_a.x)) { G.world.crater(_a.x, _a.z, 5.5 * this.sc, .35 * big); { const w = G.world.waterAt(_a.x, _a.z); if (w && w.d > .25) for (let i = 0; i < 9; i++) G.fx.add(_a.x + rand(-5, 5), w.y, _a.z + rand(-5, 5), 2.5, rand(-13, 13), rand(9, 22), rand(-13, 13), 3, 1, .5, -24, .55, .6, .64, .45, 0); } for (let i = 0; i < 4; i++) G.fx.dust(_b.set(_a.x + rand(-4, 4), h + 1, _a.z + rand(-4, 4)), 5 * big + 3, 1, 9, .4); } else for (let i = 0; i < 6; i++) G.fx.add(_a.x + rand(-5, 5), -2, _a.z + rand(-5, 5), 4, rand(-12, 12), rand(8, 24), rand(-12, 12), 3, 1.1, .6, -24, .6, .68, .72, .4, 0); G.world.hitProps(_a, 10 * this.sc, null, 40); G.army && G.army.stomp(_a, 10 * this.sc, this);
+  }
+  land(v) { const G = this.G, r = clamp(v * .5, 16, 46); _a.set(this.pos.x, G.world.height(this.pos.x, this.pos.z), this.pos.z); G.world.crater(_a.x, _a.z, r * .6, 2.4); G.world.damage(_a, r, 70); G.fx.ring(_a, 10, 34, 70, 13); G.fx.shock(_a, r * 4, 1); G.audio.boom(.8); G.shake(1.3); G.army && G.army.area(_a, r * 1.4, 90, this); G.hitFighters(_a, r, 70 * this.mul(), this); }
+  nova(r, dmg) { const G = this.G; _a.set(this.pos.x, G.world.height(this.pos.x, this.pos.z) + 6, this.pos.z); G.world.crater(_a.x, _a.z, r * .3, 3.5); G.fx.ring(_a, 12, 44, 105, 15); G.fx.shock(_a, r * 4, 2, .9); G.fx.flash(_a, this.col, 3500, .5); G.fx.heat(_a, r * .3, .8, 1); G.audio.boom(1); G.shake(1.8); G.wave(_a, 14, r, dmg * this.mul(), this, .42); }
+  strike(ay) {
+    const G = this.G, m = this.mul() * this.plan.melee; _d.set(Math.sin(ay), 0, Math.cos(ay)); _a.copy(this.pos).addScaledVector(_d, this.plan.rad + 13 * this.sc); _a.y += this.plan.h * .5; _b.copy(_d).multiplyScalar(60); _b.x += _d.z * this.side * 25; _b.z -= _d.x * this.side * 25; _b.y = 12;
+    let n = 0; for (const y of [.25, .5, .75]) n += G.world.damage(_c.set(_a.x, this.pos.y + this.plan.h * y, _a.z), 17 * this.sc, 130, _b); const hit = G.hitFighters(_a, 24 * this.sc, 52 * m, this, _d); G.army && G.army.area(_a, 30, 100, this);
+    if (n || hit) { G.audio.boom(.6); G.shake(.9); G.fx.dust(_a, 16, 6, 16); G.fx.shock(_a, 60, .8, .4); if (hit) G.fx.sparks(_a, 24, 50, [this.col.r, this.col.g, this.col.b]); }
+  }
+  bolt() { this.emit(_o); _d.copy(this.aim).sub(_o).normalize(); this.dir.copy(_d); this.G.shots.push({ kind: 'bolt', p: _o.clone().addScaledVector(_d, 5), v: _d.clone().multiplyScalar(270), r: 9 * (.5 + .5 * this.sc), dmg: 80 * this.mul(), own: this, t: 0, life: 4, col: this.col.clone() }); this.G.audio.zap(); }
+  throwBomb() { const p = this.orb.position.clone(), d = this.aim.clone().sub(p).normalize(); this.G.shots.push({ kind: 'bomb', p, v: d.multiplyScalar(125), r: lerp(26, 92, this.bomb) * (.6 + .4 * this.sc), size: lerp(3, 27, this.bomb), dmg: 240 * this.mul(), own: this, t: 0, life: 9, col: this.col.clone(), orb: this.G.fx.orb(this.col) }); this.G.audio.whoosh(); this.G.shake(1); }
+  updateBeam(dt) {
+    const B = this.beam, G = this.G; if (!B) { if (this.fade > 0) { this.fade -= dt * 5; this.bm.set(this.bm.o, this.bm.d, this.bm.l, this.bm.r * Math.max(.05, this.fade), Math.max(0, this.fade)); if (this.fade <= 0) this.bm.grp.visible = false; } G.audio.hold('beam' + this.ai, false, 0); return; }
+    if (this.stag > .8 && !B.clash) { this.beam = null; return; }
+    if (!B.clash) B.t += dt; const foeB = B.clash && G.fighters.find(f => f !== this); if (foeB) foeB.emit(_d).clone(); this.emit(_o); (foeB ? _d : _d.copy(this.aim)).sub(_o).normalize(); this.dir.lerp(_d, 1 - Math.exp(-(B.clash ? 20 : 5) * dt)).normalize();
+    const d = this.dir, r = B.r * clamp(B.t * 6 + .2) * (1 + Math.sin(G.time * 50) * .04); B.len = Math.min(B.len + 560 * dt, 900); let len = B.len, hitKind = 0, foe = null;
+    if (B.clash) len = B.clash; else {
+      const t = G.world.ray(_o, d, len, 2.5, 8); hitKind = G.world.rayKind; if (t < len) len = t; else hitKind = 0;
+      for (const f of G.fighters) if (f !== this && !f.dead) { for (let s = 10; s < len + 6; s += 5) { _b.copy(_o).addScaledVector(d, s); if (f.near(_b) < f.plan.rad * .8 + r * .7) { len = s; foe = f; hitKind = 3; break; } } }
+    }
+    _c.copy(_o).addScaledVector(d, len); B.end = B.end || V3(); B.end.copy(_c); B.tick -= dt;
+    if (hitKind && B.tick <= 0) {
+      B.tick = .05; const R = r * 1.5 + 3, hot = this.col; _b.copy(d).multiplyScalar(45); _b.y += 10; let n = 0;
+      if (hitKind === 1) { n = G.world.damage(_c, R, (45 + 75 * B.pow) * this.mul(), _b); _a.copy(_c).addScaledVector(d, R * .6); n += G.world.damage(_a, R * .85, (40 + 60 * B.pow) * this.mul(), _b); }
+      if (hitKind === 2) { G.world.crater(_c.x, _c.z, R * .8, .55 + B.pow * .9); G.world.damage(_c, R, 50 * this.mul(), _b); }
+      if (foe) { foe.hurt((4.5 + 7 * B.pow) * this.mul() * (foe.ai ? 1 : .28), d); foe.vel.addScaledVector(d, 3.5 + 4 * B.pow); }
+      G.army && G.army.line(_o, d, len, r + 6, 60 * this.mul(), this); G.world.hitProps(_c, R * 1.3, _b, 60); G.fx.heat(_c, R * 1.25, 1, 1);
+      if (hitKind !== 3 || Math.random() < .5) { G.fx.fire(_c, R * .95, 2, 22); G.fx.sparks(_c, 5, 60, [.4 + hot.r * .6, .4 + hot.g * .6, .4 + hot.b * .6], .6); } if (Math.random() < .5) G.fx.dust(_c, R * 1.1, 1, 16); if (Math.random() < .3) G.fx.smoke(_c, R, 1, .09); G.shake(.12 + .2 * B.pow, true);
+    }
+    if (hitKind || B.clash) G.fx.glow(_c, r * 5, _c2.copy(this.col).multiplyScalar(1.2), .045); G.fx.glow(_o, r * 4, _c2.copy(this.col).multiplyScalar(.8), .045);
+    G.audio.hold('beam' + this.ai, true, B.pow); const pw = clamp((B.dur - B.t) * 5); this.bm.color(this.col); this.bm.set(_o, d, len + r * .4, r, pw); Object.assign(this.bm, { o: _o.clone(), d: d.clone(), l: len, r }); if (B.t >= B.dur) { this.beam = null; this.fade = .4; }
+  }
+  dispose() { if (this.kin && this.kin.w) this.kin.w.drop(this); this.bm.kill(); this.G.fx.scene.remove(this.orb); this.G.scene.remove(this.body.group, this.lamp); this.body.dispose(); }
+}
+const _c2 = new THREE.Color();
+
+// Shared damage logic, mixed into the game object.
+export const Combat = {
+  // The instant of a great blow: time stops, light cracks outward from the point of contact.
+  impact(p, own, k) { const v = _d.copy(p).project(this.camera); this.stopT = Math.max(this.stopT, .11 * k); if (v.z < 1 && Math.abs(v.x) < 1.4 && Math.abs(v.y) < 1.4) this.imp = { x: v.x * .5 + .5, y: v.y * .5 + .5, k: Math.min(1, k), s: rand(100) }; this.impC.copy(own.col); this.flash = Math.max(this.flash, .3 * k); this.fx.flash(p, own.col, 5000 * k, .3); this.fx.fire(p, 12 * k, 5, 20); },
+  // Where an Earthbreaker will land: on the ground under the crosshair, within reach
+  deepAim(f, o) { o.copy(f.aim).sub(f.pos).setY(0); const d = o.length() || 1, m = clamp(d, f.plan.rad * 2.4, 240); o.multiplyScalar(m / d).add(f.pos); o.x = clamp(o.x, -606, this.world.coast ? 424 : 606); o.z = clamp(o.z, -606, 606); o.y = this.world.height(o.x, o.z); return o; },
+  earthbreak(p, k, own) { const s = .7 + .3 * own.sc; this.quakes.push({ p, k, own, t: 0, R: lerp(20, 50, k) * s, D: lerp(11, 32, k) * s, st: 0, arms: [] }); this.audio.collapse(1); this.fx.shock(p, 120, 1.5, .7); this.fx.flash(p, own.col, 4000, .5); this.fx.heat(p, 12, 1, 1); this.blast(p, 10, 90, own, {}); },
+  // Three beats: the ground swells, it blows out from far below, then cracks race outwards along the streets.
+  stepQuakes(dt) {
+    const W = this.world, fx = this.fx; for (let i = this.quakes.length - 1; i >= 0; i--) {
+      const q = this.quakes[i], p = q.p; q.t += dt; const near = clamp(1 - p.distanceTo(this.camera.position) / 700);
+      if (q.st === 0) { this.shake((.4 + q.t) * near, true); if (Math.random() < dt * 40) { const a = rand(6.28), r = Math.sqrt(Math.random()) * q.R; fx.dust(_a.set(p.x + Math.cos(a) * r, W.height(p.x, p.z) + 1, p.z + Math.sin(a) * r), 7, 1, 5); if (Math.random() < .3) fx.heat(_a, 7, .8, .6); } if (q.t > .75) q.st = 1; else continue;
+        const { R, D } = q; W.crater(p.x, p.z, R, D, -10.5 - D); const g = _c.set(p.x, 6, p.z).clone(); W.damage(_a.set(p.x, 2, p.z), R * 1.05, 260 * q.own.mul()); this.wave(g, R * .5, R * 1.75, 95 * q.own.mul(), q.own, .8); if (W.phys) W.phys.kick(_a.set(p.x, -4, p.z), R * 1.9, 30 + 16 * q.k, null);
+        const n = Math.round(lerp(26, 60, q.k)); for (let j = 0; j < n; j++) { const a = rand(6.28), r = Math.sqrt(Math.random()) * R * .8, o = rand(.5, 1); (j % 3 ? W.slab.bind(W) : W.chunk.bind(W))(p.x + Math.cos(a) * r, 2 + rand(0, 5), p.z + Math.sin(a) * r, Math.cos(a) * r * o, rand(26, 62) * (1.15 - r / R * .5), Math.sin(a) * r * o, j % 3 ? 6 : rand(1.4, 3.2), j % 3 ? rand(1, 1.7) : 13); }
+        fx.fire(_a.set(p.x, 8, p.z), R * .7, 16, 40); fx.flash(_a, 0xff7a30, R * 300, 1.2); fx.shock(_a, R * 8, 3, 1.4); fx.ring(_a.set(p.x, 0, p.z), R * .7, 60, R * 1.9, R * .34); fx.heat(_a.set(p.x, W.height(p.x, p.z), p.z), R * .55, 1, 1); this.plumes.push({ p: V3(p.x, 0, p.z), r: R, t: 0 }); this.flash = .8; this.shake(3.4 * near + .8); this.audio.boom(2); this.audio.collapse(1); this.army && this.army.area(_a, R * 1.5, 200, q.own); this.hitFighters(_a, R * 1.1, 150 * q.own.mul(), q.own);
+        for (let a = 0; a < 4; a++) q.arms.push({ a: a * Math.PI / 2 + rand(-.12, .12), d: R * 1.1, t: rand(.05, .2), n: Math.round(lerp(2, 6, q.k)) });
+      } else {
+        for (const a of q.arms) { if (a.n <= 0 || (a.t -= dt) > 0) continue; a.n--; a.t = rand(.13, .24); a.d += rand(13, 20); a.a += rand(-.1, .1); const x = p.x + Math.cos(a.a) * a.d, z = p.z + Math.sin(a.a) * a.d; if (Math.max(Math.abs(x), Math.abs(z)) > 615 || W.sea(x)) continue; W.crater(x, z, rand(8, 11), rand(3.8, 6)); W.damage(_a.set(x, 2, z), 11, 130 * q.own.mul()); fx.dust(_a, 12, 3, 12); fx.fire(_a, 5, 2, 14); for (let j = 0; j < 3; j++) W.slab(x + rand(-4, 4), 2, z + rand(-4, 4), rand(-8, 8), rand(14, 30), rand(-8, 8), 6, 1); this.shake(.5 * near); this.audio.boom(.7); }
+        if (q.t > 4) this.quakes.splice(i, 1);
+      }
+    }
+  },
+  hitFighters(p, r, dmg, own, dir) { let h = false; for (const f of this.fighters) { if (f === own || f.dead) continue; const d = f.near(p) - f.plan.rad; if (d < r) { h = true; const q = dir || _b.copy(f.pos).sub(p).setY(0).normalize(); f.hurt(dmg * (1 - clamp(d / r) * .6) * (f.ai ? 1 : .6), q.clone(), dmg > 60); } } return h; },
+  // Expanding pressure wave: damages in rings so walls fail from the inside out
+  wave(p, r0, r1, dmg, own, dur) { this.jobs.push({ p: p.clone(), r0, r1, dmg, own, dur, t: 0, last: 0, hit: new Set() }); },
+  blast(p, r, dmg, own, o = {}) {
+    const W = this.world, fx = this.fx, near = clamp(1 - p.distanceTo(this.camera.position) / 700); const push = o.push || null; const gy = W.height(p.x, p.z);
+    if (r > 30) {
+      this.wave(p, r * .2, r, dmg, own, .55 + r * .006); W.crater(p.x, p.z, r * .55, r * .13); fx.flash(p, o.col || 0xffaa66, r * 260, 1.3); fx.shock(p, r * 5, 3, 1.5); fx.shock(p, r * 2, 2, .6); this.flash = 1.1; this.domes.push({ o: o.orb, p: p.clone(), r, t: 0 }); fx.ring(_a.set(p.x, gy, p.z), r * .4, 60, r * 2.1, r * .3); fx.heat(p, r * .8, 1, 1); fx.heat(_a, r * .65, 1, 1); this.shake(3.2 * near + .8); this.audio.boom(2); this.plumes.push({ p: V3(p.x, gy, p.z), r, t: 0 });
+    } else { W.damage(p, r, dmg, push); if (p.y - gy < r * .6) W.crater(p.x, p.z, r * .65, r * .14); fx.boom(p, r); fx.dust(p, r, 3, r); fx.shock(p, r * 4, .5, .45); fx.heat(p, r * .9, .8, 1); this.shake(r * .035 * near); this.army && this.army.area(p, r * 1.3, dmg, own); this.hitFighters(p, r, dmg * (o.fm ?? 1), own); }
+  },
+  stepCombat(dt) {
+    const W = this.world, fx = this.fx; this.stepQuakes(dt);
+    for (let i = this.jobs.length - 1; i >= 0; i--) { const j = this.jobs[i]; j.t += dt / j.dur; const r = j.r0 + (j.r1 - j.r0) * Math.sqrt(Math.min(1, j.t)); if (r - j.last > 5 || j.t >= 1) { j.last = r; W.damage(j.p, r, j.dmg * (1.15 - .75 * Math.min(1, j.t)), null); this.army && this.army.area(j.p, r, 200, j.own); for (const f of this.fighters) if (f !== j.own && !j.hit.has(f) && f.near(j.p) < r + f.plan.rad) { j.hit.add(f); f.hurt(j.dmg * (1.1 - .4 * Math.min(1, j.t)) * (f.ai ? 1 : .6), _b.copy(f.pos).sub(j.p).setY(.2).normalize().clone(), true); } } if (j.t >= 1) this.jobs.splice(i, 1); }
+    for (let i = this.domes.length - 1; i >= 0; i--) { const d = this.domes[i]; d.t += dt / 1.5; if (d.o) { d.o.visible = true; d.o.position.copy(d.p); d.o.scale.setScalar(d.r * (.25 + .8 * Math.sqrt(Math.min(1, d.t * 1.6)))); d.o.material.uniforms.uPow.value = clamp(1.3 - d.t * 1.3); } if (d.t >= 1) { if (d.o) { fx.scene.remove(d.o); d.o.material.dispose(); d.o.geometry.dispose(); } this.domes.splice(i, 1); } }
+    for (let i = this.plumes.length - 1; i >= 0; i--) { const q = this.plumes[i]; q.t += dt; if (Math.random() < dt * 34) { const a = rand(6.28), u = q.t < 2.4, h = q.t * 34; fx.add(q.p.x + Math.cos(a) * q.r * .16, q.p.y + rand(0, 14), q.p.z + Math.sin(a) * q.r * .16, q.r * .22, Math.cos(a) * 4, rand(30, 52), Math.sin(a) * 4, q.r * .06, rand(3.4, 5.5), .28, 0, .14, .12, .11, .85, u ? 1 : 0); if (q.t > .6) { const R = q.r * .25 + q.t * 7; fx.add(q.p.x + Math.cos(a) * R, q.p.y + Math.min(140, 30 + h), q.p.z + Math.sin(a) * R, q.r * .3, Math.cos(a) * 9, rand(3, 10), Math.sin(a) * 9, q.r * .07, rand(3, 5), .3, 0, .15, .13, .12, .8, u ? 1 : 0); } } if (q.t > 4.5) this.plumes.splice(i, 1); }
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i]; s.t += dt; if (s.home && s.t > .35 && !s.home.dead) { s.home.center(_a).sub(s.p).normalize(); const v = s.v.length(); s.v.addScaledVector(_a, v * 1.7 * dt).setLength(v + 26 * dt); } if (s.grav) s.v.y -= s.grav * dt;
+      const L = s.v.length() * dt; let hit = s.t > s.life; _d.copy(s.v).normalize(); const k = Math.ceil(L / 3);
+      for (let q = 0; q < k && !hit; q++) { s.p.addScaledVector(_d, L / k); if (s.p.y < W.height(s.p.x, s.p.z) || W.solid(s.p.x, s.p.y, s.p.z)) hit = true; for (const f of this.fighters) if (f !== s.own && !f.dead && !(s.army && f.ai && !this.armyHitsRival) && f.near(s.p) < f.plan.rad * .85 + (s.size || 0)) { hit = true; if (s.fd) { f.hurt(s.fd, _d.clone()); } } if (this.army && !s.army && this.army.touch(s.p, 6 + (s.size || 0))) hit = true; }
+      if (s.kind === 'bolt') { fx.glow(s.p, 5.5, _c2.copy(s.col).multiplyScalar(2.2), .05); fx.glow(s.p, 2.4, _c2.setRGB(3, 3, 3), .05); fx.add(s.p.x, s.p.y, s.p.z, 2.6, 0, 0, 0, -3, .3, 0, 0, s.col.r, s.col.g, s.col.b, 1, 3); }
+      else if (s.kind === 'bomb') { s.orb.visible = true; s.orb.position.copy(s.p); s.orb.scale.setScalar(s.size); fx.glow(s.p, s.size * 2.4, _c2.copy(s.col).multiplyScalar(.8), .05); if (Math.random() < .5) fx.sparks(s.p, 3, 60, [s.col.r, s.col.g, s.col.b], .9); }
+      else if (s.kind === 'missile') { fx.glow(s.p, 1.9, _c2.setRGB(3, 1.5, .5), .05); s.sm = (s.sm || 0) - dt; if (s.sm < 0) { s.sm = .045; fx.add(s.p.x, s.p.y, s.p.z, 1.4, rand(-1, 1), rand(0, 2), rand(-1, 1), 2.6, 1.7, .5, .4, .5, .5, .5, .5, 0); } }
+      else { fx.add(s.p.x, s.p.y, s.p.z, .5, s.v.x * .5, s.v.y * .5, s.v.z * .5, 0, .05, 0, 0, 8, 5, 1.6, 1, 2); }
+      if (hit) { this.shots.splice(i, 1); if (s.kind === 'bomb') this.blast(s.p, s.r, s.dmg, s.own, { col: s.col, orb: s.orb }); else this.blast(s.p, s.r, s.dmg, s.own, { fm: s.army ? 0 : .55, push: _b.copy(_d).multiplyScalar(30).clone() }); }
+    }
+    this.clash(dt);
+  },
+  // Two beams meeting head on: whoever pushes harder drives the join back.
+  clash(dt) {
+    const [a, b] = this.fighters; const c = this.clashS; if (!a || !b) return;
+    if (!c) { if (!a.beam || !b.beam || a.beam.t < .05 || b.beam.t < .05) return; a.emit(_a); b.emit(_c); const d = _a.distanceTo(_c); if (d < 50) return; if (a.dir.dot(b.dir) > -.86 || a.beam.len + b.beam.len < d * .95) return; _b.copy(_c).sub(_a).normalize(); if (a.dir.dot(_b) < .9) return; this.clashS = { t: .5, v: 0, time: 0 }; this.audio.boom(1); this.shake(1.5); this.toast && this.toast('Beam clash', 'Click fast to push it back'); return; }
+    c.time += dt; const over = !a.beam || !b.beam || a.dead || b.dead; if (!over) {
+      a.emit(_a); b.emit(_c); const d = _a.distanceTo(_c); const pa = a.beam.pow * .35 + a.mul() * .3 + (this.mash || 0) * .26, pb = b.beam.pow * .35 + b.mul() * .3 + .42 + c.time * .05; this.mash = Math.max(0, (this.mash || 0) - dt * 1.8); c.v = damp(c.v, (pa - pb) * .55, 3, dt); c.t += c.v * dt; a.beam.clash = d * clamp(c.t, .04, .96); b.beam.clash = d * clamp(1 - c.t, .04, .96); _b.copy(_a).lerp(_c, clamp(c.t, .04, .96)); const R = 10 + Math.sin(this.time * 40) * 2;
+      this.fx.glow(_b, R * 3.4, _c2.setRGB(1.7, 1.6, 1.5), .045); this.fx.sparks(_b, 7, 95, Math.random() < .5 ? [a.col.r, a.col.g, a.col.b] : [b.col.r, b.col.g, b.col.b], .9); if (Math.random() < dt * 7) { this.fx.shock(_b, 110, 1, .5); this.world.damage(_b, 34, 40); } this.shake(.7, true); if (Math.random() < .4) this.fx.dust(_d.set(_b.x + rand(-20, 20), this.world.height(_b.x, _b.z), _b.z + rand(-20, 20)), 14, 1, 30);
+    }
+    if (over || c.t < .08 || c.t > .92 || c.time > 9) { this.clashS = null; this.mash = 0; if (a.beam) a.beam.clash = 0; if (b.beam) b.beam.clash = 0; if (!over) { const w = c.t > .5 ? a : b, l = w === a ? b : a; l.beam = null; l.fade = .4; l.stag = 1; l.center(_b); this.blast(_b.clone(), 34, 170 * w.mul(), w, { col: w.col }); w.beam.t = Math.max(0, w.beam.dur - .8); } }
+  },
+};
