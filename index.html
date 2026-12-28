@@ -5,6 +5,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="phone.css">
+<link rel="stylesheet" href="layout.css">
 <link rel="icon" href="ruin.svg" type="image/svg+xml">
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
 </head><body data-s="title">
@@ -67,7 +68,8 @@
 <section id="ups" class="sheet" hidden><div><div class="top"><h2>Upgrades</h2><p><strong id="uppts">0</strong> destruction points</p></div><p>Upgrades are permanent. Every titan gets them, in the campaign and in single missions. Win campaign missions to earn points. A higher rank pays more.</p><ul id="uplist"></ul><div class="set"><button id="uprefund" class="alt">Take all points back</button><button id="upreset" class="alt">Start the campaign over</button></div><p id="saveinfo" role="status" hidden></p><button id="upimport" class="alt" hidden>Import guest progress</button><button id="upx" class="main">Done</button></div></section>
 
 <section id="pause" class="sheet" hidden><div><h2>Paused</h2><div id="phoneInfo" class="handheld">
-    <button class="alt fullscreen" hidden>Full screen</button>
+    <div class="phoneOptions"><button id="editLayout" class="alt">Edit controls</button><button class="alt fullscreen" hidden>Full screen</button></div>
+    <span id="layoutStatus" role="status"></span>
     <strong id="battleStats"></strong><p id="battleDetails"></p>
     <p>Left side · Drag to move, tap to strike, hold to grab.<br>Right side · Drag to aim, tap to shoot, hold to charge a beam.</p>
     <p>Tap a move to use it. Open <b>+</b> for powers. Hold Bomb or Earthbreak to charge. Tap the eye to hide or restore the display.</p>
@@ -99,6 +101,23 @@
     <button data-action="KeyT">Transform</button><button data-action="KeyR">Ascend</button><button data-action="KeyY">Refill</button>
   </div>
 </div>
+<div id="layoutBounds" aria-hidden="true"></div>
+<section id="layoutEditor" role="dialog" aria-modal="true" aria-label="Edit touch controls" hidden>
+  <div id="layoutWidgets"></div>
+  <div id="layoutPanel">
+    <div class="layoutTop">
+      <div><b id="layoutHeading">Landscape</b><span>Drag a control to move it</span></div>
+      <button id="layoutLayer" class="alt">Powers</button>
+      <button id="movePanel" class="alt" aria-label="Move editor panel" title="Move editor panel">↕</button>
+    </div>
+    <label for="layoutSize"><b id="layoutSelection"></b><input type="range" id="layoutSize" min="75" max="160" step="5" value="100"><output id="layoutValue" for="layoutSize">100%</output></label>
+    <div class="layoutBottom">
+      <button id="layoutReset" class="alt">Reset</button>
+      <button id="layoutCancel" class="alt">Cancel</button>
+      <button id="layoutSave" class="main">Save</button>
+    </div>
+  </div>
+</section>
 <div id="load"><b id="loadt">Loading</b><div><i id="loadb"></i></div></div>
 <script type="module">
   function loadFailed(error) {

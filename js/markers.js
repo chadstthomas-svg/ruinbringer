@@ -8,7 +8,7 @@ const clamp = (n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 function blocked() {
   const areas = [];
   for (const element of document.querySelectorAll(
-    '#hud .goal,#clock,#rivalbar,#ring,#toast.on,#combo.on,#rush.on,#cue.on,.me,#tech,#clash,#keys,#padkeys,#phoneTools,#morePowers,#powers'
+    '#hud .goal,#clock,#rivalbar,#ring,#toast.on,#combo.on,#rush.on,#cue.on,.me,#tech,#clash,#keys,#padkeys,#phoneTools,#morePowers,#powers,#tech>[data-placed],#phoneTools>[data-placed],#powers:not([hidden])>[data-placed]'
   )) {
     if (element.hidden || (element.id==='keys' || element.id==='padkeys') && !+getComputedStyle(element).opacity) continue;
     const r = element.getBoundingClientRect();

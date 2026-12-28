@@ -34,6 +34,8 @@ node tests/browser/controls.mjs .
 node tests/browser/results.mjs .
 node tests/browser/interface.mjs .
 node tests/browser/phone.mjs .
+node tests/browser/phone-layout.mjs .
+node tests/browser/layout-grid.mjs
 node tests/browser/gestures.mjs .
 node tests/browser/campaign.mjs .
 node tests/browser/duel.mjs .

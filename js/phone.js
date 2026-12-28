@@ -1,4 +1,5 @@
 import { gestures } from './gestures.js';
+import { installLayout } from './layout.js';
 
 const $=id=>document.getElementById(id);
 const set=(id,text)=>{const el=$(id);if(el.textContent!==text)el.textContent=text;};
@@ -147,4 +148,5 @@ export function installPhone(g,canvas,opt,pause) {
   layout();
   addEventListener('resize',layout);
   coarse.addEventListener('change',layout);
+  installLayout(g);
 }

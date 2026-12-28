@@ -1,24 +1,47 @@
-# Ruinbringer
+<p align="center">
+  <a href="https://chadstthomas-svg.github.io/ruinbringer/"><img width="100%" src="docs/media/ruinbringer.gif" alt="Ruinbringer. A titan rises behind a skyline spelling out the game title."></a>
+</p>
 
-[Play Ruinbringer in your browser](https://chadstthomas-svg.github.io/ruinbringer/)
+<h3 align="center">Become the giant. Break everything.</h3>
 
-Become the giant. Break everything. A browser game about titans levelling fully destructible, generated cities.
+<p align="center">
+  <a href="https://chadstthomas-svg.github.io/ruinbringer/"><strong>▶ Play Ruinbringer</strong></a> &nbsp; · &nbsp;
+  <a href="#first-fight">First fight</a> &nbsp; · &nbsp;
+  <a href="#phone-controls">Phone controls</a> &nbsp; · &nbsp;
+  <a href="#play-it-locally">Run locally</a>
+</p>
 
-- An opening where ST THOMAS GAMES stands as a skyline of real, destructible buildings and you transform a titan to its final form, then beam through it (`js/title.js`). Change the text in `studio()` and `game()`
-- A campaign of 16 missions in four chapters, unlocked in order. Each chapter ends with a boss: a warship, a walking fortress, a flying fortress and a fallen titan
-- Eight permanent upgrades with five levels each, bought with points from campaign missions and shared by all titans
-- Nine fighters: six titans (Gorrath, Vael, Ixion, Hrimnar, Vespera, Nhalos) and three small ones (Orren, Kest, Lyra). Each has three transformations unlocked by destruction and set off by you (T, or D-pad up)
-- 72 evolving moves: every fighter has a signature attack (Z, or D-pad left) and a special (X, or D-pad right) that change with each form
-- A practice option in Free Rampage: every form ready on T, and Y refills health and energy
-- Charged beams in several looks: burning breath, wound energy or dark-cored lightning. They stop on exactly what you see (roofs, ledges, landmarks, falling towers, the skyline), burn what their sides brush past and light up the street
-- Giant bombs, deep earth blasts, and close combat with a different string of blows for each titan, launchers, dives, homing rushes, grabs, vanishing strikes, bursts, beam finishes and a Surge mode
-- Six single missions plus a world randomizer with replayable codes
-- The real street plans and buildings of 17 cities, from Barcelona to Toronto, in any climate, each with its own architecture, colours, trees and traffic, and 45 landmarks you can knock down
-- Mountains shaped by satellite elevation data, and textured street furniture that flies when hit
-- Pipes and tunnels under the streets that burst, flood and explode
-- Real recorded blasts, collapses, roars and storms, with music that builds as the fight does
-- Photographed skies that light each world, and lightning in bad weather
-- Phone touch controls, keyboard and mouse, or a controller (Xbox-style layout, with 8BitDo Lite 2 button names)
+Pick a fighter and drop into a city built to come apart. Slice through a landmark with a charged beam, throw a rival through a wall or crack the road open and watch water rush through the breach. Every block you level brings your next transformation closer.
+
+| **Lyra** · Queen of Midnight | **Gorrath** · Philadelphia City Hall |
+| :--- | :--- |
+| ![Lyra transforms and sends a shockwave across the arena](docs/media/lyra.gif) | ![Gorrath cuts through the tower of Philadelphia City Hall with a blue beam](docs/media/city-hall.gif) |
+
+## First fight
+
+**Try a final form.** Open **Single missions → Free Rampage**, turn on **Practice** and start the rampage. Transform three times and try both moves after each change. Refill health and energy whenever you need another shot.
+
+| | Phone | Keyboard and mouse | Controller |
+| --- | --- | --- | --- |
+| Move and aim | Drag left and right sides | WASD and mouse | Left and right sticks |
+| Strike or grab | Tap or hold the left side | Tap or hold right click | Left face button |
+| Shoot or charge a beam | Tap or hold the right side | Tap or hold left click | Right trigger |
+| Signature and special | Tap a move by name | **Z** and **X** | D-pad left and right |
+| Transform | **+ → Transform** | **T** | D-pad up |
+
+**Meet the nine.** Gorrath, Vael, Ixion, Hrimnar, Vespera and Nhalos tower over the streets. Orren, Kest and Lyra fight at a smaller scale. Each has four forms and two moves per form, for **72 signature and special attacks**.
+
+**Take on the campaign.** Fight through 16 missions across four chapters. Bring down a warship, a walking fortress, a flying fortress and a fallen titan. Spend destruction points on eight permanent upgrades with five levels each.
+
+**Choose the battlefield.** Play six single missions or generate a world and share its replay code. Explore the street plans of 17 cities, 45 destructible landmarks, underground pipes and tunnels, and mountains shaped by satellite elevations.
+
+## Phone controls
+
+In the [live game](https://chadstthomas-svg.github.io/ruinbringer/), tap **Pause → Edit controls**. Drag a button into thumb range and adjust its size with the slider. Tap **Powers** to arrange the extra attacks. The **↕** button moves the editor out of the way.
+
+<p align="center"><img src="docs/media/controls.jpg" width="100%" alt="Landscape editor with the signature move enlarged and moved to the left thumb"></p>
+
+**Save** keeps separate portrait and landscape layouts in this browser. **Reset** restores the current orientation when you save. **Cancel** discards your edits. Tap the eye during a fight for a clear view, or pause for full screen where available.
 
 ## Play it locally
 
@@ -30,20 +53,17 @@ node serve.mjs
 
 Then open [the local game](http://localhost:5178). Campaign progress stays in that browser profile and site. The local server and GitHub Pages have separate saves.
 
-## Try a fight
+Developers can [set up equal-gear duels](tests/combat/duels.md), [inspect the results](tests/combat/duel-results.md) and [run the regression tests](tests/README.md).
 
-On a phone, tap **Fighter** or the current mission to open its picker. Drag on the left to move, tap to strike or hold to grab. Drag on the right to aim, tap to shoot or hold and release for a beam. Tap a move by name or open **+** for more powers. The eye hides or restores the display. Pause for controls, battle details and full screen where supported.
-
-In **Single missions**, select **Free Rampage** and enable practice. Transform with **T**, refill with **Y**, and use **Z** and **X** for your two evolving moves. Hold and release the primary mouse button for a beam. Use **Esc** for pause. **Crisp edges** and **Reduce flashes** are separate options under Graphics. For a steady transformation camera, enable your system's reduced motion preference before opening the game.
-
-Developers can [set up equal-gear duels](tests/combat/duels.md), [inspect the paired results](tests/combat/duel-results.md) and [run the regression tests](tests/README.md).
+<details>
+<summary><strong>Inside the engine · source guide and performance</strong></summary>
 
 ## Files
 
 | Path | What it holds |
 | --- | --- |
 | `index.html`, `style.css`, `phone.css` | Menu, controls panel and in-game display |
-| `js/phone.js`, `js/gestures.js` | Phone controls, gestures and orientation changes |
+| `js/phone.js`, `js/gestures.js`, `js/layout.js`, `js/layout-grid.js`, `layout.css` | Phone controls, gestures and orientation changes |
 | `js/title.js` | The opening and the building letters |
 | `js/main.js` | Game loop, input, camera and menus |
 | `js/combat.js`, `js/army.js` | Titans' powers and movement, rivals and the army |
@@ -92,6 +112,8 @@ Every frame draws only what can be seen, at the detail its distance deserves:
 - If frames still run long, the game lowers its drawing resolution by itself
 
 `perfRun`, `kinds`, `costs` and `worldTour` in `js/devtools.js` measure all of this. Compare two versions one after the other, because timings drift as the computer warms up.
+
+</details>
 
 ## Credits
 

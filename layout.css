@@ -1,0 +1,62 @@
+/* Keep the tap region and the artwork in the same coordinate system. */
+.phoneOptions {display:flex;flex-wrap:wrap;gap:6px}
+.phoneOptions .alt {padding:0 12px}
+.phone #editLayout {background:#ffda83;color:#24160a}
+#layoutStatus {font-size:13px;color:#ffda83;line-height:1.2}
+#layoutStatus:empty {display:none}
+#layoutBounds {visibility:hidden;pointer-events:none;position:fixed;inset:var(--tp) var(--rp) var(--bp) var(--lp)}
+.phone[data-layout] :is(#phoneTools,#tech,#powers):not([hidden]) {display:contents!important}
+.phone[data-layout] #powers button {border:1px solid #ffda8355;box-shadow:0 2px 6px #0008}
+.phone[data-layout] #powers button:disabled {color:#b4a69e;background:#231e1b}
+.phone[data-layout] #hud .goal b {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.phone[data-layout] #hud #cue {padding-inline:3px}
+.phone[data-layout] #hud #clock {text-align:center}
+.phone[data-layout] #hud .me {align-content:end}
+.phone [data-placed] {
+  position:fixed!important;inset:var(--y) auto auto var(--x)!important;
+  width:var(--w)!important;height:var(--h)!important;min-width:0!important;min-height:0!important;
+  transform:scale(var(--k))!important;transform-origin:top left;box-sizing:border-box;
+}
+.phone #phonePlay [data-placed] {z-index:2}
+.phone #phonePlay #phoneTools [data-placed],.phone #phonePlay #morePowers[data-placed] {z-index:3}
+.phone #layoutEditor {
+  position:fixed;inset:0;z-index:9;background:rgba(13,8,6,.5);color:white;
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
+}
+#layoutEditor button {font-size:15px;font-weight:700;line-height:1.1;padding:0 10px}
+#layoutEditor [data-widget] {
+  display:grid;place-content:center;padding:0 3px;font-size:13px;line-height:1.08;
+  text-align:center;overflow-wrap:anywhere;cursor:grab;
+  background:#1b1310d9;border:1px dashed #ffefdbbf;border-radius:5px;touch-action:none;
+  box-shadow:0 1px 6px #0007;
+}
+#layoutEditor [data-widget] svg {justify-self:center;pointer-events:none}
+#layoutEditor [data-widget] .slash {display:none}
+#layoutEditor [data-widget][aria-pressed=true] {
+  z-index:1;background:#633822ed;color:#ffde8e;border:2px solid #ffda83;box-shadow:0 0 0 2px #2a160e;
+}
+#layoutEditor [data-widget][disabled] {opacity:.36;pointer-events:none}
+#layoutEditor [data-widget]:active {cursor:grabbing}
+#layoutPanel {
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;
+  width:min(340px,100vw - var(--lp) - var(--rp));padding:10px;border-radius:10px;
+  background:#1c1511f7;border:1px solid #ffeada42;box-shadow:0 6px 42px #0009;
+}
+#layoutPanel[data-dock="top"] {top:var(--tp);transform:translateX(-50%)}
+#layoutPanel[data-dock="bottom"] {top:auto;bottom:var(--bp);transform:translateX(-50%)}
+#layoutEditor.dragging #layoutPanel {opacity:.08;pointer-events:none}
+.layoutTop,.layoutBottom,#layoutPanel label {display:flex;gap:6px;align-items:center}
+.layoutTop>div {flex:1;line-height:1.2}
+.layoutTop b {font-size:17px}
+.layoutTop span {font-size:13px;display:block;color:#e7cdb9}
+#layoutPanel label {margin:4px 0;font-size:14px}
+#layoutSelection {width:85px;color:#ffda83;line-height:1.08}
+#layoutSize {width:auto;flex:1;min-width:60px;height:44px;margin:0;accent-color:#ffcc74;touch-action:none}
+#layoutValue {width:43px;text-align:right;font-variant-numeric:tabular-nums}
+#layoutEditor #movePanel {width:44px;font-size:22px}
+.layoutBottom button {flex:1;min-height:44px}
+#layoutEditor #layoutSave {font:400 18px Anton,Impact,sans-serif}
+@media (orientation:landscape) and (max-height:360px) {
+  #layoutPanel {padding:6px}
+  #layoutPanel label {margin:0}
+}
