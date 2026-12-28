@@ -89,3 +89,15 @@ console.log('PASS  10 raised rim, shared normal, excavation limit, scorch and fa
 const water=run('Check leak budgets');
 assert.equal(water.controls.length+water.overflow.length+water.onReturn.length,48);
 console.log('PASS  48 leak cases across camera distance, quality, visibility, overflow and expiry.');
+const ends=run('pipe-ends-gate');
+assert.equal(ends.passed,37);
+console.log('PASS  37 pipe boundary, repeat cut, expansion, isolation, crossing and parallel main checks.');
+const supply=run('pipe-reserve-gate');
+assert.equal(supply.passed,12);
+console.log('PASS  12 paired retirement, standalone source, coastal and network supply checks.');
+const flow=run('pipe-flow-gate');
+assert.equal(flow.passed,57);
+console.log('PASS  57 pipe discharge, impulse, particle direction, pressure lifetime and camera controls.');
+const jets=run('pipe-jet-gate');
+assert.equal(jets.passed,63);
+console.log('PASS  63 live jet geometry, submersion, fade, visibility, reuse, disposal and capacity checks.');

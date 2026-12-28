@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { U, clamp, rand, V3 } from './util.js';
 import { HALF, GN, PITCH, plainMaterial, floodMaterial } from './materials.js';
+import { PipeJets } from './pipejets.js';
 import { paintGeo, bx, merge } from './models.js';
 
 const T = HALF * 2 / GN, SL = 8, NS = HALF * 2 / SL, _a = V3(), _b = V3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), Y = V3(0, 1, 0), _s = V3(1, 1, 1);
@@ -53,7 +54,7 @@ const NETS = {
   desert: [{ k: 'water', r: 1.5, y: -5, off: 0, col: 0xb08a5a, surf: 'sandstone', step: 2, rate: 190 }, { k: 'gas', r: .7, y: -2.8, off: 14, col: 0x2a2724, surf: 'rust', step: 2 }, { k: 'tunnel', r: 4.2, y: -15, off: 0, col: 0xa8865c, surf: 'sandstone', few: 3 }],
   alien: [{ k: 'water', r: 1.5, y: -4.4, off: 0, col: 0x1c6a58, surf: 'chitin', glow: .5, rate: 190 }, { k: 'gas', r: .7, y: -3, off: 9, col: 0x5a2a78, surf: 'chitin', glow: .5 }, { k: 'tunnel', r: 3.8, y: -14, off: 0, col: 0x24182c, surf: 'chitin', mid: true }],
 };
-const tube = (r, len, c, glow, rings = true) => { const l = [paintGeo(new THREE.CylinderGeometry(r, r, len, 18, 1, true).rotateX(Math.PI / 2), c, glow), paintGeo(new THREE.CylinderGeometry(r * .88, r * .88, len, 18, 1, true).rotateX(Math.PI / 2), 0x14110f, 0)]; for (const e of [-1, 1]) { const g = new THREE.RingGeometry(r * .88, r, 18); if (e < 0) g.rotateY(Math.PI); l.push(paintGeo(g.translate(0, 0, e * len / 2), c, 0)); if (rings) l.push(paintGeo(new THREE.CylinderGeometry(r * 1.16, r * 1.16, .3, 18, 1).rotateX(Math.PI / 2).translate(0, 0, e * (len / 2 - .3)), c, 0)); } return l; };
+const tube = (r, len, c, glow, rings = true) => { const l = [paintGeo(new THREE.CylinderGeometry(r, r, len, 18, 1, true).rotateX(Math.PI / 2), c, glow), paintGeo(new THREE.CylinderGeometry(r * .88, r * .88, len, 18, 1, true).rotateX(Math.PI / 2), 0x14110f, 0)]; for (const e of [-1, 1]) { const g = new THREE.RingGeometry(r * .88, r, 18); if (e < 0) g.rotateY(Math.PI); l.push(paintGeo(g.translate(0, 0, e * len / 2), c, 0)); if (rings) l.push(paintGeo(new THREE.CylinderGeometry(r * 1.16, r * 1.16, .3, 18, 1, true).rotateX(Math.PI / 2).translate(0, 0, e * (len / 2 - .3)), c, 0)); } return l; };
 function pipeGeo(t, len) {
   const gl = t.glow || 0; if (t.bank) return merge([-1, 0, 1].flatMap(i => tube(t.r, len, [0x9a5a34, 0x24272a, 0x7a3a22][i + 1], 0).map(g => g.translate(i * t.r * 2.3, 0, 0))));
   if (t.k !== 'tunnel') return merge(tube(t.r, len, t.col, gl)); const l = tube(t.r, len, t.col, gl, false); for (let i = 0; i < 2; i++) l.push(paintGeo(new THREE.CylinderGeometry(t.r * 1.05, t.r * 1.05, .7, 18, 1, true).rotateX(Math.PI / 2).translate(0, 0, (i - .5) * len / 2), t.col, 0));
@@ -64,9 +65,10 @@ export class Under {
   constructor(W, sc, r, q) {
     this.W = W; this.flow = new Flow(W); this.group = new THREE.Group(); W.group.add(this.group); this.leaks = []; this.fuse = []; this.stats = { breaks: 0 }; this.boom = null; this.fluid = sc.fluid || (W.kind === 'alien' ? 'ichor' : 'water'); this.queue = []; this.max = q.phys > 200 ? 14 : 9;
     this.emitters = [];
-    this.nets = NETS[W.kind].map(t => {
+    this.jets = new PipeJets(this.group, this.max);
+    this.nets = NETS[W.kind].map((t, network) => {
       const lines = []; for (let i = -7; i <= 6; i++) { const road = i * PITCH + PITCH / 2, l = (t.mid ? i * PITCH : road) + t.off; if (Math.abs(l) < 620 && !(t.step && (i & 1))) lines.push(l); } const pick = a => t.few ? [...a].sort(() => r() - .5).slice(0, t.few) : a;
-      const n = { ...t, ax: [pick(lines), pick(lines)], st: null, vis: new Map(), free: [], n: 0, piece: 0 }; n.st = n.ax.map(a => new Uint8Array(a.length * NS));
+      const n = { ...t, network, lines: [new Map(), new Map()], ax: [pick(lines), pick(lines)], st: null, vis: new Map(), free: [], n: 0, piece: 0 }; n.st = n.ax.map(a => new Uint8Array(a.length * NS));
       const mat = () => plainMaterial({ glow: true, surf: t.surf, scale: .3, roughness: .7, metalness: t.surf === 'paint' || t.surf === 'rust' ? .35 : 0, side: THREE.DoubleSide }), mk = (g, c) => { const m = new THREE.InstancedMesh(g, mat(), c); m.instanceMatrix.array.fill(0); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; this.group.add(m); return m; };
       n.cap = 260; n.mesh = mk(pipeGeo(t, SL), n.cap); n.pn = t.k === 'tunnel' ? 0 : 22; if (n.pn) { n.pl = t.bank ? 4.5 : Math.min(5.5, 3 + t.r); n.pm = mk(merge(tube(t.r, n.pl, t.bank ? 0x7a3a22 : t.col, t.glow || 0)), n.pn); n.ph = new Array(n.pn).fill(null); } n.mesh.visible = false; if (n.pm) n.pm.visible = false; return n;
     });
@@ -84,7 +86,7 @@ export class Under {
           const id = li * NS + s; if (n.st[ax][id]) continue; const v = (s + .5) * SL - HALF, X = ax ? v : l, Z = ax ? l : v; if (W.sea(X)) continue; const h = W.height(X, Z), d = Math.hypot(X - x, Z - z); if (h > n.y + n.r + .4) continue;
           if (d < r * .95 && (h < n.y - n.r * .1 || d < r * .45)) { n.st[ax][id] = 1; this.hide(n, ax, id); if (first < 0) first = s; last = s; this.stats.breaks++; this.shatter(n, ax, X, Z, x, z); } else this.show(n, ax, id, X, Z);
         }
-        if (first >= 0) this.rupture(n, ax, l, first, last);
+        if (first >= 0) this.rupture(n, ax, l, first, last, li);
       });
     }
   }
@@ -97,26 +99,81 @@ export class Under {
     if (F.awake > F.cap * 1.2) return; const i = n.piece; n.piece = (i + 1) % n.pn; _q.setFromAxisAngle(Y, (ax ? Math.PI / 2 : 0) + rand(-.2, .2)); let h = n.ph[i]; const y = Math.max(n.y, W.height(X, Z)) + n.r + .6; n.pm.visible = true;
     const sh = F.tube(+n.r.toFixed(2), +n.pl.toFixed(1), 1); if (h) F.reuse(h, sh, X, y, Z, _q, 1); else h = n.ph[i] = F.add(sh, X, y, Z, _q, { mesh: n.pm, i, mass: 2 + n.r * 4, half: n.r, buoy: .8, shape: sh, friction: .6 }); h.new = true; F.vel(h, dx / d * 10 + rand(-5, 5), rand(13, 27), dz / d * 10 + rand(-5, 5), 3);
   }
-  // Both cut ends start to leak.
-  rupture(n, ax, l, first, last) {
-    if (n.k === 'tunnel') { this.W.fx && this.W.fx.smoke(_a.set(ax ? (first + .5) * SL - HALF : l, n.y + 4, ax ? l : (first + .5) * SL - HALF), 14, 4, .2, 6); return; }
-    for (const [s, dir] of [[first, 1], [last + 1, -1]]) {
-      const v = s * SL - HALF; if (Math.abs(v) > 630) continue; const x = ax ? v : l, z = ax ? l : v, near = this.leaks.find(q => q.k === n.k && Math.hypot(q.x - x, q.z - z) < 13); if (near) { near.t = Math.min(near.t, 3); near.x = x; near.z = z; near.dx = ax ? dir : 0; near.dz = ax ? 0 : dir; continue; }
-      this.leak({ k: n.k, x, y: n.y, z, dx: ax ? dir : 0, dz: ax ? 0 : dir, rate: n.rate || 0, life: n.k === 'water' ? 55 : n.k === 'gas' ? 26 : 30, r: n.r });
-      if (n.k === 'gas' && !this.noFuse && this.fuse.length < 12) this.fuse.push({ n, ax, l, s: s - dir * 2, dir: -dir, t: rand(.18, .4), left: 7 });
+  rupture(n, ax, l, first, last, li = n.ax[ax].indexOf(l)) {
+    const center = (first + .5)*SL - HALF;
+    if (n.k === 'tunnel') {
+      this.W.fx?.smoke(_a.set(ax ? center : l, n.y + 4, ax ? l : center), 14, 4, .2, 6);
+      return;
     }
-    if (n.k === 'water') this.blowCovers(ax ? (first + .5) * SL - HALF : l, ax ? l : (first + .5) * SL - HALF, 78, 3);
+    // Ignition travels along the gas main on its own fuse timer.
+    if (n.k === 'gas') {
+      for (const [s, dir] of [[first, 1], [last + 1, -1]]) {
+        const v = s*SL - HALF;
+        if (Math.abs(v) > 630) continue;
+        const x = ax ? v : l, z = ax ? l : v;
+        const near = this.leaks.find(q => q.k === 'gas' && !q.up && Math.hypot(q.x-x,q.z-z) < 13);
+        const pose = { x, z, dx: ax ? dir : 0, dz: ax ? 0 : dir };
+        if (near) { Object.assign(near, pose); near.t = Math.min(near.t, 3); continue; }
+        this.leak({ ...pose, k: n.k, y: n.y, rate: 0, life: 26, r: n.r });
+        if (!this.noFuse && this.fuse.length < 12) this.fuse.push({ n, ax, l, s: s-dir*2, dir: -dir, t: rand(.18,.4), left: 7 });
+      }
+      return;
+    }
+
+    // An intact run is fed from its end of the map. Damage only grows, so
+    // only the two outer boundaries can still be connected to a supply.
+    // Everything between separated cuts is isolated and loses pressure.
+    const lines = n.lines[ax], old = lines.get(li);
+    const line = old || { lo: first, hi: last+1 };
+    line.lo = Math.min(line.lo,first);
+    line.hi = Math.max(line.hi,last+1);
+    lines.set(li,line);
+    const fresh = [];
+    for (const dir of [1,-1]) {
+      const s = dir > 0 ? line.lo : line.hi, v = s*SL - HALF;
+      const x = ax ? v : l, z = ax ? l : v, neighbor = dir > 0 ? s-1 : s;
+      const i = this.leaks.findIndex(q => q.line === line && q.dir === dir);
+      // No pipe behind this mouth at a map edge or beyond a coastline.
+      if (neighbor < 0 || neighbor >= NS || this.W.sea(x - (ax ? dir*SL/2 : 0))) {
+        if (i >= 0) this.leaks.splice(i,1);
+        continue;
+      }
+      this.show(n, ax, li*NS+neighbor, x-(ax ? dir*SL/2 : 0), z-(ax ? 0 : dir*SL/2));
+      // Keep the pressure clock, pulse phase and particle timing of a moving
+      // boundary. Expired and evicted lines cannot be recharged by digging.
+      if (old && i < 0) continue;
+      const outlet = old ? this.leaks[i] : {
+        line, dir, k: n.k, y: n.y, r: n.r, share: .5, rate: (n.rate || 0)*.5,
+        life: n.k === 'water' ? 55 : 30, dx: ax ? dir : 0, dz: ax ? 0 : dir
+      };
+      outlet.key = [n.network, ax, li, s, dir].join('/');
+      outlet.x = x; outlet.z = z;
+      let span = 0;
+      for (let a = dir > 0 ? s : s-1; a >= 0 && a < NS && n.st[ax][li*NS+a]; a += dir) span++;
+      outlet.span = span*SL;
+      if (!old) fresh.push(outlet);
+    }
+    if (fresh.length) {
+      this.addSources(fresh);
+      if (n.k === 'water') this.blowCovers(ax ? center : l, ax ? l : center, 78, 3);
+    }
   }
-  leak(o) {
-    let count = 0, oldest = -1;
-    for (let i = 0; i < this.leaks.length; i++) {
-      const q = this.leaks[i];
-      if (!!q.rate !== !!o.rate) continue;
-      count++;
-      if (oldest < 0 || q.t > this.leaks[oldest].t) oldest = i;
+  leak(o) { this.addSources([o]); }
+  addSources(batch) {
+    // Reserve a pair together. When the limit is reached, retire the oldest
+    // line as a unit, even if the newcomer is a single hydrant or manhole.
+    const wet = !!batch[0].rate;
+    let count = 0;
+    for (const q of this.leaks) if (!!q.rate === wet) count++;
+    while (count + batch.length > SOURCE_LIMIT) {
+      let oldest;
+      for (const q of this.leaks) if (!!q.rate === wet && (!oldest || q.t > oldest.t)) oldest = q;
+      for (let i = this.leaks.length-1; i >= 0; i--) {
+        const q = this.leaks[i];
+        if (q === oldest || (oldest.line && q.line === oldest.line)) { this.leaks.splice(i,1); count--; }
+      }
     }
-    if (count >= SOURCE_LIMIT) this.leaks.splice(oldest, 1);
-    o.t = 0; o.f = 0; o.push = 0; this.leaks.push(o);
+    for (const o of batch) { o.t = 0; o.f = 0; o.push = 0; this.leaks.push(o); }
   }
   // Reconsider nearby sprays each frame. The choice affects visuals only.
   selectEmitters(dt) {
@@ -157,6 +214,21 @@ export class Under {
     this.selectEmitters(dt);
     for (let i = this.leaks.length - 1; i >= 0; i--) {
       const l = this.leaks[i]; l.t += dt; const p = clamp((l.life - l.t) / 6) * Math.min(1, l.t * 3 + .3), g = W.height(l.x, l.z), y = Math.max(l.y, g + .2); if (l.t > l.life) { this.leaks.splice(i, 1); continue; }
+      if (l.line) {
+        if (l.rate) {
+          // Volume is independent of visibility, frame quality and particle count.
+          this.flow.add(l.x + l.dx*3, l.z + l.dz*3, l.rate*p*dt);
+          loud = Math.max(loud, p*clamp(1 - l.distance/420));
+        }
+        if (l.k === 'water' && W.phys && (l.push -= dt) < 0 && p > 0) {
+          l.push = Math.max(0,l.push+.12);
+          const f = p*l.share;
+          W.phys.kick(_a.set(l.x+l.dx*2, y+.6, l.z+l.dz*2), 3.3, 5*f, _b.set(l.dx*26*f,6*f,l.dz*26*f));
+        }
+        l.pressure = p;
+        if (!l.show) l.f = 0;
+        continue;
+      }
       if (l.rate) { this.flow.add(l.x + l.dx * 3, l.z + l.dz * 3, l.rate * p * dt); loud = Math.max(loud, p * clamp(1 - l.distance / 420)); }
       l.push -= dt; const up = l.k === 'geyser' ? 30 : l.k === 'hydrant' ? 17 : 0; if (l.push < 0 && W.phys && (up || l.k === 'water')) { l.push = .12; W.phys.kick(_a.set(l.x + l.dx * 4, y + 1, l.z + l.dz * 4), up ? 3.4 : 6, up * .5 || 5, up ? null : _b.set(l.dx * 26, 6, l.dz * 26)); }
       // Discard hidden spray time. Returning to a leak must not replay old particles.
@@ -175,6 +247,12 @@ export class Under {
     // cold water on hot rock
     if (fx && this.flow.wet && this.fluid !== 'lava' && Math.random() < dt * 14) { const b = this.flow.box; if (b) { const x = (rand(b[0], b[2] + 1)) * T - HALF, z = (rand(b[1], b[3] + 1)) * T - HALF, o = this.flow.cell(x, z); if (o >= 0 && this.flow.d[o] > .05 && W.gd[o * 4] < U.uDeep.value) fx.smoke(_a.set(x, W.gd[o * 4] + this.flow.d[o], z), 16, 5, .8, 14); } }
     this.loud = loud; this.flow.update(dt); const b = this.flow.box; this.water.visible = !!b;
+    // Read the same pool for both ends, after all sources and transport.
+    this.jets.begin();
+    for (const l of this.emitters) if (l.line && l.pressure > 0) {
+      this.jets.emit(W, l, l.pressure, dt, wc, this.fluid);
+    }
+    this.jets.finish();
     if (b) { const M = this.span, fit = (a0, a1, v) => a1 - a0 < M ? Math.floor((a0 + a1 - M) / 2) : clamp(Math.floor((v + HALF) / T - M / 2), a0, a1 - M), i = fit(b[0], b[2], c ? c.x : 0), j = fit(b[1], b[3], c ? c.z : 0); this.water.position.set((i + .5) * T - HALF, 0, (j + .5) * T - HALF); }
     if (this.fluid === 'lava' && this.flow.wet && Math.random() < dt * 8) { const p = W.props[(Math.random() * W.props.length) | 0]; if (p && p.boom && !p.burnt) { const w = this.flow.at(p.x, p.z, W.wat); if (w && w.d > .1) W.hitProps(_a.set(p.x, w.y, p.z), 3, null, 60); } }
   }
