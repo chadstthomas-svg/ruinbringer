@@ -3,7 +3,7 @@ import {arrange, keys, powerKeys, move, orientation, readLayout, relative} from 
 const $=id=>document.getElementById(id);
 const storageKey='ruin.layout';
 const names=['Pause','Clear view','More','Signature','Special','Action','Vitals','Mission','Timer',
-  'Rise / jump','Dive','Shockwave','Power up','Bomb','Earthbreak','Transform','Ascend','Refill'];
+  'Jump / rise','Dive','Shockwave','Power up','Bomb','Earthbreak','Transform','Ascend','Refill'];
 
 function position(element,r){
   if(!r){
@@ -22,7 +22,8 @@ export function installLayout(g) {
   const editor=$('layoutEditor'), panel=$('layoutPanel'), strip=$('layoutWidgets'), slider=$('layoutSize');
   const bounds=()=>$('layoutBounds').getBoundingClientRect();
   const targets=[$('phonePause'),$('toggleDisplay'),$('morePowers'),$('tattack'),$('tspecial'),
-    $('cue'),document.querySelector('.me'),document.querySelector('.goal'),$('clock'),...$('powers').children];
+    $('cue'),document.querySelector('.me'),document.querySelector('.goal'),$('clock'),
+    $('liftLabel'),$('diveButton'),...$('powers').children];
   let raw;
   try{raw=localStorage.getItem(storageKey);}catch{ /* session-only fallback */ }
   let saved=readLayout(raw),draft=null,drag=null,selected='attack',tray=false,rects;
@@ -53,6 +54,8 @@ export function installLayout(g) {
     }
     $('layoutHeading').textContent=orientation()==='portrait'?'Portrait':'Landscape';
     $('layoutLayer').textContent=tray?'Main':'Powers';
+    widgets.lift.textContent=g.player.plan.fly?'Rise':'Jump';
+    widgets.dive.textContent=g.player.plan.fly?'Dive':'Down';
     for(const key of keys){
       const b=widgets[key],power=powerKeys.includes(key);
       b.hidden=power?!tray:tray&&key==='cue';

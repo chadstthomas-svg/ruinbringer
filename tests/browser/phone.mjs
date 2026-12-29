@@ -75,19 +75,20 @@ await session(async(page,ready)=>{
     g.god=true;g.player.xp=30000;g.player.rage=100;g.sc.time=600;
     g.comboN=85;g.comboT=9;g.toast('First Steps','A close-range attack');g.frame(1/60);
   });
-  const hud=['.goal','#clock','#phonePause','#toggleDisplay','#rivalbar','#toast','#combo','.me','#cue','#tattack','#tspecial','#morePowers'];
+  const hud=['.goal','#clock','#phonePause','#toggleDisplay','#rivalbar','#toast','#combo','.me','#cue','#tattack','#tspecial','#morePowers','#liftLabel','#diveButton'];
   const footprint=[];
   for(const [w,h] of views){
     await fit(w,h);
     const area=await check(hud,'hud');
     footprint.push([w,h,area]);assert.ok(area<31);
     if(w===412||w===915)await snap(w+'-combat');
-    await tap('#morePowers');await check(['#powers','#morePowers','#phonePause']);
+    await tap('#morePowers');await check(['#powers','#morePowers','#phonePause','#liftLabel','#diveButton']);
     if(w===915)await snap(w+'-actions');
     await tap('#morePowers');await tap('#toggleDisplay');
     assert.equal(await page.evaluate(()=>document.querySelector('#hud').classList.contains('off')&&
       getComputedStyle(document.querySelector('#toast')).visibility==='hidden'&&
-      !document.querySelector('#morePowers').offsetWidth&&document.elementFromPoint(innerWidth-75,innerHeight-30).id==='view'),true);
+      !['morePowers','diveButton','liftLabel'].some(id=>document.getElementById(id).offsetWidth)&&
+      document.elementFromPoint(innerWidth-75,innerHeight-30).id==='view'),true);
     if(w===412||w===915)await snap(w+'-clear');
     if(w===915){await tap('#phonePause');await tap('#resume');await check(['#toggleDisplay','#phonePause']);}
     await tap('#toggleDisplay');

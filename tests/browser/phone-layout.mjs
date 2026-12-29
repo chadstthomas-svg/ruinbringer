@@ -26,7 +26,7 @@ await session(async(page,ready)=>{
   const rotate=async size=>{await page.setViewportSize(size);await frame()};
   const layout=()=>page.evaluate(()=>{
     const boxes={};
-    for(const sel of ['#phonePause','#toggleDisplay','#tattack','#tspecial','#morePowers','.me']){
+    for(const sel of ['#phonePause','#toggleDisplay','#tattack','#tspecial','#morePowers','#liftLabel','.me']){
       const el=document.querySelector(sel),r=el.getBoundingClientRect();
       const x=r.left+r.width/2,y=r.top+r.height/2;
       if(!r.width||!r.height||r.left<-.5||r.top<-.5||r.right>innerWidth+.5||r.bottom>innerHeight+.5
@@ -86,6 +86,7 @@ await session(async(page,ready)=>{
   await rotate(landscape);
   const wide=await layout();
   await edit();
+  await drag('lift',.85,.41);
   await drag('attack',.25,.68);
   const slider=page.locator('#layoutSize');
   const before=Number(await slider.inputValue()),bar=await slider.boundingBox();
@@ -94,6 +95,7 @@ await session(async(page,ready)=>{
   await snap('editor');
   await finish('#layoutSave');
   const custom=await layout();
+  assert.ok(custom['#liftLabel'].y<wide['#liftLabel'].y-60,'Jump did not move');
   assert.ok(custom['#tattack'].x<wide['#tattack'].x-landscape.width*.2);
   assert.ok(custom['#tattack'].w>wide['#tattack'].w*1.05);
   assert.ok(JSON.parse(await stored()),'Layout was not stored');
@@ -120,6 +122,8 @@ await session(async(page,ready)=>{
   same(await layout(),tall,'Portrait after reload');
   await rotate(landscape);
   same(await layout(),custom,'Landscape after reload');
+  await tap('#liftLabel');
+  assert.ok(await page.evaluate(()=>__game.input(.016).up),'Moved Jump lost its hit target');
   await rotate({width:780,height:320});
   await layout();
   await rotate(landscape);

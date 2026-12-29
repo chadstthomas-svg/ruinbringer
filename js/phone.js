@@ -21,7 +21,67 @@ function cancelHold(g,id) {
   if(!g.phoneHold.delete(id))return;
   if(key==='KeyF')g.player.bomb=0;
   if(key==='KeyG')g.player.deep=0;
-  if(key==='Space')g.phoneRecover=false;
+}
+
+function movementLabels(g) {
+  const flies=g.player.plan.fly;
+  set('liftLabel',flies?'Rise':'Jump');
+  set('diveButton',flies?'Dive':'Down');
+  // Ground fighters only use Down as a strike / throw modifier.
+  const hidden=!flies && $('powers').hidden;
+  const dive=$('diveButton');
+  if(dive.hidden!==hidden){
+    if(hidden && dive.classList.contains('held'))g.altitude.cancel();
+    dive.hidden=hidden;
+  }
+}
+
+// Keep the vertical thumb independent of the steering and aiming fingers.
+// Input is expressed through the same up/down flags as Space and C.
+function altitude(g) {
+  const lift=$('liftLabel'), dive=$('diveButton');
+  let owner=null, direction=0, remaining=0;
+  function engage(button) {
+    direction=button===lift?1:-1;
+    // Even a complete tap between two frames registers. Give hovering
+    // fighters a small useful step without extending a sustained press.
+    remaining=g.player.plan.fly && !g.player.fling ? .14 : Number.EPSILON;
+    lift.classList.toggle('held',direction>0);
+    dive.classList.toggle('held',direction<0);
+  }
+  function release(cancelled) {
+    owner=null;
+    if(cancelled)remaining=0;
+    lift.classList.remove('held');
+    dive.classList.remove('held');
+  }
+  for(const button of [lift,dive]){
+    button.onpointerdown=e=>{
+      if(owner!==null || e.button!==0 || g.state!=='play' || g.loading || g.outcome)return;
+      e.preventDefault();
+      button.setPointerCapture(e.pointerId);
+      owner=e.pointerId;
+      engage(button);
+    };
+    button.onpointermove=e=>{
+      if(e.pointerId!==owner)return;
+      const other=direction>0?dive:lift;
+      if(!other.hidden && document.elementFromPoint(e.clientX,e.clientY)===other)engage(other);
+    };
+    button.onpointerup=e=>{if(e.pointerId===owner)release(false);};
+    button.onpointercancel=button.onlostpointercapture=e=>{if(e.pointerId===owner)release(true);};
+    button.onclick=e=>{
+      if(e.detail===0 && owner===null && g.state==='play'){engage(button);release(false);}
+    };
+  }
+  return {
+    cancel:()=>release(true),
+    read(dt=1/60){
+      if(owner===null && remaining<=0)return 0;
+      remaining=Math.max(0,remaining-dt);
+      return direction;
+    }
+  };
 }
 
 function powers(g,open=false) {
@@ -29,10 +89,12 @@ function powers(g,open=false) {
   if(!open)for(const id of g.phoneHold.keys())cancelHold(g,id);
   $('powers').hidden=!open;
   $('morePowers').setAttribute('aria-expanded',open);
+  if(g.phone && g.player)movementLabels(g);
 }
 
 export function toggleDisplay(g) {
   const hidden=$('hud').classList.toggle('off');
+  g.altitude.cancel();
   powers(g);
   $('toggleDisplay').setAttribute('aria-pressed',hidden);
   $('toggleDisplay').setAttribute('aria-label',hidden?'Show display':'Hide display');
@@ -40,12 +102,14 @@ export function toggleDisplay(g) {
 
 export function phoneHud(g,action) {
   const p=g.player, cue=$('cue');
+  movementLabels(g);
   if(cue.dataset.action!==action)cue.dataset.action=action;
   $('morePowers').classList.toggle('ready',p.ripe || p.rage>=100);
 }
 
 export function installPhone(g,canvas,opt,pause) {
   g.gestures=gestures(g,canvas,opt);
+  g.altitude=altitude(g);
   g.phoneHold=new Map();
   const hud=$('hud'), menu=$('menu'), more=$('morePowers');
   const sizes=document.querySelectorAll('.fullscreen');
@@ -83,7 +147,7 @@ export function installPhone(g,canvas,opt,pause) {
   canvas.addEventListener('pointerdown',()=>{
     if(!g.phone)return;
     if(g.state==='menu')pane();
-    if(g.state==='play' && !g.phoneHold.size)powers(g);
+    if(g.state==='play' && !g.phoneHold.size && !$('diveButton').classList.contains('held'))powers(g);
   });
   $('toggleDisplay').onclick=()=>toggleDisplay(g);
   $('phonePause').onclick=pause;
@@ -97,7 +161,6 @@ export function installPhone(g,canvas,opt,pause) {
       if(b.dataset.action==='KeyT') b.disabled=!p.ripe && !(g.prac && p.form<3);
       if(b.dataset.action==='KeyR') b.disabled=p.rage<100;
     }
-    set('liftLabel',p.plan.fly?'Rise':'Jump');
     powers(g,$('powers').hidden);
   };
   for(const button of $('powers').children) {
@@ -108,7 +171,6 @@ export function installPhone(g,canvas,opt,pause) {
       e.preventDefault();
       button.setPointerCapture(e.pointerId);
       g.phoneHold.set(e.pointerId,k);
-      if(k==='Space')g.phoneRecover=true;
     };
     button.onpointerup=e=>g.phoneHold.delete(e.pointerId);
     button.onlostpointercapture=button.onpointercancel=e=>cancelHold(g,e.pointerId);
@@ -117,6 +179,7 @@ export function installPhone(g,canvas,opt,pause) {
     powers(g);
     if(id!=='help' && id!=='ups')pane();
     if(id==='pause' && g.phone){
+      set('flightHint',g.player.plan.fly?'Hold Rise to climb or Dive to descend. Slide between them to reverse. Release to hover.':'Tap Jump to leap while moving. Use Down under + with a strike to slam.');
       set('battleStats',$('who').textContent+' · Power '+$('pl').textContent+' · '+$('dmg').textContent);
       set('battleDetails',[$('obj').textContent,$('rivalbar').hidden?'':$('rsub').textContent,
         $('tech').hidden || g.prac?'':$('tnote').textContent].filter(Boolean).join(' · '));

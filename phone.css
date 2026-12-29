@@ -21,12 +21,28 @@
 .phone #phoneTools .slash {display:none}
 .phone #toggleDisplay[aria-pressed=true] .slash {display:block}
 .phone #morePowers {position:absolute;right:var(--rp);bottom:var(--bp)}
-.phone #powers {position:absolute;right:var(--rp);bottom:calc(var(--bp) + 51px);width:min(290px,87vw);display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:5px;background:#19110eed;border-radius:6px;pointer-events:auto}
+.phone #phonePlay .altitude {
+  position:absolute;bottom:calc(var(--bp) + 50px);right:var(--rp);width:52px;height:48px;
+  align-content:center;gap:4px;border-radius:14px;font:700 13px/1 Barlow,system-ui,sans-serif;
+  background:rgba(16,16,18,.72);border:1px solid #fff5;box-shadow:0 1px 5px #0004;
+}
+.phone #phonePlay #diveButton {right:calc(var(--rp) + 56px)}
+.phone .altitude::before {
+  content:"";width:10px;height:10px;border:solid currentColor;border-width:3px 3px 0 0;
+  transform:translateY(3px) rotate(-45deg);color:#ffda83;
+}
+.phone #diveButton::before {transform:translateY(-2px) rotate(135deg);color:#c6ebff}
+.phone #phonePlay .altitude.held {background:#ffda83;color:#1c120b}
+.phone #phonePlay .altitude.held::before {color:inherit}
+.phone #powers {position:absolute;right:var(--rp);bottom:calc(var(--bp) + 104px);width:min(290px,87vw);display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:5px;background:#19110eed;border-radius:6px;pointer-events:auto}
+.phone #powers:has([data-action="KeyY"]:not([hidden])){grid-template-columns:repeat(4,1fr);width:min(365px,100vw - var(--lp) - var(--rp))}
+.phone #powers [data-action="KeyY"] {grid-column:span 2}
+.phone #powers:has([data-action="KeyY"]:not([hidden])) button {font-size:13px}
 .phone #powers button {font-size:14px;font-weight:700;background:#42342e}
 .phone #powers button:active,.phone #phonePlay #morePowers[aria-expanded=true] {background:#bb3725}
 .phone #morePowers[aria-expanded=true] svg {transform:rotate(45deg)}
 .phone #morePowers.ready {color:#ffdf81}
-.phone #hud.off ~ #phonePlay #morePowers {display:none}
+.phone #hud.off ~ #phonePlay :is(#morePowers,.altitude) {display:none}
 .phone #hud.off * {pointer-events:none!important}
 .phone #hud.off > :not(#ring){visibility:hidden}
 .phone :is(#phonePlay button,#tech>div,#cue) {-webkit-tap-highlight-color:transparent}
@@ -171,11 +187,17 @@
 .phone #hud #rush {top:auto;bottom:calc(var(--bp) + 52px);left:var(--lp);max-width:38vw}
 .phone #rusht {font-size:12px}
 .phone #hud #cue {
-  top:auto;right:var(--rp);bottom:calc(var(--bp) + 50px);left:auto;transform:none;
+  top:auto;right:calc(var(--rp) + 114px);bottom:calc(var(--bp) + 52px);left:auto;transform:none;
   font:700 14px/1.1 Barlow,system-ui,sans-serif;min-height:44px;padding:7px 14px;
   display:grid;place-items:center;color:var(--ink);background:#ffda83;text-shadow:none;border-radius:4px;
 }
 .phone #hud:has(~ #phonePlay #morePowers[aria-expanded=true]) #cue {visibility:hidden}
+@media (max-height:320px) {
+  .phone #hud #cue {bottom:calc(var(--bp) + 46px)}
+}
+@media (max-width:390px) {
+  .phone #hud:has(#cue.on) #rush {bottom:calc(var(--bp) + 106px)}
+}
 .phone #hud:has(#clash:not([hidden])) #toast {visibility:hidden}
 .phone #hud #clash {bottom:auto;top:calc(var(--tp) + 88px);width:min(58vw,240px)}
 .phone #clash b {font-size:18px}

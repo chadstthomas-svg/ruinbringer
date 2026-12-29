@@ -1,7 +1,7 @@
 // Fractions of available travel keep controls at the same edge when browser
 // bars, safe areas or the screen size change. No device pixels are stored.
-export const mainKeys=['pause','eye','more','attack','special','cue','vitals','goal','timer'];
-export const powerKeys=['lift','dive','wave','power','bomb','earth','transform','ascend','refill'];
+export const mainKeys=['pause','eye','more','attack','special','cue','vitals','goal','timer','lift','dive'];
+export const powerKeys=['wave','power','bomb','earth','transform','ascend','refill'];
 export const keys=[...mainKeys,...powerKeys];
 const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
 export const orientation=()=>innerWidth<=innerHeight?'portrait':'landscape';
@@ -27,12 +27,13 @@ function defaults(W,H) {
   const boxes={
     pause:[W-44,0,44,44],eye:[W-90,0,44,44],more:[W-44,H-44,44,44],
     attack:[W-52-2*move,H-44,move,44],special:[W-48-move,H-44,move,44],
-    cue:[W-106,H-94,106,44],vitals:[0,H-44,stats,44],
+    lift:[W-52,H-98,52,48],dive:[W-108,H-98,52,48],
+    cue:[W-220,H-96,106,44],vitals:[0,H-44,stats,44],
     goal:[0,4,goal,39],timer:[W-150,4,54,30]
   };
   const width=Math.min(90,(W-18)/3);
   powerKeys.forEach((name,i)=>{
-    boxes[name]=[W-5-3*width-8+i%3*(width+4),H-196+Math.floor(i/3)*48,width,44];
+    boxes[name]=[W-5-3*width-8+i%3*(width+4),H-199+Math.floor(i/3)*48,width,44];
   });
   return boxes;
 }

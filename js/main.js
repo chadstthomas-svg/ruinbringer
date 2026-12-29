@@ -209,7 +209,7 @@ class Game {
 
   // ---------- each frame ----------
   cancelInput() {
-    this.gestures?.cancel(); this.phoneHold?.clear(); this.phoneRecover=false;
+    this.gestures?.cancel(); this.altitude?.cancel(); this.phoneHold?.clear(); this.phoneRecover=false;
     this.keys = {}; this.mouse = [false,false,false]; this.edge = {};
     this.padRun = false; this.mash = 0;
     pad.releaseFirst();
@@ -218,6 +218,7 @@ class Game {
   }
   input(dt) {
     const touch=this.gestures?.read();
+    const vertical=this.altitude?.read(dt);
     const k=this.phoneHold?.size ? {...this.keys} : this.keys;
     if (this.phoneHold?.size) for (const code of this.phoneHold.values()) k[code]=true;
     const e = this.edge, m = this.mouse, f = V3(Math.sin(this.yaw), 0, Math.cos(this.yaw)); let a = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), s = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0); const l = Math.hypot(a, s) || 1; a /= l; s /= l;
@@ -229,7 +230,7 @@ class Game {
       if (touch.melee) e.m2=true;
     }
     if (this.freeLook && !p.active && !this.phone) { const x = this.mx / innerWidth, y = this.my / innerHeight; if (x < .1 || x > .9) this.yaw -= Math.sign(x - .5) * dt * 1.7; if (y < .08 || y > .92) this.pitch = clamp(this.pitch + Math.sign(y - .5) * dt * .8, -.8, 1.25); }
-    practice(this, e); const I = { signature: !!e.KeyZ, special: !!e.KeyX, mx: f.x * a - f.z * s, mz: f.z * a + f.x * s, run: !!(k.ShiftLeft || k.ShiftRight || this.padRun || touch?.run), up: !!(this.phoneRecover || k.Space || h.up), down: !!(k.KeyC || h.down), fire: !!(e.m0 || m[0] || h.fire || touch?.fire), melee: !!e.m2, meleeHold: !!(m[2] || h.melee || touch?.meleeHold), nova: !!e.KeyE, power: !!(k.KeyQ || h.power), bomb: !!(k.KeyF || h.bomb), deep: !!(k.KeyG || h.deep), rage: !!e.KeyR, change: !!e.KeyT, aim: this.aim }; if (this.clashS && e.m0) this.mash = Math.min(2.6, (this.mash || 0) + .55); if (this.clashS) I.fire = false; this.phoneRecover=false; this.edge = {}; return I;
+    practice(this, e); const I = { signature: !!e.KeyZ, special: !!e.KeyX, mx: f.x * a - f.z * s, mz: f.z * a + f.x * s, run: !!(k.ShiftLeft || k.ShiftRight || this.padRun || touch?.run), up: !!(vertical===1 || this.phoneRecover || k.Space || h.up), down: !!(vertical===-1 || k.KeyC || h.down), fire: !!(e.m0 || m[0] || h.fire || touch?.fire), melee: !!e.m2, meleeHold: !!(m[2] || h.melee || touch?.meleeHold), nova: !!e.KeyE, power: !!(k.KeyQ || h.power), bomb: !!(k.KeyF || h.bomb), deep: !!(k.KeyG || h.deep), rage: !!e.KeyR, change: !!e.KeyT, aim: this.aim }; if (this.clashS && e.m0) this.mash = Math.min(2.6, (this.mash || 0) + .55); if (this.clashS) I.fire = false; this.phoneRecover=false; this.edge = {}; return I;
   }
   frame(dt, still) {
     const W = this.world, P = this.player, cam = this.camera; if (!W || !P) return; const rdt = dt; if (this.slowT > 0) { this.slowT -= dt; dt *= .35; } if (this.stopT > 0) { this.stopT -= rdt; dt *= .05; } this.time += dt; U.uTime.value = this.time; const play = this.state === 'play' || this.state === 'end';

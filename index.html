@@ -72,7 +72,8 @@
     <span id="layoutStatus" role="status"></span>
     <strong id="battleStats"></strong><p id="battleDetails"></p>
     <p>Left side · Drag to move, tap to strike, hold to grab.<br>Right side · Drag to aim, tap to shoot, hold to charge a beam.</p>
-    <p>Tap a move to use it. Open <b>+</b> for powers. Hold Bomb or Earthbreak to charge. Tap the eye to hide or restore the display.</p>
+    <p id="flightHint">Tap Jump to leap while moving.</p>
+    <p>Tap a move or <b>+</b> for powers. Hold Bomb or Earthbreak to charge. The eye hides or restores the display.</p>
   </div><button id="resume" class="main">Keep going</button><button id="restart" class="alt">Restart in a new world</button><button id="quit" class="alt">Main menu</button></div></section>
 <section id="end" class="sheet" hidden><div><div class="top"><h2 id="endh"></h2><strong id="rank"></strong></div><p id="endp"></p><ul id="stats"></ul><button id="next" class="main" hidden>Next mission</button><button id="retry" class="main">Play again in a new world</button><button id="eups" class="alt" hidden>Upgrades</button><button id="back" class="alt">Main menu</button></div></section>
 
@@ -95,8 +96,10 @@
     <button id="phonePause" aria-label="Pause game"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><rect x="3" y="2" width="4" height="14" rx="1"/><rect x="11" y="2" width="4" height="14" rx="1"/></svg></button>
   </div>
   <button id="morePowers" aria-label="More powers" aria-controls="powers" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 10h14M10 3v14"/></svg></button>
+  <button id="liftLabel" class="altitude">Jump</button>
+  <button id="diveButton" class="altitude" hidden>Dive</button>
   <div id="powers" role="group" aria-label="More powers" hidden>
-    <button data-hold="Space" id="liftLabel">Rise</button><button data-hold="KeyC">Dive</button><button data-action="KeyE">Shockwave</button>
+    <button data-action="KeyE">Shockwave</button>
     <button data-hold="KeyQ">Power up</button><button data-hold="KeyF">Bomb</button><button data-hold="KeyG">Earthbreak</button>
     <button data-action="KeyT">Transform</button><button data-action="KeyR">Ascend</button><button data-action="KeyY">Refill</button>
   </div>
