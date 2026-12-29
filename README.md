@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://chadstthomas-svg.github.io/ruinbringer/"><img width="100%" src="docs/media/ruinbringer.gif" alt="Ruinbringer. A titan rises behind a skyline spelling out the game title."></a>
+  <a href="https://chadstthomas-svg.github.io/ruinbringer/"><img width="100%" src="docs/media/ruinbringer.gif" alt="Ruinbringer. All nine fighters cycle through their final forms behind the city skyline."></a>
 </p>
 
 <h3 align="center">Become the giant. Break everything.</h3>
@@ -24,6 +24,8 @@ Pick a fighter and drop into a city built to come apart. Slice through a landmar
 | | Phone | Keyboard and mouse | Controller |
 | --- | --- | --- | --- |
 | Move and aim | Drag left and right sides | WASD and mouse | Left and right sticks |
+| Jump or climb | Tap **Jump** or hold **Rise** | Space | Bottom face button |
+| Descend | Hold **Dive** | C | Right face button |
 | Strike or grab | Tap or hold the left side | Tap or hold right click | Left face button |
 | Shoot or charge a beam | Tap or hold the right side | Tap or hold left click | Right trigger |
 | Signature and special | Tap a move by name | **Z** and **X** | D-pad left and right |
@@ -36,6 +38,8 @@ Pick a fighter and drop into a city built to come apart. Slice through a landmar
 **Choose the battlefield.** Play six single missions or generate a world and share its replay code. Explore the street plans of 17 cities, 45 destructible landmarks, underground pipes and tunnels, and mountains shaped by satellite elevations.
 
 ## Phone controls
+
+**Jump or fly while steering.** Keep one thumb moving on the left. With the other, tap **Jump** for a leap. Flying fighters get **Rise** and **Dive** just above the move buttons. Tap for a small height change, hold to keep going, or slide from one button to the other to reverse direction. Release to hover.
 
 In the [live game](https://chadstthomas-svg.github.io/ruinbringer/), tap **Pause → Edit controls**. Drag a button into thumb range and adjust its size with the slider. Tap **Powers** to arrange the extra attacks. The **↕** button moves the editor out of the way.
 
