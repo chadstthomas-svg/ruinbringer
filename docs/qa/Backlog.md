@@ -271,9 +271,34 @@ So (a) there are **two** array textures, `tC` (sRGB colour) and `tD` (linear det
 
 *Coverage gap found while measuring:* `tests/browser/session.mjs:9` defaults to `{quality='low'}`, where `q.tex` is 512. **No existing browser test exercises the 1024 path**, which is the one Medium and High actually take. Any change here needs a test that passes `quality:'medium'` explicitly.
 
-**34 · No rendered-frame p95 — M**
+**34 · No rendered-frame p95 — M — DONE 2026-12-30, scope corrected and widened**
 The rendered-frame instruments emit median/p90/max only — `window.med` (`js/devtools.js:38`) and `window.perf` → `sample` (`js/devtools.js:75-76`, returning `{med, p90, max, over50}`). The only `p95` in the file is `window.soak`'s (`js/devtools.js:93`), and `soak` is explicitly *logic only* (`js/devtools.js:90`, rendering disabled), so it does not substitute. p95 is the number that actually describes hitches.
 *Fix:* emit it from `perf`/`med` alongside p90.
+
+*Implemented 2026-12-30, and the item understated the problem twice.* `js/devtools.js` contains **six** frame-time sampling helpers, not three, in **three different return shapes**:
+
+| helper | was | indexed percentiles by |
+|---|---|---|
+| `window.med` (`:38`) | `{median, p90, max}` | the requested count `n` |
+| `window.perf` → `sample` (`:79`) | `{med, p90, max, over50}` | the requested count `n` |
+| `window.soak` (`:96`) | `{med, p95, max, …}` — **had p95 but no p90** | the collected length, already correct |
+| `window.cost` → `T` (`:83`) | **a bare median number** | the requested count `n` |
+| `window.beamCost` → `med` (`:338`) | **a bare array `[median, p90]`** | the requested count `n` |
+| `window.split` → `med` (`:340`) | **a bare median number** | the requested count `n` |
+
+So the claim that "the only p95 is in `soak`" was right, but the shapes were more inconsistent than "median/p90/max only", and the same latent defect — indexing a percentile by the *requested* count rather than the number of samples actually collected — was present in **five** helpers, not two. On a short run that reads `undefined.toFixed(1)` and throws. Proven rather than asserted: with 7 samples collected and 60 requested, indexing by `n` throws and indexing by the collected length returns 7.
+
+Changed:
+
+- `med`, `perf`'s `sample` and `soak` now all report the full set `med`/`median` + `p90` + `p95` + `max`. `med` and `sample` also report `n`, the number of frames actually timed, so a short run is visible in the result rather than implied.
+- All six helpers now index by the collected length. Identical results on a full run, no throw on a short one.
+- `beamCost` now returns `[median, p90, p95]`. Safe because the array is stored whole in the returned object as `calm`, `beamFar` and `beamDown` and is never destructured by position.
+
+**Deliberately not changed, and recorded as such:** `cost`'s `T` and `split`'s `med` still return a bare median with no p90 or p95. Their callers store the result *as a number* — `out.full`, `out.noShadow`, `out.noPre`, `out.noProps`, `out.noBuild`, `out.noGround`, `out.all`, `out.game`, `out.noTrace`, `out.all2` — so widening the return to an object would change what these console instruments print. That is a real limitation of this item, not an oversight, and `tests/devtools-stats.mjs` asserts the current shape positively so that if the statistics are ever added there the gate says so instead of the note rotting.
+
+New gate `tests/devtools-stats.mjs` (part of item 36 as well, since the measurement API had no test at all). It reads the shipped expressions out of `js/devtools.js` and evaluates *those*, rather than a paraphrase: it asserts the full statistic set in each reporter, hand-checks all 14 percentile expressions against a known 60-element sorted array, proves the short-sample behaviour both ways, and pins the two documented exceptions. Mutation-proven with eight separate edits, all eight applied, all eight caught, zero silent passes, source restored byte-identical afterwards.
+
+Its honest limit, stated because it would be easy to overclaim: `devtools.js` is never imported by the game, so this is a **source-level gate**. It proves the statistics are declared and computed correctly — it does **not** prove any scene is fast. Item 35, the frame-budget gate, is still the missing piece.
 
 **35 · No performance regression gate — M**
 `tests/browser/frame-loop.mjs:48-50` asserts the resolution scaler's *arithmetic* — never a frame budget, draw-call count or render-target count. The numbers in `docs/hardware-notes.md` ("33.2 → 26 ms") were taken by hand and are not reproducible from any command.

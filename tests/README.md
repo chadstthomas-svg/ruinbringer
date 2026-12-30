@@ -101,6 +101,8 @@ Simulation, no browser:
 
 ```sh
 node tests/syntax.mjs .             # every module and test parses, and every relative import resolves
+node tests/lib/extract.mjs .        # the source extractor finds real definitions and never a call site
+node tests/devtools-stats.mjs .     # the frame-time reporters declare med/p90/p95/max and compute them correctly
 node tests/seed-roundtrip.mjs .     # one seed range: store -> world code -> parse -> same value
 node tests/fx-order.mjs .           # the particle hot loop keeps its depth order and reuses its buffers
 node tests/warm-hold.mjs .          # warmHeld keeps at most one material per form program cache key
@@ -113,6 +115,8 @@ node tests/main/frame-loop-gates.mjs .  # shadow scratch-list reuse and its one-
 ```
 
 `syntax.mjs` is the cheapest gate in the suite and needs no browser. The project has no linter, formatter or typechecker, and `js/main.js` contains 48 lines longer than 400 characters, so a typo in one of those lines used to be invisible to review and to the suite alike. It parses all 153 files with `node --check` and confirms every relative import resolves — including the 53 specifiers that run inside `page.evaluate()` and so resolve against the served root rather than against the test file on disk. One import is deliberately unresolvable, `terrain-rays.mjs`'s `./js/review-strike.js`, and the gate carries it in a declared allow-list with its reason, so the exception is visible instead of surprising. Adding another requires editing that list, which is the point.
+
+Two gates here exist to stop other gates from lying. `lib/extract.mjs` finds a method by name and counts its braces, because two gates used to slice source with `indexOf` and pass while examining the wrong text — `indexOf('  input(dt) {')` still matches inside `'      input(dt) {'`, and `indexOf('shadowMove()')` matched the call site rather than the definition. It is not an untested helper: run directly it executes its own assertions, so the runner counts it as a gate. `devtools-stats.mjs` reads the percentile expressions out of `js/devtools.js` and evaluates the shipped text rather than a paraphrase of it, and pins the two reporters that deliberately still return a bare median so the exception cannot rot unnoticed. Note its limit: `devtools.js` is never imported by the game, so this proves the statistics are declared and computed correctly — not that any scene is fast.
 
 Destruction gates not covered by the handoff table in [destruction checks](destruction/README.md), which describes gates by handoff number and behaviour rather than by filename:
 
