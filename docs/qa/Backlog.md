@@ -39,7 +39,7 @@ Nothing here is a confirmed defect unless it says so. Items were verified by rea
 | 16, 17 · herd `sqrt` and draw distance | **Done** — `SC` cache stores the three matrix components *and* the length, so staleness from direct `instanceMatrix.array` writes is **detected**, not assumed; trees keep 1000, non-leaf props cut to 500. `tests/destruction/herd-cull.mjs` |
 | 18, 20 · dead exports, README table | **Done** — `sizeAt` and `BOSS` removed after a repo-wide importer check; README now documents **73 of 73** modules |
 | 19 · dead GPU-timer plumbing | **Half done** — `this.gpuT` and `this.fc` deleted. `benchmarkGpu`/`initGpuTimer` kept, as instructed: `tests/browser/gpu-timer.mjs` is their only caller and "wire it or delete it" remains an open decision for the owner |
-| 21–23 · phone label, touch target, pad layout | **In progress** |
+| 21–23 · phone label, touch target, pad layout | **Done** — the caption stacks above the select (`phone.css:91`), and the auto column is now 5 px *narrower* so `#go` is wider than shipped; timer raised to 44 px **and moved from y 4 to y 0**, because at y 4 the taller box intersected `#rivalbar` by 2 px in all four portrait sizes and `#toast` by 5 px at 640×300 (measured live, not guessed); `nav()` returns `null` when idle, so 200 idle calls went from **6000 `offsetParent` reads and 200 `querySelectorAll` to 0 and 0**, with the reachable list cached and invalidated by `MutationObserver`, `takeRecords()`, focus events and resize |
 | 24–27 · fonts, anisotropy, PMREM, bloom | **In progress** |
 | 28 · lighting warning assertion | **Done** — `tests/browser/lighting.mjs` now fails on an unapplied patch, proven by a negative run in which Three's `getPointLightInfo` was renamed in a scratch copy: all 8 scenes still rendered with no shader errors and pixel counts within 1–3 of ~71,000, and this assertion was the only failure. See item 52 for what it still does not cover |
 
@@ -291,6 +291,10 @@ Two further findings, both measured by driving the shipped ladder verbatim:
 **52 · `lighting.js` has two more silent-failure patches — S**
 Item 28's assertion (landed) catches the `console.warn` from the three `swap()` patches at `js/lighting.js:6,8,14`. But `:10` and `:12` are inline `if (i > 0 && j > i) …` blocks, not `swap()` calls — they emit **no warning at all** when they do not apply. So the assertion guards 3 of the 5 patches. Separately, it matches the literal message text `Lighting shortcut not applied`, so rewording that string would silently disarm it again.
 *Fix:* have `swap()` and the two inline blocks share one failure signal, and assert on the patched chunk content in-page rather than on the message text.
+
+**53 · Nothing guards the three phone and pad fixes — S**
+Items 21–23 landed with no assertion of their own. Nothing checks that the `Difficulty` caption is visible and measurable, that the timer box is 44 px tall, or that an idle `nav()` performs no layout. Item 23's whole point was a per-frame forced layout, so a regression there is silent and expensive.
+*Fix:* add the three assertions to the existing `tests/browser/phone.mjs`, `layout-grid.mjs` and `pad.mjs` rather than a new file. Known residual to include: at 640×300 the placed `#clock` box still touches the transient `#toast` by 1 px (bottom 51 vs top 50) — transparent boxes, no text collision. Fixing it needs a `#toast {top}` nudge in `phone.css`.
 
 ---
 
