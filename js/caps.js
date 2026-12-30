@@ -94,3 +94,13 @@ export function gpuTier(caps) {
 export function weakGpu(caps) {
   return gpuTier(caps) !== 'high';
 }
+
+// The sample count the high tier may ask for. The rule lives here, beside the
+// tier it is derived from, so it can be asserted without a document; main.js
+// applies it to QUAL.high.msaa. On the Adreno X1-45 this pass measured the 4x
+// resolve cost ~8 ms a frame on top of a high preset that was already over
+// budget, so weakGpu() returning true means High runs at msaa 0 — and the
+// Graphics panel says so (main.js drawSettings()).
+export function highMsaa(caps) {
+  return weakGpu(caps) ? 0 : 4;
+}

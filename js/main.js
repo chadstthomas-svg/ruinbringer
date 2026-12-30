@@ -31,7 +31,7 @@ import { portrait, framePortrait } from './preview.js';
 import { markers } from './markers.js';
 import { settings } from './options.js';
 import { loadCast } from './cast.js';
-import { detectSync, detectAsync, weakGpu } from './caps.js';
+import { detectSync, detectAsync, highMsaa } from './caps.js';
 import { initGlTimer } from './gpu.js';
 
 const $ = id => document.getElementById(id), canvas = $('view');
@@ -40,9 +40,16 @@ const QUAL = {
   medium: { anis: 2, debris: 900, particles: 800, ao: true, msaa: 0, shadow: 2048, ground: 320, dpr: 1, max: 2.1e6, phys: 260, slabs: 130 },
   high: { anis: 4, debris: 1700, particles: 1300, ao: true, msaa: 4, shadow: 3072, ground: 320, dpr: 1.5, max: 3.4e6, phys: 420, slabs: 220 },
 };
-// A 4x resolve cost 33.2 -> 26 ms a frame on the Adreno this pass measured, so
-// the high tier only keeps MSAA where the GPU has the room to spare for it.
-QUAL.high.msaa = weakGpu(detectSync()) ? 0 : 4;
+// A 4x resolve costs about 8 ms a frame on the Adreno this pass measured, and the
+// high tier is already past its budget there without it, so the high tier keeps
+// MSAA only where the GPU has the room to spare for it. Measured 2026-12-30 with
+// an interleaved A/B at 1920x1080, resolution held at 1: high ran 36.3 ms calm
+// and 54.7 ms under destruction at msaa 0, and 44.7 ms and 63.6 ms at msaa 4.
+// The clamp used to be silent, so Graphics now says what it means — see
+// drawSettings(). Note it is the tier mapping that decides this, and it is left
+// alone on purpose: auto-detecting this class of hardware as high would put the
+// default frame at ~38 ms rather than the ~23 ms medium measures.
+QUAL.high.msaa = highMsaa(detectSync());
 // A full quota is not private mode: the write still has to land somewhere, so the
 // session keeps this key in memory and says so instead of dropping every later save.
 const mem = new Map(), store = { get(k, d) { if (mem.has(k)) return mem.get(k); try { return JSON.parse(localStorage.getItem('ruin.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('ruin.' + k, JSON.stringify(v)); mem.delete(k); } catch (e) { mem.set(k, v); if (e?.name === 'QuotaExceededError') console.warn('Browser storage is full; settings are kept for this session only.'); } } };
@@ -489,9 +496,21 @@ function drawSettings() {
   $('vol').value = opt.vol; $('sens').value = opt.sens; $('inv').checked = opt.inv;
   $('mus').value = opt.mus ?? .7;
   for (const id of ['clean','dim']) $(id).checked=!!opt[id];
+  // Say what High is on this machine instead of silently dropping its 4x resolve.
+  $('msaanote').hidden = QUAL.high.msaa !== 0;
+}
+// A campaign that could not be read says so where the player is actually looking:
+// on the title and main screens, which are what boot shows. camp.issue is set by
+// Progress's own constructor at module load (campaign.js:179), but that refresh
+// does not notify anything, so without this a save from a newer build looks like
+// a campaign that merely reset. Only a real issue shows here; the guest and
+// storage notes that drawUps() puts in #saveinfo stay in the Upgrades sheet.
+function saveIssue() {
+  const text = camp.issue || '';
+  for (const e of document.querySelectorAll('.saveissue')) { e.textContent = text; e.hidden = !text; }
 }
 function drawMenu() {
-  drawSettings();
+  drawSettings(); saveIssue();
   const p = PLANS[opt.body], bk = Object.keys(PLANS), F = FORMS[opt.body]; $('bodies').innerHTML = bk.map(k => `<button data-b="${k}" aria-pressed="${k === opt.body}">${PLANS[k].name}</button>`).join(''); document.querySelector('.pick').style.setProperty('--c', '#' + new THREE.Color(p.col).getHexString()); shutter($('tname'), p.name); $('trole').textContent = p.role; $('tnum').textContent = `${bk.indexOf(opt.body) + 1} of ${bk.length}`; $('forms').innerHTML = F.slice(1).map(f => `<li style="--f:#${f.col.toString(16).padStart(6, '0')}">${f.name.split(', ')[1]}</li>`).join(''); $('blurb').textContent = p.blurb;
   const roster = Object.values(PLANS);
   const stat = (label,key,unit) => {
@@ -591,6 +610,7 @@ function wireMenus() {
   function syncCampaignUI() {
     sure = false;
     if (ahead && !camp.open(ahead)) { ahead = ''; $('next').hidden = true; }
+    saveIssue();
     if (!$('ups').hidden) drawUps();
     if (G.state !== 'menu') return;
     const prev = opt.mission;

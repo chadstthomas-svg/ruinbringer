@@ -41,12 +41,13 @@
 <canvas id="view" aria-label="Game view"></canvas>
 
 <section id="title" aria-label="Ruinbringer title screen">
+  <p class="saveissue" role="status" hidden style="margin:0 auto;padding:8px 14px;border-radius:3px;background:var(--dim);color:var(--bone);font-weight:600;font-size:15px;line-height:1.35;max-width:min(560px,92vw);text-shadow:0 1px 6px rgba(0,0,0,.8);pointer-events:none"></p>
   <div id="skip" role="status"><b id="tform"></b><p id="skipt"></p><small id="skipk"></small></div>
   <div id="tmenu" hidden><p>Become the giant. Break everything.</p><button id="enter" class="main"><kbd>Enter</kbd>Choose your titan</button><button id="thelp" class="alt">Controls and settings</button></div>
 </section>
 
 <section id="menu" hidden>
-  <header><h1 id="logo">Ruinbringer</h1></header>
+  <header><h1 id="logo">Ruinbringer</h1><p class="saveissue" role="status" hidden style="margin:10px 0 0;padding:8px 14px;border-radius:3px;background:var(--dim);color:var(--bone);font-weight:600;font-size:15px;line-height:1.35;max-width:min(560px,92vw);text-shadow:0 1px 6px rgba(0,0,0,.8);pointer-events:none"></p></header>
   <nav id="phoneChoices" class="handheld" aria-label="Choose what to play">
     <button aria-controls="fighters" aria-expanded="false"><small>Fighter</small><b id="pickedFighter"></b></button>
     <button aria-controls="missions" aria-expanded="false"><small id="pickedMode">Campaign</small><b id="pickedMission"></b></button>
@@ -86,6 +87,7 @@
   <section id="graphics"><h2>Graphics</h2>
     <button class="alt handheld fullscreen" hidden>Full screen</button>
     <div class="set"><label>Quality <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div>
+    <p id="msaanote" hidden>High runs without 4× MSAA on this machine — the detected hardware did not qualify for the 4× resolve.</p>
     <p>Changing quality reloads the game. Your fighter, mission and controls are saved.</p>
     <div class="set"><label><input type="checkbox" id="clean"> Crisp edges</label><label><input type="checkbox" id="dim"> Reduce flashes</label></div>
     <button id="replay" class="alt">Watch the opening again</button>
