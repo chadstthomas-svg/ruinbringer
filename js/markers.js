@@ -5,12 +5,49 @@ const point = new Vector3(), head = new Vector3();
 const room = (a,b)=>a.x+31<b.left || a.x-31>b.right || a.y+13<b.top || a.y-13>b.bottom;
 const clamp = (n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 
+// The HUD boxes a distance label has to keep clear of. index.html builds every one
+// of these nodes once and nothing ever adds another, so the set that can match is
+// a fixed pool: what moves frame to frame is which of them are on screen, and that
+// turns on their class, their hidden flag and layout.js's data-placed attribute.
+const HUD = '#hud .goal,#clock,#rivalbar,#ring,#toast.on,#combo.on,#rush.on,#cue.on,.me,#tech,#clash,#keys,#padkeys,#phoneTools,#morePowers,.altitude,#powers,#tech>[data-placed],#phoneTools>[data-placed],#powers:not([hidden])>[data-placed]';
+// The same nodes with the states the selector tests taken out, so one query finds
+// every element that could ever match whether it is on screen or not.
+const POOL = '#hud .goal,#clock,#rivalbar,#ring,#toast,#combo,#rush,#cue,.me,#tech,#clash,#keys,#padkeys,#phoneTools,#morePowers,.altitude,#powers,#tech>*,#phoneTools>*,#powers>*';
+// Re-match HUD at least this often, whatever the pool says: ten selector queries a
+// second at 60 Hz where there used to be sixty. Anything the stamp below cannot see,
+// such as a node inserted deeper in #hud than its direct children, lands within this
+// many frames.
+const REFRESH = 6;
+
+let pool = null, hit = null, stamp = '', wait = 0;
+
+// Every input the HUD selector tests -- the class and hidden state of the pool, the
+// data-placed flag, and the number of children #hud has -- plus the viewport, which
+// decides whether any of it has a box at all. Property reads only: no selector is
+// matched here and no layout is forced.
+function hudStamp() {
+  let s = document.getElementById('hud').childElementCount + '|' + innerWidth + '|' + innerHeight;
+  for (const e of pool) s += '\n' + (e.hidden ? 1 : 0) + e.className + e.childElementCount + (e.dataset.placed === undefined ? '' : '+');
+  return s;
+}
+
 function blocked() {
+  // Matching the selector was 0.14-0.20 ms of the 0.15-0.21 ms this whole call cost,
+  // and it cost the same whether or not layout was clean, so it was selector matching
+  // and not the forced layout it looked like. Keep the matched nodes instead and
+  // re-match only when something that can change the match has changed, or the
+  // throttle runs out. The rects below are still read every frame: measured at
+  // 0.007-0.010 ms they are cheaper than any change test that would let us skip them.
+  if (!pool || !pool.length || !pool[0].isConnected) pool = document.querySelectorAll(POOL);
+  const s = hudStamp();
+  if (!hit || s !== stamp || --wait <= 0) {
+    hit = document.querySelectorAll(HUD);
+    stamp = s;
+    wait = REFRESH;
+  }
   const areas = [];
-  for (const element of document.querySelectorAll(
-    '#hud .goal,#clock,#rivalbar,#ring,#toast.on,#combo.on,#rush.on,#cue.on,.me,#tech,#clash,#keys,#padkeys,#phoneTools,#morePowers,.altitude,#powers,#tech>[data-placed],#phoneTools>[data-placed],#powers:not([hidden])>[data-placed]'
-  )) {
-    if (element.hidden || (element.id==='keys' || element.id==='padkeys') && !+getComputedStyle(element).opacity) continue;
+  for (const element of hit) {
+    if (element.hidden || (element.id === 'keys' || element.id === 'padkeys') && !+getComputedStyle(element).opacity) continue;
     const r = element.getBoundingClientRect();
     if (r.width && r.height) areas.push(r);
   }
