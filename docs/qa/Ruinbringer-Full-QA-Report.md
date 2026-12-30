@@ -1,5 +1,11 @@
 # Ruinbringer Full QA Report — Hardware, Quality and Fix Pipeline
 
+> **Revision note — 2026-12-30.** Two things in this report are now out of date, and one new document supersedes its open list.
+>
+> 1. **The git end-state below is wrong.** It states HEAD is still `cd945512` with nothing committed. The run's commit step silently did nothing because no git identity was configured; the work was committed afterwards as **`efc9257`** — *"Detect graphics capability honestly, cut the frame cost and prove each fix"* — 27 files, 1,692 insertions, 115 deletions, on `qa/hardware-quality-pass`. The tree is clean. Nothing was pushed; the branch still has no upstream. The original text is left below unaltered so the run's own record stays intact.
+> 2. **Section 8's ordered to-do has been superseded.** It has been re-verified line by line against `efc9257` and expanded into the full triage list — blockers, quick wins, enhancements and structural debt, plus an appendix for the prior 81-ticket audit — in **[`Backlog.md`](Backlog.md)**. Several items section 8 lists as open are confirmed still open there; a few are now recorded as partial rather than open.
+> 3. Section 8 also says the report's own git state must be reconciled before pushing. Item 1 above resolves that.
+
 - **Repo:** `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics`
 - **Branch:** `qa/hardware-quality-pass`, started at commit `cd945512` with a clean tree (`clean at the start: true`)
 - **Git end-state (checked this revision with `git log -1`, `git status --short`, `git status -sb`, `git remote -v`, `git stash list`):** HEAD is still `cd945512d9e62d6d9322a557b6318177585f1578` (2026-12-28 20:20:49) — **no commit was made during the run; all changes are uncommitted working-tree changes** (12 modified files + 15 untracked entries, listed in section 4). The branch has **no upstream configured** and was **not pushed**; `origin` is `https://github.com/chadstthomas-svg/ruinbringer.git` and `git stash list` is empty. I did not query the remote, so "not pushed" rests on the run's own statement plus the missing upstream, not on a remote listing.

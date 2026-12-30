@@ -1,0 +1,363 @@
+# Ruinbringer backlog — what is still open, and what can be enhanced
+
+**Basis:** `efc9257` on `qa/hardware-quality-pass` — the tree as the multi-agent QA run left it, every line below re-checked against the source after the run.
+**Date:** 2026-12-30
+**Companion:** [`Ruinbringer-Full-QA-Report.md`](Ruinbringer-Full-QA-Report.md) records what the run *measured*; this file is what remains *to be done*.
+
+**Effort:** **S** under half an hour · **M** about half a day · **L** days
+**Batch:** items sharing a file are numbered together so they can land as one commit.
+
+Nothing here is a confirmed defect unless it says so. Items were verified by reading the source at `efc9257`; where a claim rests on a measurement rather than a read, the measurement is named.
+
+---
+
+## Tier 1 · Blockers
+
+Correctness, data loss, safety, accessibility, plus the report's own stated gate. Nothing in Tier 2 or 3 matters until these are closed.
+
+**1 · Reduce flashes does not cover the hurt vignette — S**
+`js/main.js:320` writes `u.uHurt.value` unconditionally while its siblings on the same line are gated by `soften`; `js/render.js:57` applies it with no dim term. Below 25% HP the red edge pulses at `0.35 + .15*sin(time*5)` regardless of the player's photosensitivity setting.
+*Fix:* gate with `opt.dim` like `uImp`/`uFlash`/`uWhite`/`uBreak`/`uGuard`; assert it.
+
+**2 · Shadow map misses army, herd and debris casters — M**
+`js/main.js:348-356` `shadowMove()` snapshots only camera, sun and fighter positions. `js/army.js:28`, `js/crowd.js:70` and `js/destruct.js:610` cast shadows but are not in that vector, so a still camera leaves them stale. They are covered only incidentally by `shadowDirty` from `onCollapse`/`onImpact` (`main.js:133,136`), so a debris body sliding without a new impact never redraws the map.
+*Fix:* add those casters to the dirty set, or a cheap periodic fallback; extend `tests/browser/frame-loop.mjs`.
+
+**3 · `warmHeld` grows without bound — M**
+`js/creature.js:90` declares it, `:112` pushes skin and child materials on every `Body` construction, nothing ever clears it. It exists to keep shader programs linked, but it accumulates roughly six materials per spawn. It is the prime suspect for the **+163 MB** low-preset heap the run measured and never explained (263.8 → 426.9 MB).
+*Fix:* clear after warm-up or key by program; re-run `probe/perf-baseline.mjs` three times to prove it either way.
+
+**4 · `serve.mjs` path containment is a raw prefix test — S**
+`serve.mjs:9` is `if (!p.startsWith(root))` with no trailing separator, so a sibling directory named `Ruinbringer-physics-evil` passes. `serve.mjs:7` also does not reject a null byte. Localhost-only, so low risk — but it is the kind of check that gets copied.
+*Fix:* `p === root || p.startsWith(root + path.sep)`; reject `\0`. `tests/serve.mjs` already exists — extend it.
+
+**5 · Seed range mismatch breaks round-tripping — S**
+`js/options.js:24` accepts `seed <= 0xffffffff`; `js/worlds.js:32` `fromCode` returns `parseInt(t,36) % 0x7fffffff`. A stored seed above `0x7fffffff` survives options but cannot return through the world code field, so a shared or replayed seed silently differs.
+*Fix:* one range used in both places, plus a round-trip assertion.
+
+**6 · Campaign saves from a future version are rejected, not preserved — M**
+`js/campaign.js:82` `(raw.v!==1 && raw.v!==2)` throws `Invalid progress`; callers fall back to the other store (`campaign.js:153-154`), so a save written by a newer build is dropped rather than kept. `saves.js` writes a `.backup` key on migration, but nothing ever restores it.
+*Fix:* an explicit "this save is from a newer version" path that preserves the payload. Pair with item 40.
+
+**7 · Settings stop persisting silently when storage is full — S**
+`js/main.js:46` `store.set` is `catch { /* private mode */ }` — a `QuotaExceededError` is indistinguishable from private mode, and settings quietly stop saving. The campaign store has a real in-memory fallback (`saves.js:33-38`); `store` does not.
+
+**8 · Hiding the tab pauses but never resumes, and audio keeps playing — S**
+`js/main.js:631` calls `pause()` on `visibilitychange` and never resumes, and never calls `G.audio.suspend(true)`. Music keeps running in a hidden tab — battery cost, and the tab throttles while audio plays.
+*Fix:* suspend audio on hide and resume on show only if we paused ourselves — the same pattern `onLost`/`onRestored` already uses for context loss.
+
+**9 · `this` inside an arrow in `saves.js` `watch()` — S**
+`js/saves.js:83` `this.atomic(fn).catch(...)` sits inside the `refresh` arrow, so `this` is the enclosing `scope()` rather than the object. It works only because `atomic` happens to be reachable there — one refactor from a `TypeError`.
+*Fix:* object-literal method, or capture the scope in a named const.
+
+**10 · Counter-run the F9 tests against reverted code — M**
+`tests/browser/frame-loop.mjs` and `context-loss.mjs` were written against the *fixed* tree and argued from pre-fix code quotes. Neither has a real negative run, so neither proves it would fail without the fix.
+
+**11 · One recorded numeric full-suite run — M**
+The last recorded run predates `tests/serve.mjs` and `tests/combat/held-mask.mjs`. Run the whole suite once and record the numbers, including those two.
+
+**12 · Decide the three items that cannot be instrumented from this checkout — M**
+Host-profile separation (needs a live second host), destruction playtest and visual comparison (needs a human), and the WebGPU/NPU/WebNN note (needs hardware that is not blocklisted). The report ends "amber" until these are decided.
+
+---
+
+## Tier 2 · Quick wins
+
+All **S**. High value per minute; every line verified against source at `efc9257`.
+
+**Batch A · `fx.js`**
+
+**13 · Per-frame allocation and sort in the particle hot loop — S**
+`js/fx.js:162` builds `const O = []`, pushes every live index and sorts with a closure comparator **every frame** (1300 particles on High), and uses `** 2` for squared distance.
+*Fix:* hoist a `Uint16Array` index in the constructor, sort a typed slice or bucket by depth, `dx*dx`.
+
+**Batch B · `main.js` frame loop**
+
+**14 · Adaptive resolution has no dead zone — S**
+`js/main.js:418-423` steps at most every 500 ms with `.7` / `.86` multipliers. Around 27 ms it oscillates between down and up steps forever, and a full 1.0 → 0.5 descent takes ~3.5 s of visibly wrong resolution.
+*Fix:* step down only above 33 ms, up only below 15 ms; allow a larger first cut when `ft > 60`.
+
+**15 · Shadow wrapper allocates per pass — S**
+`js/main.js:73` creates `const on = []` and a fresh arrow inside `sm.render` on every invocation, and runs `f.body.shade(true/false)` twice per pass.
+*Fix:* hoist `on` to a member array.
+
+**Batch C · `crowd.js`**
+
+**16 · Double `sqrt` per instance per frame — S**
+`js/crowd.js:98` `Herd.cull` recomputes a scale length for every instance every frame although it only changes at `setMatrixAt`.
+*Fix:* cache it in a parallel `Float32Array` when the matrix is written.
+
+**17 · Herd draw distance — S**
+`js/crowd.js:68` defaults `far` to `Math.min(1000, …)` and every `InstancedMesh` is `frustumCulled = false`, so herds render to 1 km across three LOD levels.
+*Fix:* ~500 for non-leaf props.
+
+**Batch D · dead code and docs**
+
+**18 · Dead exports — S**
+`js/ascent.js:10` `sizeAt` and `js/campaign.js:35` `BOSS` have zero importers across `js/` and `tests/`.
+
+**19 · Dead GPU-timer plumbing — S**
+`this.gpuT` (`js/main.js:63`) is write-only; `this.fc` is written at `:77`, `:419` and reset at `:421` and never read; `benchmarkGpu` and `initGpuTimer` in `js/gpu.js` are never called from game code — only by `tests/browser/gpu-timer.mjs`. Either wire the benchmark path for real or delete it.
+
+**20 · README Files table is missing 22 modules — S**
+`README.md:65` onward references 51 of the 73 modules on disk. Missing: `clearance`, `collapse`, `duel`, `flight`, `fx`, `markers`, `materials`, `melee`, `models`, `options`, `preview`, `props`, `rays`, `render`, `saves`, `streetpipes`, `surfaces`, `terrain`, `tracks`, `util`, `vehicles`, `wreckage` — including `fx.js` and `render.js`, the two most load-bearing omissions.
+
+**Batch E · phone and controls**
+
+**21 · Difficulty label collapsed to nothing — S**
+`phone.css:90` sets `font-size:0` on `.phone .launch label`, so the `Difficulty` text (`index.html:32`) has zero height.
+
+**22 · Timer drag target is 30 px tall — S**
+`js/layout-grid.js:32` `timer:[W-150,4,54,30]` while every other control in the same object uses 44. Below the 44 px minimum for a touch target.
+
+**23 · Forced layout on every pad frame — S**
+`js/pad.js:125` reads `e.offsetParent` inside a `.filter()` on every `nav()` call, which runs per pad frame (`main.js:441`).
+
+**Batch F · network and rendering trivials**
+
+**24 · Google Fonts fetched on every load — S**
+`index.html:5` loads Anton and Barlow from `fonts.googleapis.com` with no local fallback. Offline the request hangs; the UI then renders in metrics that do not match `layout.css`/`style.css`.
+*Fix:* self-host, or a `local()` fallback stack plus a load timeout.
+
+**25 · Anisotropy ignores the extension probe — S**
+`js/surfaces.js:148` sets `t.anisotropy` straight from the preset. `js/caps.js` already probes `EXT_texture_filter_anisotropic`.
+*Fix:* `caps.ext.EXT_texture_filter_anisotropic ? anis : 0` so Low is genuinely cheaper.
+
+**26 · PMREM generator rebuilt per call — S**
+`js/sky.js:126` constructs `new THREE.PMREMGenerator(renderer)` on every `environment()` call. → hoist.
+
+**27 · Bloom chain runs full on every preset — S**
+`js/render.js:113` always runs 6 downsample and 5 upsample passes. On Low and at `msaa: 0` the last two mips are bandwidth with no visible return.
+*Fix:* skip the tail below a resolution or preset threshold.
+
+**Batch G · an assertion that pays for itself**
+
+**28 · `lighting.js` string surgery fails silently — S**
+`js/lighting.js:7-15` patches Three's shader chunks by exact string match and only `console.warn`s on failure. A Three upgrade that changes `lights_fragment_begin` silently disables the optimisation and nobody notices.
+*Fix:* assert in `tests/browser/lighting.mjs` that the warning never fired. This is the cheapest test in the document and it guards a silent-failure path.
+
+---
+
+## Tier 3 · Enhancements
+
+**29 · HUD label placement forces layout every frame — M**
+`js/markers.js:8-18` `blocked()` runs `querySelectorAll` over a ~200-char selector, then `getBoundingClientRect()` and `getComputedStyle(...).opacity` per hit, from `Game.hud()` which `js/main.js:325` calls every frame in play. That is a synchronous layout each frame — invisible in a GPU-bound profile, real on an Adreno.
+*Fix:* cache the element list, recompute rects only when the HUD text changed (the `txt`/`set` helpers already track that), throttle to about six frames.
+
+**30 · Skyline bake fires far too often — M**
+`js/crowd.js:132` re-bakes when `distanceToSquared > 2.2` or `|dot| < .99985` (~0.6°) or fov/aspect changes — in a translating chase camera that is most frames. `skyline()` (`crowd.js:138`) then clears a 512×46 array with `.fill(-1e9)` and walks every building's every volume.
+*Fix:* raise to ~9 units and ~2°; rebuild only the affected rings when `W.dead` changes rather than everything.
+
+**31 · Render targets reallocated on each resolution step — M**
+`js/render.js:96-101` disposes and rebuilds 11 targets (sc, fx, aoT, full, ldr plus 6 bloom mips) whenever dimensions change, each time dropping the depth texture.
+*Scope correction:* this is **bounded, not continuous** — the guard at `render.js:96` early-returns on unchanged dimensions and `main.js:422` only calls `resize()` when `|Δres| > .01`, so it is roughly seven reallocs during a full 1.0 → 0.5 descent, not a per-frame cost. It still lands a driver reallocation exactly when the player is already seeing a hitch.
+*Fix:* allocate at maximum size once and use viewport/scissor, or quantise `res` to discrete steps so dimensions stop moving between them.
+
+**32 · The high preset is unreachable by auto-detect on this machine — M**
+`js/main.js:45` sets `QUAL.high.msaa = weakGpu(detectSync()) ? 0 : 4`, and `weakGpu` (`js/caps.js:94-96`) is `gpuTier() !== 'high'`. The Adreno string `ANGLE (Qualcomm, … Adreno(TM) X1-45 …)` never maps to high, so High is reachable only by a manual pick — and then MSAA is silently zeroed anyway. Separately, `high.dpr = 1.5` is dead on a 1080p screen because `max: 3.4e6` binds first (`sqrt(3.4e6/2073600) = 1.28`).
+*Fix:* make the tier mapping honest about this class of hardware, then decide what High should mean here. This is the single biggest quality lever available on the machine that was measured.
+
+**33 · Texture memory scales with `q.tex²` — M**
+`js/surfaces.js:142` builds one `DataArrayTexture` of 18 layers × N² × RGBA. At `q.tex = 1024` that is **144 MB** before mipmaps, on a 16 GB machine where the iGPU shares system memory. `tex/` on disk is 17 MB of JPEG.
+*Fix:* 512 on Medium, or keep full resolution only for the layers nearest the camera.
+
+**34 · No rendered-frame p95 — M**
+The rendered-frame instruments emit median/p90/max only — `window.med` (`js/devtools.js:38`) and `window.perf` → `sample` (`js/devtools.js:75-76`, returning `{med, p90, max, over50}`). The only `p95` in the file is `window.soak`'s (`js/devtools.js:93`), and `soak` is explicitly *logic only* (`js/devtools.js:90`, rendering disabled), so it does not substitute. p95 is the number that actually describes hitches.
+*Fix:* emit it from `perf`/`med` alongside p90.
+
+**35 · No performance regression gate — M**
+`tests/browser/frame-loop.mjs:48-50` asserts the resolution scaler's *arithmetic* — never a frame budget, draw-call count or render-target count. The numbers in `docs/hardware-notes.md` ("33.2 → 26 ms") were taken by hand and are not reproducible from any command.
+*Fix:* wire the existing `window.bench()`/`med()` into a browser test with a threshold. This is the cheapest real perf gate available.
+
+**36 · The measurement API itself is untested — M**
+All performance work depends on `perfRun`, `kinds`, `costs`, `worldTour`, `med`, `soak` in `js/devtools.js`. Nothing tests them, so a regression in the harness silently invalidates every before/after comparison the project makes.
+
+**37 · Particle eviction can overwrite a live particle — S**
+`js/fx.js:47` `else i = (Math.random() * this.N) | 0;` picks a random slot when the pool is full, which can clobber a particle mid-flight.
+*Fix:* age-biased or dead-first eviction.
+
+**38 · Debris draw counts pinned to a high-water mark — S**
+`js/destruct.js:70` `count() { this.mesh.count = this.high; … }` and `slot()` (`:71`) only ever increments — `high` never decays, so the draw count stays at the historical peak.
+*Fix:* decay toward the live count.
+
+**39 · Fighter decoding blocks the main thread — L**
+`js/cast.js:39-40` runs `atob`, `DecompressionStream`, `decode()` and the `simplify` loop synchronously, yielding only `setTimeout(0)` between geometries — measured at 68–264 ms.
+*Fix:* move decode and simplify off the critical path, or chunk against a frame budget.
+
+**40 · Tell the player when a save is from a newer version — M**
+Companion to item 6: once the payload is preserved, say so rather than failing silently.
+
+**41 · Scoped project: a WebGPU rendering path — L, preconditioned**
+Capability detection is done and correct (`js/caps.js`, `js/gpu.js`): `navigator.gpu` exists on this machine but `requestAdapter()` returns **null** under default Edge flags, and `navigator.ml` is absent — so neither WebGPU nor the NPU is reachable from a page, and the game correctly falls back to WebGL2.
+**A WebGPU renderer therefore cannot be verified on this hardware as configured.** Taking it on requires one of: (a) accepting permanent `--enable-unsafe-webgpu` flags for your own play, or (b) a second machine where the adapter enumerates. Until one of those exists this is an unverifiable project, not a task — which is why it is recorded here rather than in Tier 1 or 2.
+
+---
+
+## Tier 4 · Structural debt
+
+**42 · Split `js/main.js` — L**
+641 lines / 72,552 bytes; 47 lines over 400 characters, 6 over 800, longest 1,042. `load()` (`:101-129`) does surfaces, physics, world, cast, army, lighting, shader warm-up and the progress bar; `frame()` (`:271-327`) does simulation, camera, uniforms, HUD and render. Nothing is diff-able at line granularity and `git blame` is useless past line granularity.
+*Note:* the deeper problem is long *lines*, not big files — `landmarks.js` is 292 B/line, `boss.js` 183, `fx.js` 132. A line-length convention would do more than a file split.
+
+**43 · Declare the spliced interfaces — M**
+`Object.assign(Game.prototype, Combat)`, `(Fighter.prototype, Brawl)` and `(World.prototype, Strike)` have no declared contract. F9 added a comment above the splice at `js/main.js:427`; a comment is not an interface. These modules read fields only their owner builds.
+
+**44 · Replace source-slicing tests — M**
+`tests/combat/melee-gate.mjs:198-199` does `main.indexOf('  input(dt) {')` … `new Function` over the slice. Any reindent or rename breaks it — and breaks it *silently*, by testing nothing. `duel-gate` has the same shape. The old handoff warns about this directly: "Do not infer success from a test that no longer executes."
+
+**45 · Move `devtools.js` out of `js/` — S**
+112 KB / 436 lines, 8.7% of all JavaScript bytes, never shipped (`index.html:144` imports only `main.js`) — but it writes globals (`window.tour`, `bench`, `med`, `go`, `run`, `gpu`) that will eventually collide with something. → `tests/devtools.js`.
+
+**46 · Add a `package.json` to the repo — M**
+There is none. Dependencies are installed ad hoc with `npm install --no-save` per `tests/README.md`, and `jolt-physics` is not even declared in the parent manifest. The parent's `scripts.test` is the npm placeholder that exits 1.
+
+**47 · A test runner with a real exit code — M**
+`tests/README.md` lists 6 simulation and 33 browser commands individually — no single command, no "N of M passed". The workspace `probe/run-suite.mjs` is the only orchestrator anywhere and **does not exit nonzero on failure**, so it cannot gate anything as written. Also: `tests/serve.mjs` is orphaned from every documented command list, as are six capitalised destruction diagnostics (`Check leak budgets`, `Debris trials`, `Prop budget`, `Terrain Jolt`, `Vehicle probes`, `Pool and resize`).
+
+**48 · Lint, format, typecheck, CI — L**
+No eslint/biome/prettier, no tsconfig/jsconfig, no `.editorconfig`, no `.github/`, no git hooks. Nothing type-checks ~1.29 MB of `js/` or the 80 test files. Given item 42 this is partly deliberate style — but it also means no editor can help and no check catches a typo in a 600-character line.
+
+**49 · Dangling import in `terrain-rays.mjs` — S**
+`tests/combat/terrain-rays.mjs:155` and `:277` import `./js/review-strike.js`, which does not exist; the test stubs it via `page.route`. Possibly intentional baseline capture, but nothing documents it and it is absent from the README's simulation list.
+
+**50 · Test coverage: 44 of 73 modules have no test reference — L**
+Only 27 modules are named anywhere in `tests/`. Hot and critical paths with nothing: `crowd.js` (the entire culling and LOD system — nothing asserts `Sight.hides` rejects correctly or that `Herd.cull` repacks instances in order), `render.js` (the whole post chain — no test asserts pass count, RT count, or that `size()` disposes), `fx.js` (particle pool), `army.js`, `worldgen.js`, `sky.js`, `saves.js`, `options.js`, `flight.js`, `duel.js`, `rival.js`, `worlds.js`, `pressure.js`, `collapse.js`, `vehicles.js`.
+*Start with item 28* — one assertion, and it guards the only silent-failure path in the set.
+
+---
+
+## Appendix · The prior 81-ticket audit — unverified against `efc9257`
+
+`outputs/Ruinbringer-Review/Engineering Handoff.md` (2,380 lines, 81 numbered tickets) predates this branch. The QA report spot-checked **11 as fixed — 04, 05, 06, 20, 24, 53, 54, 55, 56, 80, 81** — and records the remainder as not re-verified (it describes them as "~76"; the arithmetic from 81 gives 70 either way the bulk was not re-checked). Everything below is therefore an **open question, not a confirmed defect**. Ticket detail, reproduction steps and acceptance tests live in the handoff.
+
+**Verified on the handoff's own branch (`7da1341`), not on this one** — these need a *merge check*, not a from-scratch re-verification: **06, 63, 64, 65, 69, 70, 71, 76, 77**.
+
+### Protect progress — P0 (save integrity)
+| # | Ticket |
+|---|---|
+| 09 | Propagate a reset even when earnings are zero |
+| 10 | Prevent an older tab from erasing a completed mission |
+| 11 | Keep wins when offline and hosted saves diverge |
+| 12 | Lock the result when the objective is completed |
+| 13 | Start the mission shown on the menu |
+| 16 | Verify save ownership on shared browser profiles |
+
+### Make hits reliable — P1
+| # | Ticket |
+|---|---|
+| 01 | Make beam damage independent of frame rate |
+| 02 | Let a tap hit a machine directly |
+| 03 | Resolve clashes at the visible beam ends |
+| 04 | Keep quick taps and cancel stale charges on pause · *spot-checked fixed* |
+| 07 | Stop damage where the visible beam stops |
+| 23 | Let shots pass through open sky beside a gable |
+
+### Match the move descriptions
+| # | Ticket |
+|---|---|
+| 17 | Return Dark Relay and Event Mirror shots to their sender |
+| 18 | Award the return heal anywhere on the blade path |
+| 19 | Line up Fault Maw and Caldera Break vents with their damage |
+
+### Fix high ground and long sessions
+| # | Ticket |
+|---|---|
+| 21 | Stop ordinary footsteps cutting trenches on hills |
+| 22 | Keep loose debris on the local ground surface |
+| 05 | Choose a flight ceiling the player can predict · *spot-checked fixed* |
+| 06 | Bound the renderer's resize bookkeeping · *spot-checked fixed; also verified on `7da1341`* |
+
+### Restore player preferences
+| # | Ticket |
+|---|---|
+| 08 | Cancel a pending controller rebind when Help closes |
+| 14 | Display saved controls immediately in Campaign |
+| 15 | Migrate custom D-pad bindings without double inputs |
+
+### Resolve before sign-off — design choices and host checks
+| # | Ticket |
+|---|---|
+| 20 | Decide whether an evade also prevents launch · *spot-checked fixed* |
+| 24 | Define whether distant scenery earns combat rewards · *spot-checked fixed* |
+| 16 | Verify save ownership on shared browser profiles *(also listed above — the handoff lists it twice)* |
+
+### Character findings
+| # | Ticket |
+|---|---|
+| 25 | Keep a stable camera in reduced motion |
+| 26 | Anchor the beam to the current pose |
+| 27 | Play the shared release sound once |
+| 28 | Start impact streaks on the chosen contact |
+| 29 | Pay only for fresh contact, including killing blows |
+| 30 | Define which attacks a slow can interrupt |
+| 31 | Keep Continental Rift's launch on the ground |
+| 32 | Give the ninth feather a reachable destination |
+| 33 | Give a perfectly centered collapse an outward direction |
+| 34 | Define what Blackwater actually transfers |
+| 35 | Make a defensive rival cast in time |
+| 36 | Let allied helicopter missiles keep their lock |
+| 37 | Give the smaller fighters their own transformation gestures |
+| 38 | Keep the reveal clear of props and foreground debris |
+
+### Live combat and fairness
+| # | Ticket |
+|---|---|
+| 39 | Measure rush distance between both bodies |
+| 40 | Aim ordinary strikes at a reachable height |
+| 41 | Let a held attack reach the grab decision |
+| 42 | Credit the fighter who earned a chase |
+| 43 | Separate fighters only when their bodies overlap |
+| 44 | Choose when a rival may transform out of a grab |
+| 45 | Separate automatic transformation refill from Surge input |
+| 46 | Separate campaign rules from a fair duel |
+| 47 | Keep small fighters competitive at every tier |
+| 48 | Keep close-range attacks readable on the small camera |
+
+### Graphics and interface
+| # | Ticket |
+|---|---|
+| 49 | Keep the chosen fighter visible in the menu |
+| 50 | Reserve room for the target, tips and technique status |
+| 51 | Keep small fighters readable on a dark street |
+| 52 | Grow the shadow with the transformation |
+| 53 | Keep one missing image from flattening the whole scene · *spot-checked fixed* |
+| 54 | Make automatic resolution actually reduce work at 4K · *spot-checked fixed* |
+| 55 | Keep crisp edges available during combat · *spot-checked fixed* |
+| 56 | Release the private mesh used for a charged orb · *spot-checked fixed* |
+| 57 | Show damage on explosive street props |
+| 58 | Make visible hillside props respond where they stand |
+| 59 | Show roster stats on an honest scale |
+| 60 | Put quality and primary actions within reach |
+| 61 | Let players soften lightning independently of the camera |
+| 62 | Give each rival a consistent role cue |
+
+### Destruction, terrain and utilities
+| # | Ticket |
+|---|---|
+| 63 | Let undermined foundations lose support · *verified on `7da1341`* |
+| 64 | Carry the weight of all stories through the support chain · *verified on `7da1341`* |
+| 65 | Keep intact wall sections solid during and after a breach · *verified on `7da1341`* |
+| 66 | Apply collapse force at the actual contact |
+| 67 | Include detached sections in collisions and area damage |
+| 68 | Delay rubble deposits until small pieces land |
+| 69 | Restore mass and inertia when reusing debris · *verified on `7da1341`* |
+| 70 | Let props launch before testing for landing · *verified on `7da1341`* |
+| 71 | Wake parked cars when road support changes · *verified on `7da1341`* |
+| 72 | Preserve vehicle momentum and distinguish vehicle weight |
+| 73 | Keep aircraft outside solid buildings |
+| 74 | Let tanks pitch over a lip and leave a wreck |
+| 75 | Align the visible crater with the walkable surface |
+| 76 | Separate flood sources from visible sprays · *verified on `7da1341`* |
+| 77 | Prevent offscreen spray from catching up in one frame · *verified on `7da1341`* |
+| 78 | Give each broken pipe end a stable identity |
+| 79 | Keep water out of sealed wall cells |
+| 80 | Follow the streets in authored cities · *spot-checked fixed* |
+| 81 | Give trees, street fixtures and rocks distinct failure modes · *spot-checked fixed* |
+
+---
+
+## Not in this backlog, by decision
+
+- **A WebGPU renderer** — recorded as item 41 with its precondition, not scheduled, because it cannot be verified on this hardware under default flags.
+- **Re-verifying the 81 old tickets now** — recorded above as an explicitly unverified appendix rather than re-checked.
+- **Human and second-host checks** — item 12; they need a person or another machine, not code.
