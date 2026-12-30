@@ -46,6 +46,13 @@ const len = (m, k) => Math.hypot(m[k], m[k + 1], m[k + 2]);
 const thin = (m,taper) => { const a = len(m, 0)*Math.max(1,1-taper), b = len(m, 4), c = len(m, 8), hi = Math.max(a, b, c), lo = Math.min(a, b, c), mid = a + b + c - hi - lo; return mid < 1.3; };
 
 export const newHit = () => ({ v: null, id: -1, b: null, body: null, piece: null, thin: [] });
+// Spliced onto World.prototype by destruct.js (`Object.assign(World.prototype, Strike)`), so
+// every method here runs with a World as `this`. Two of what they need are not World's:
+// stamp, the ray counter, which trace() creates itself on the first call so World never
+// declares it; and wrecks, which is optional, is read behind `if (this.wrecks)`, and is
+// injected at runtime by a third file -- wreckage.js sets G.world.wrecks and clears it,
+// and army.js keeps its own. The other 13 members are declared by World.
+// tests/mixin-contract.mjs holds the list and fails if either side changes without it.
 export const Strike = {
   // How far everything drawn of a building reaches.
   fit(b) {

@@ -58,6 +58,13 @@ export function act(T, mv, q, k, low = 0, hover = false) { const P = POSES[mv] |
   return mv === 'spin' ? -k * 6.28319 * ease((q - .08) / .74) : 0; }
 
 // ---------- rules ----------
+// Spliced onto Fighter.prototype by combat.js (`Object.assign(Fighter.prototype, Brawl)`),
+// so every method here runs with a Fighter as `this`. The methods are written in this
+// file and Fighter is declared in combat.js, so neither file states the whole contract.
+// What these methods require of `this`: 52 members, all of them declared by Fighter, plus
+// two fields Brawl creates itself on first use and Fighter therefore never declares --
+// holdBlocked and wantMv. tests/mixin-contract.mjs holds the list and fails if either
+// side of the contract changes without it.
 export const Brawl = {
   // The enemy within reach of a rush, if any
   foe() { return this.G.fighters.find(f => f !== this && !f.dead); },

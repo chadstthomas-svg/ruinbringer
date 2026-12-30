@@ -346,10 +346,44 @@ Capability detection is done and correct (`js/caps.js`, `js/gpu.js`): `navigator
 
 *Re-measured 2026-12-30 — slightly worse, not better.* `js/main.js` is now **653 lines / 74,017 bytes**, with **48** lines over 400 characters, **6** over 800, longest **1,042**. It grew by 12 lines and ~1.5 KB across this branch's first two waves, which is itself the evidence for the item: every fix lands inside this one file. Any line numbers cited above are from before those waves and have shifted — `Object.assign(Game.prototype, Combat)` is now at `js/main.js:437`, not `:427`.
 
-**43 · Declare the spliced interfaces — M**
+**43 · Declare the spliced interfaces — M — DONE (2026-12-30)**
 `Object.assign(Game.prototype, Combat)`, `(Fighter.prototype, Brawl)` and `(World.prototype, Strike)` have no declared contract. F9 added a comment above the splice at `js/main.js:427`; a comment is not an interface. These modules read fields only their owner builds.
 
 *Verified 2026-12-30.* All three splices exist exactly as described — `js/combat.js:288` `Object.assign(Fighter.prototype, Brawl)`, `js/destruct.js:766` `Object.assign(World.prototype, Strike)`, `js/main.js:437` `Object.assign(Game.prototype, Combat)` — and there is **no `@typedef`, `@interface` or `@contract` annotation anywhere in `js/`**. Confirmed: no declared interface.
+
+*Worked 2026-12-30.* Confirmed, and worse than the item states in two ways, and better in one. Measured by extracting each mixin's method list and every `this.x` it reads, and comparing against what the target class declares — methods, `this.x` assignments **and bare class fields**:
+
+| mixin | defined | applied to | target declared in | supplies | needs from `this` | target provides | unaccounted |
+|---|---|---|---|---|---|---|---|
+| `Brawl` | `moves.js:61` | `Fighter.prototype`, `combat.js:288` | `combat.js:24` | 23 methods | **52** | 116 | `holdBlocked`, `wantMv` — self-initialised by `Brawl` |
+| `Strike` | `strike.js:49` | `World.prototype`, `destruct.js:766` | `destruct.js:81` | 9 methods | **15** | 114 | `stamp` — self-initialised; `wrecks` — optional, injected by a third file |
+| `Combat` | `combat.js:291` | `Game.prototype`, `main.js:444` | `main.js:65` | 9 methods | **21** | 122 | none |
+
+**Worse:** the item reads as though each splice were one file's local problem. **All three cross a file boundary** — in every case the methods are written in one file and applied to a class declared in another, so no single file holds both halves. `Brawl` needs 52 members from a class declared elsewhere, the largest implicit contract in the codebase. And `Strike.wrecks` is a **three-file runtime contract**: read behind `if (this.wrecks)` at `strike.js`, set by `wreckage.js:37` (`G.world.wrecks = this.batches.hull.items`) and cleared at `:130`, and `army.js:31` keeps its own. Nothing anywhere stated that.
+
+**Better:** the item says these have *no* declared contract, but one already did. `main.js:443` carries "Combat is spliced into Game and reads the fields only main.js builds: world, camera, fx, audio, army, shots, quakes, jobs, plumes, domes, clashS, mash, duel, flash, stopT, imp, impC, time and fighters" — which names **19 of the 21** members `Combat` actually reads. It omits `shake` and `toast`. So a hand-written contract existed and had already drifted by two, which is the concrete argument for enforcing rather than writing one.
+
+Done: `tests/mixin-contract.mjs` is a gate, not a comment. For each splice it asserts the `Object.assign(Target.prototype, Mixin)` line still exists exactly once, derives the required `this` surface **from the source**, and requires every unmet member to be either provided by the target class or listed in a declared-exception table carrying a reason and, for `wrecks`, the file that supplies it. It fails in both directions — an undeclared new requirement, and a declared exception that has stopped being real, so the table cannot rot. It also fails if a fourth prototype splice is added anywhere in `js/` without being declared, which is how these went undeclared in the first place.
+
+The declarations are now in the source too, in the file where each mixin is written: `js/moves.js` above `Brawl`, `js/strike.js` above `Strike`, `js/combat.js` above `Combat`. Each names the target, the file it is declared in, the member count and the exceptions.
+
+Mutation-proven with eight edits confined to unowned files — `js/main.js` was being edited by a running agent, so it was never written. All eight applied, all eight noticed, zero silent passes, all four files restored byte-identical:
+
+| mutation | result |
+|---|---|
+| `Combat` reads a member `Game` lacks | NOTICED, named `zzzNotOnGame` |
+| `Strike` reads an undeclared member | NOTICED, named `zzzNotOnWorld` |
+| `Brawl` reads an undeclared member | NOTICED, named `zzzNotOnFighter` |
+| the `World ← Strike` splice removed | NOTICED, "found 0 — removed or duplicated" |
+| `World` now declares `stamp` | NOTICED, "remove the stale entry" |
+| a fourth splice added (`World ← Combat`) | NOTICED, "exist but are not declared" |
+| the splice duplicated | NOTICED, "found 2" |
+| `Brawl` stops reading `wantMv` | NOTICED, "remove the stale entry" |
+
+Two things deliberately left. The `main.js:443` comment still omits `shake` and `toast` — that file was owned by a running agent when this was written, and the gate does not read the comment, it derives the list, so the drift is harmless but the comment should be corrected next time `main.js` is free. And an early version of this analysis reported `World.hit` as missing: it is declared at `destruct.js:289` as a bare class field, `hit = { v: null, id: 0, b: null };`, with no `this.` prefix. The gate handles both forms and that case is why.
+
+*Limit:* this is a source-level gate. It proves the members are declared, not that they hold sensible values at the moment a blast or a ray runs.
+
 
 **44 · Replace source-slicing tests — M — DONE 2026-12-30 (`e813d59`)**
 `tests/combat/melee-gate.mjs:198-199` does `main.indexOf('  input(dt) {')` … `new Function` over the slice. Any reindent or rename breaks it — and breaks it *silently*, by testing nothing. `duel-gate` has the same shape. The old handoff warns about this directly: "Do not infer success from a test that no longer executes."

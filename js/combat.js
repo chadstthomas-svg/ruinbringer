@@ -288,6 +288,13 @@ const _c2 = new THREE.Color();
 Object.assign(Fighter.prototype, Brawl);
 
 // Shared damage logic, mixed into the game object.
+// Spliced onto Game.prototype by main.js (`Object.assign(Game.prototype, Combat)`), so every
+// method here runs with a Game as `this`, and Game is declared in main.js. These methods
+// read 21 members off it -- army audio camera clashS domes duel fighters flash fx imp impC
+// jobs mash plumes quakes shake shots stopT time toast world -- and Game declares all 21.
+// main.js carries the same list beside the splice; it used to omit shake and toast, which
+// is what a hand-written list does. tests/mixin-contract.mjs derives the list from this
+// source and fails if either side of the contract changes without it.
 export const Combat = {
   // The instant of a great blow: time stops, light cracks outward from the point of contact.
   impact(p, own, k) { const v = _d.copy(p).project(this.camera); this.stopT = Math.max(this.stopT, .11 * k); if (v.z < 1 && Math.abs(v.x) < 1.4 && Math.abs(v.y) < 1.4) this.imp = { x: v.x * .5 + .5, y: v.y * .5 + .5, k: Math.min(1, k), s: rand(100) }; this.impC.copy(own.col); this.flash = Math.max(this.flash, .3 * k); this.fx.flash(p, own.col, 5000 * k, .3); this.fx.fire(p, 12 * k, 5, 20); },
