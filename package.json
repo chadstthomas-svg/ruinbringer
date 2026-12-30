@@ -1,0 +1,22 @@
+{
+  "name": "ruinbringer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A 3D giant-monster destruction game played in the browser. Nine fighters, six titans and three small ones.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/run.mjs .",
+    "test:list": "node tests/run.mjs . --list",
+    "test:sim": "node tests/run.mjs . --only destruction/ && node tests/run.mjs . --only combat/ && node tests/run.mjs . --only saves/",
+    "test:browser": "node tests/run.mjs . --only browser/",
+    "serve": "node serve.mjs ."
+  },
+  "devDependencies": {
+    "jolt-physics": "1.0.0",
+    "playwright-core": "1.66.1",
+    "three": "0.186.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
