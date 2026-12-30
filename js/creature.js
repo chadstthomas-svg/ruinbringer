@@ -81,6 +81,39 @@ function shadowSkin(key, grow, wing) {
   depth.customProgramCacheKey = () => 'drape'+!!grow+(key==='lyra');
   return depth;
 }
+// The form layers link their skin and shadow programs on the first frame they
+// draw, which froze the game mid-growth. Warm them in idle time instead, once
+// loading has placed every fighter's lamp light in the scene, so setForm only
+// acquires programs already linked. compile() reads object.material only, so
+// the depth material is swapped in for a second pass, and the materials are
+// held afterwards: disposing one releases its program from the cache.
+const warmHeld = [];
+function warmForms(body, tries) {
+  const G = globalThis.__game;
+  if (!G || G.loading) { // The lamps and the rival arrive with the load.
+    if (tries < 400) setTimeout(() => warmForms(body, tries + 1), 250);
+    return;
+  }
+  const F = FORMS[body.key];
+  if (!F) return;
+  const sc = new THREE.Scene(), skin = [];
+  for (let i = 1; i < F.length; i++) {
+    if (!F[i].add) continue;
+    const e = new THREE.SkinnedMesh(castLayer(body.key, i), body.skinMat(true));
+    e.customDepthMaterial = shadowSkin(body.key, e.material.userData.grow, body.u.wing);
+    e.customDepthMaterial.side = THREE.BackSide; // the shadow pass mirrors FrontSide to BackSide before it draws
+    body.level(e);
+    sc.add(e);
+    skin.push(e.material);
+  }
+  G.renderer.compile(sc, G.camera, G.scene);
+  for (const e of sc.children) e.material = e.customDepthMaterial;
+  G.renderer.compile(sc, G.camera, G.scene);
+  warmHeld.push(...skin, ...sc.children.map(e => e.material));
+}
+const warmIdle = body => typeof requestIdleCallback === 'function'
+  ? requestIdleCallback(() => warmForms(body, 0), { timeout: 2000 })
+  : setTimeout(() => warmForms(body, 0), 100);
 export class Body {
   constructor(key, tint) {
     const plan = this.plan = PLANS[key]; this.u = { wing: {value:new THREE.Vector2()}, uCol: { value: new THREE.Color(tint ?? plan.col) }, uChg: { value: 0 }, uAura: { value: 0 }, uHit: { value: 0 }, uCrack: { value: plan.crack || 0 }, uSkin: { value: new THREE.Color(1, 1, 1) }, uGrow: { value: 0 } }; this.key = key; this.form = 0; this.extras = [];
@@ -151,6 +184,7 @@ vec3 N=normalize(objectNormal);float k=uP*(1.1+4.6*vF*vF);transformed+=N*k+vec3(
       fragmentShader: 'uniform vec3 uCol;uniform float uP;varying vec3 vN,vV;varying float vY,vF;void main(){float f=abs(dot(normalize(vN),normalize(vV)));float a=smoothstep(0.,.55,f)*(1.-smoothstep(.55,1.,f)*.6)*smoothstep(.25,.7,vF);a*=min(uP,1.1)*.42*smoothstep(-6.,14.,vY);gl_FragColor=vec4((uCol*1.25+vec3(.5)*smoothstep(.66,.9,vF))*a,1.);}' });
     this.aura = new THREE.SkinnedMesh(levels(this.mesh.geometry)[2], am); this.aura.frustumCulled = false; this.aura.visible = false; this.aura.renderOrder = 4; this.mesh.add(this.aura); this.aura.bind(this.mesh.skeleton, this.mesh.bindMatrix);
     this.t = {}; this.c = {}; for (const n of BONES) { this.t[n] = [0, 0, 0]; this.c[n] = [0, 0, 0]; } this.hipY = plan.j.hips[1]; this.foot0 = plan.j.footL[1] - plan.k * .75; this.lift = 0; this.lean = V3(); this.leanT = V3(); this.phase = 0;
+    if (globalThis.__game) warmIdle(this); // link the form shaders while the game is idle
   }
   // Pick the detail level for this distance, and swap in the light meshes while shadows are drawn.
   detail(d) { const s = this.group.scale.x || 1, k = d < 170 * s ? 0 : d < 420 * s ? 1 : 2; if (k === this.lod) return; this.lod = k; for (const m of [this.mesh, ...this.extras, this.badge]) if(m) m.geometry = m.userData.lv[k]; }

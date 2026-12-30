@@ -94,6 +94,22 @@ export class Sky {
   }
   // Reflections see the sky plus a rough skyline, so glass towers look as if they stand among others.
   environment(renderer, look, seed) {
+    this.envArgs = { renderer, look, seed };
+    // The reflection target is a GL object a context loss takes with it, and the
+    // shadow map goes with it, so rebuild both when the context returns. This
+    // listener is added on the first call, after the renderer exists: three
+    // registers its own handler in the renderer's constructor and wipes its GL
+    // state there, so by the time this fires the context is usable again.
+    if (!this.watching) {
+      this.watching = true;
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        const G = globalThis.__game;
+        if (!G || !this.envArgs) return;
+        const scene = this.mesh.parent;
+        if (scene) scene.environment = this.environment(this.envArgs.renderer, this.envArgs.look, this.envArgs.seed);
+        G.renderer.shadowMap.needsUpdate = true;
+      });
+    }
     const s = new THREE.Scene(), r = rng(seed), junk = [];
     const m = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 24), this.mat); s.add(m); junk.push(m.geometry);
     const sun = U.uSunDir.value, amb = U.uAmb.value, g = new THREE.BoxGeometry(1, 1, 1); junk.push(g);

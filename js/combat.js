@@ -17,6 +17,8 @@ const _a = V3(), _b = V3(), _c = V3(), _d = V3(), _o = V3(), _u = V3(), _w = V3(
 export const COST = { bolt: 3, beam: 14, nova: 28, bomb: 45, deep: 38 };
 // Power level shown on screen, from the destruction caused so far
 export const powerLevel = xp => Math.round(1000 * (1 + xp / 420) ** 1.55);
+// The held-input fields a guard blanks: morph, busy and dead all spread this one mask.
+const HELD = { mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, meleeHold: false, nova: false, rage: false, run: false, deep: false };
 
 const _hl = new THREE.Vector3(); // the left hand's own scratch: emit() is called with _a still in use
 export class Fighter {
@@ -40,6 +42,8 @@ export class Fighter {
   get ripe() { return !this.morph && !this.dead && this.form < 3 && this.xp >= this.at[this.form + 1]; }
   big = 1; // a titan larger than its kind
   size(s) { s *= this.big; this.sc = s; const p = this.plan, b = this.base; for (const k of ['h', 'rad']) p[k] = b[k] * s; if (b.hover) p.hover = b.hover * s; const v = 1 + (s - 1) * .7; for (const k of ['speed', 'run', 'air']) if (b[k]) p[k] = b[k] * v; this.body.group.scale.setScalar(s * this.ratio); }
+  // One place for clearing a fighter's held input: the seven fields an input source can keep down.
+  resetHeld() { this.held = this.charge = this.bomb = this.deep = this.wind = this.gripT = this.wantHit = 0; }
   transform(n) {
     const G = this.G, F = FORMS[this.key][n]; this.morph = { t: 0, from: this.sc / this.big, to: F.sc, n, next: 0 }; this.beam = null; this.charge = this.held = this.bomb = this.deep = 0; this.stag = 0; G.audio.roar(this.key, 1); G.audio.beam(1); if (!this.ai) { if(!quiet)G.slowT = Math.max(G.slowT, .19); G.toast(F.name, 'Power level ' + this.pl.toLocaleString()); }
   }
@@ -132,11 +136,11 @@ export class Fighter {
   }
   update(dt, I) {
     const G = this.G, W = G.world, P = this.plan, fx = G.fx, gy = W.height(this.pos.x, this.pos.z); this.aim = I.aim; I = stepTech(this, dt, I); this.sinceHit += dt; this.hitT = Math.max(0, this.hitT - dt * 3); this.stag = Math.max(0, this.stag - dt * 1.8); this.roarT = Math.max(0, this.roarT - dt); this.novaCd = Math.max(0, this.novaCd - dt); this.dashCd = Math.max(0, this.dashCd - dt);
-    if (this.morph) { this.morphing(dt); I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, meleeHold: false, nova: false, rage: false, run: false, deep: false }; }
+    if (this.morph) { this.morphing(dt); I = { ...I, ...HELD }; }
     // A repeated escape signal must not also spend a second charge on Nova.
     if (!I.nova) this.waitNovaRelease = false;
     else if (this.waitNovaRelease) I = { ...I, nova: false };
-    const rawI = I; if (I.nova && !this.dead && !this.morph && this.burstCd <= 0 && this.energy >= 25 && (this.fling && this.fling.t > .12 || this.seized || this.stag >= .5) && !G.over) { this.burst(); this.waitNovaRelease = true; I = { ...I, nova: false }; } const act = !this.dead && this.stag < .5; const rawUp = I.up; if (this.fling || this.dash || this.rush || this.grab) I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, meleeHold: false, nova: false, rage: false, run: false, deep: false }; if (this.dash) this.dashing(dt); if (this.dead) I = { ...I, mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, down: false, melee: false, nova: false, rage: false, run: false };
+    const rawI = I; if (I.nova && !this.dead && !this.morph && this.burstCd <= 0 && this.energy >= 25 && (this.fling && this.fling.t > .12 || this.seized || this.stag >= .5) && !G.over) { this.burst(); this.waitNovaRelease = true; I = { ...I, nova: false }; } const act = !this.dead && this.stag < .5; const rawUp = I.up; if (this.fling || this.dash || this.rush || this.grab) I = { ...I, ...HELD }; if (this.dash) this.dashing(dt); if (this.dead) I = { ...I, ...HELD };
     // energy and rage
     const powering = act && (I.power || this.morph) && !this.beam && !I.fire && this.bomb <= 0; this.energy = clamp(this.energy + dt * (powering ? 42 : this.rageT > 0 ? 18 : 6.5) * this.k.surge, 0, 100); if (this.sinceHit > 7 && !this.dead) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * .012 * this.k.heal * dt);
     if (powering) { this.pw = Math.min(1, (this.pw || 0) + dt); G.shake(.25, true); if (Math.random() < dt * 9) { const a = rand(6.28); W.chunk(this.pos.x + Math.cos(a) * 22, gy + 1, this.pos.z + Math.sin(a) * 22, rand(-3, 3), rand(20, 42), rand(-3, 3), rand(.8, 2.4), 6); } if (Math.random() < dt * 5) fx.ring(_a.set(this.pos.x, gy, this.pos.z), 14, 12, 34, 7); } else this.pw = 0; this.surging(dt, !!I.power && powering && !this.morph && !this.ai); G.audio.hold('power' + this.ai, powering, .5 + (this.pw || 0) * .5);

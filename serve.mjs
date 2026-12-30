@@ -3,7 +3,9 @@ import http from 'http'; import fs from 'fs'; import path from 'path'; import { 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg' };
 http.createServer((q, r) => {
-  let p = path.normalize(path.join(root, decodeURIComponent(q.url.split('?')[0])));
+  let raw;
+  try { raw = decodeURIComponent(q.url.split('?')[0]); } catch { r.writeHead(400); return r.end('bad request'); }
+  let p = path.normalize(path.join(root, raw));
   if (!p.startsWith(root)) { r.writeHead(403); return r.end(); }
   if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
   if (!fs.existsSync(p)) { r.writeHead(404); return r.end('not found'); }

@@ -193,7 +193,50 @@ async function load(size,onStep,anis) {
   }
   await leaves;
 }
+// A GPU context restore throws the arrays away: their CPU copy was dropped on
+// upload (see arrayTexture) and loadSurfaces would no-op on the caches below.
+// Rebuild every layer from source instead, keeping the two nature slots.
+export async function reloadSurfaces() {
+  const N = U.tC.value.image.width;
+  if (N < 2) return;
+  loading = null; // a load marker from before the loss no longer describes anything
+  const nature = have.slice(); have[0] = have[1] = '';
+  const bytes = 4 * N * N, anis = U.tC.value.anisotropy;
+  const C = new Uint8Array(bytes * LAYERS.length), D = new Uint8Array(C.length);
+  neutral(C, D, 0, C.length);
+  for (let i = 0; i < LAYERS.length; i++) {
+    const name = i < FIXED ? LAYERS[i] : nature[i - FIXED];
+    if (!name) continue; // a nature slot the world has not chosen yet stays neutral
+    const images = await pair(i, name);
+    if (images) {
+      try {
+        pack(images, N, C, D, i * bytes);
+        if (i < FIXED) missing.delete(i); else have[i - FIXED] = name;
+      } catch (e) {
+        console.warn('Surface unavailable: ' + name, e);
+        if (i < FIXED) missing.add(i); else have[i - FIXED] = '';
+      }
+    } else if (i < FIXED) missing.add(i); else have[i - FIXED] = '';
+    await new Promise(r => setTimeout(r));
+  }
+  const oldC = U.tC.value, oldD = U.tD.value;
+  U.tC.value = arrayTexture(C, N, THREE.SRGBColorSpace, anis);
+  U.tD.value = arrayTexture(D, N, THREE.NoColorSpace, anis);
+  oldC.dispose(); oldD.dispose();
+}
+// Rebuild the arrays when the context comes back. Registered from the first
+// load, after the renderer exists; never at module scope, where there is no
+// canvas yet. three wipes its own GL state first, in the renderer's handler.
+let watching = false;
+function watchRestore() {
+  if (watching || !globalThis.__game?.renderer) return;
+  watching = true;
+  globalThis.__game.renderer.domElement.addEventListener('webglcontextrestored', () => {
+    reloadSurfaces().catch(e => console.warn('Surface reload failed', e));
+  });
+}
 export function loadSurfaces(size,onStep,anis=4) {
+  watchRestore();
   if (loading) return loading;
   if (!missing.size && U.tLeaf.value!==leaf) return Promise.resolve();
   loading=load(size,onStep,anis).finally(()=>{loading=null});

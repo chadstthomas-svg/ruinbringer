@@ -31,6 +31,8 @@ import { portrait, framePortrait } from './preview.js';
 import { markers } from './markers.js';
 import { settings } from './options.js';
 import { loadCast } from './cast.js';
+import { detectSync, detectAsync, weakGpu } from './caps.js';
+import { initGlTimer } from './gpu.js';
 
 const $ = id => document.getElementById(id), canvas = $('view');
 const QUAL = {
@@ -38,6 +40,9 @@ const QUAL = {
   medium: { anis: 2, debris: 900, particles: 800, ao: true, msaa: 0, shadow: 2048, ground: 320, dpr: 1, max: 2.1e6, phys: 260, slabs: 130 },
   high: { anis: 4, debris: 1700, particles: 1300, ao: true, msaa: 4, shadow: 3072, ground: 320, dpr: 1.5, max: 3.4e6, phys: 420, slabs: 220 },
 };
+// A 4x resolve cost 33.2 -> 26 ms a frame on the Adreno this pass measured, so
+// the high tier only keeps MSAA where the GPU has the room to spare for it.
+QUAL.high.msaa = weakGpu(detectSync()) ? 0 : 4;
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('ruin.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('ruin.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const {opt,best}=settings(store.get('opt',{}),store.get('best',{}),{
   roster:PLANS, quality:QUAL, scenes:SCENARIOS, missions:MISSIONS, cities:CITIES, newSeed
@@ -54,12 +59,22 @@ class Game {
     r.shadowMap.enabled = true; r.shadowMap.autoUpdate = false; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.info.autoReset = false;
     // Windows browsers draw flat shader values through a slow extra stage unless told to read the first corner. Every flat value here is the same at all corners.
     { const e = r.getContext().getExtension('WEBGL_provoking_vertex'); if (e) e.provokingVertexWEBGL(e.FIRST_VERTEX_CONVENTION_WEBGL); }
+    // The disjoint timer behind one reader, or nothing when the extension is absent.
+    this.gpuMs = initGlTimer(r); this.gpuT = null;
+    // A lost context leaves a black frame while the mission clock keeps running.
+    // Cancel it so the context can come back, hold every frame until it does, and
+    // pause on the load screen with a way out. Only a pause this takes is one
+    // this gives back; the environment, the surfaces and the shadow map are F6's
+    // side of the same event.
+    this.lost = false; this.pausedByLoss = false;
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.onLost(); });
+    canvas.addEventListener('webglcontextrestored', () => this.onRestored());
     // Shadows are drawn with the light meshes: swap them in just for that pass.
-    { const sm = r.shadowMap, draw = sm.render; sm.render = (l, s, c) => { if (!sm.needsUpdate) return; const W = this.world, on = []; if (W) for (const h of W.herds) if (h.sh && h.sh.mesh.userData.sh) { h.sh.mesh.visible = true; on.push(h.sh.mesh); } for (const f of this.fighters) if (f.body) f.body.shade(true); draw.call(sm, l, s, c); for (const m of on) m.visible = false; for (const f of this.fighters) if (f.body) f.body.shade(false); }; }
+    { const sm = r.shadowMap, draw = sm.render; sm.render = (l, s, c) => { if (!sm.needsUpdate) return; const W = this.world, on = []; if (W) for (const h of W.herds) if (h.sh && h.sh.mesh.userData.sh) { h.sh.mesh.visible = true; on.push(h.sh.mesh); } for (const f of this.fighters) if (f.body) f.body.shade(true); draw.call(sm, l, s, c); this.shadowDirty = false; for (const m of on) m.visible = false; for (const f of this.fighters) if (f.body) f.body.shade(false); }; }
     this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(58, 1, 1, 6000); this.sky = new Sky(); this.scene.add(this.sky.mesh); this.audio = new Audio(); this.audio.vol = opt.vol;
     this.sun = new THREE.DirectionalLight(0xffffff, 1); this.sun.castShadow = true; const s = this.sun.shadow; s.mapSize.set(this.q.shadow, this.q.shadow); s.camera.left = s.camera.bottom = -330; s.camera.right = s.camera.top = 330; s.camera.near = 10; s.camera.far = 1700; s.bias = -.0006; s.normalBias = .9; this.scene.add(this.sun, this.sun.target);
     this.fx = new FX(this.q); this.fx.addLights(this.scene); this.fx.onBoom = (p, rr) => this.audio.boom(clamp(rr / 26, .15, .9)); this.pipe = new Pipeline(r, this.q);
-    this.time = 0; this.levelTime = 0; this.shakeA = 0; this.flash = 0; this.fighters = []; this.shots = []; this.quakes = []; this.jobs = []; this.domes = []; this.plumes = []; this.menu = true; this.state = 'menu'; this.over = false; this.armor = 1; this.diff = 1; this.god = false; this.res = 1; this.ft = 16; this.fc = 0; this.slowT = 0; this.stopT = 0; this.white = 0; this.rush = 0; this.rushC = new THREE.Color(); this.impC = new THREE.Color(); this.imp = null;
+    this.time = 0; this.levelTime = 0; this.shakeA = 0; this.flash = 0; this.fighters = []; this.shots = []; this.quakes = []; this.jobs = []; this.domes = []; this.plumes = []; this.menu = true; this.state = 'menu'; this.over = false; this.armor = 1; this.diff = 1; this.god = false; this.res = 1; this.ft = 16; this.raw = 16; this.fc = 0; this.resT = 0; this.gpuFrame = null; this.shadowDirty = false; this.slowT = 0; this.stopT = 0; this.white = 0; this.rush = 0; this.rushC = new THREE.Color(); this.impC = new THREE.Color(); this.imp = null;
     this.yaw = 0; this.pitch = .08; this.camD = 100; this.keys = {}; this.edge = {}; this.mouse = [false, false, false]; this.aim = V3(); this.score = 0; this.comboN = 0; this.comboT = 0; this.resize();
   }
   shake(a, cont) { this.shakeA = cont ? Math.max(this.shakeA, a) : Math.min(3.6, this.shakeA + a); }
@@ -95,9 +110,30 @@ class Game {
     });
     this.campaignTicket = !menu && sc.camp ? camp.ticket() : null;
     this.outcome = this.payout = null; this.attemptTick = 0;
-    if (bio) { await setNature(this.renderer, bio.nat, bio.rock); sc.fluid = bio.fluid; } else await setNature(this.renderer, sc.kind === 'alien' ? 'soil' : 'grass', 'rock'); this.nature(bio, sc.look, sc.kind); this.look(sc.look, sc.kind === 'city', await this.sky.load(chooseSky(sc.look, sc.seed ?? 0))); this.audio.city = sc.kind === 'city'; this.seed = sc.seed ?? (Math.random() * 1e9) | 0; await tick('Reading the map', 33); const real = await gather(sc, this.seed); await tick(real.city ? 'Raising ' + real.city.name : 'Raising the world', 35); const W = this.world = buildWorld(this.scene, sc, this.seed, this.q, this.renderer, real); W.fx = this.fx; W.onCollapse = (b, com, n) => { if (b) { if (b.mark && this.state === 'play') { this.score += 5000; this.toast(b.mark + ' has fallen', ''); } if (b.target && !b.done) { b.done = true; this.toast(b.target === 'reactor' ? 'Reactor destroyed' : 'Hive core shattered', ''); this.blast(V3((b.x0 + b.x1) / 2, 14, (b.z0 + b.z1) / 2), 58, 150, this.player, { col: 0x66ccff }); } } else { const d = com.distanceTo(this.camera.position); this.audio.collapse(clamp(n / 500) * clamp(1.2 - d / 700)); this.shake(clamp(n / 700) * clamp(1 - d / 600)); } };
+    if (bio) { await setNature(this.renderer, bio.nat, bio.rock); sc.fluid = bio.fluid; } else await setNature(this.renderer, sc.kind === 'alien' ? 'soil' : 'grass', 'rock'); this.nature(bio, sc.look, sc.kind); this.look(sc.look, sc.kind === 'city', await this.sky.load(chooseSky(sc.look, sc.seed ?? 0))); this.audio.city = sc.kind === 'city'; this.seed = sc.seed ?? (Math.random() * 1e9) | 0; await tick('Reading the map', 33); const real = await gather(sc, this.seed); await tick(real.city ? 'Raising ' + real.city.name : 'Raising the world', 35); const W = this.world = buildWorld(this.scene, sc, this.seed, this.q, this.renderer, real); this.bindWorld(W); await tick('Laying pipes', 56); if (id === 'title') this.title = new Title(this, calm()); if (joltReady()) try { W.startPhysics(); } catch (e) { console.warn('Physics failed to start; using the simple solver.', e); W.phys = null; }
+    await tick('Waking the titan', 62); await loadCast(opt.body, opt.quality); this.player = new Fighter(this, opt.body, { up: this.title || this.duel ? {} : camp.s.up }); this.fighters = [this.player]; this.player.spawn(W.spawn, 0); this.player.at = [0, clamp(W.total * .032, 700, 2200), clamp(W.total * .115, 2600, 8000), clamp(W.total * .24, 6000, 17000)].map(v => v * (sc.camp ? 1.6 : 1)); this.o9k = false; if (this.title) this.title.crown();
+    if (this.duel) {
+      await loadCast(this.duel.opponent, opt.quality);
+      const f = this.rival = new Fighter(this, this.duel.opponent, { ai: true });
+      this.player.brain = new RivalAI(this.player); f.brain = new RivalAI(f);
+      f.I0 = { mx: 0, mz: 0, aim: W.spawn.clone().setY(40) };
+      this.fighters.push(f); placeDuel(this);
+    } else if (sc.rival) { const o = (sc.camp ? ['titan', 'harbinger', 'astral'] : Object.keys(PLANS)).filter(k => k !== opt.body), key = o[(Math.random() * o.length) | 0]; await loadCast(key, opt.quality); const f = new Fighter(this, key, { ai: true, tint: { titan: 0xff4a1c, harbinger: 0x3dff8a, astral: 0xff2e63 }[key], hp: 2.1 * [.75, 1, 1.4][opt.diff], power: [.5, .7, 1.05][opt.diff] }); f.spawn(W.rivalSpawn, Math.PI); f.brain = new RivalAI(f); f.I0 = { mx: 0, mz: 0, aim: W.spawn.clone().setY(40) }; this.rival = f; this.fighters.push(f); }
+    if (sc.boss) { // the chapter's boss takes the rival's place
+      const h = [.75, 1, 1.35][opt.diff]; let f; if (sc.boss === 'king') { const key = opt.body === 'harbinger' ? 'astral' : 'harbinger'; await loadCast(key, opt.quality); f = new Fighter(this, key, { ai: true, tint: 0xe9e4ff, hp: 1.35 * h, power: [.45, .6, .95][opt.diff] }); f.boss = true; f.title = 'The Hollow King'; f.big = 1.3; f.size(1); f.body.group.traverse(m => { if (m.material && m.material.userData.grow) m.material.color.setRGB(5.2, 4.9, 4.6); }); /* a paler skin */ f.spawn(W.rivalSpawn, Math.PI); f.brain = new RivalAI(f); f.I0 = { mx: 0, mz: 0, aim: W.spawn.clone().setY(40) }; } else { W.fx = this.fx; f = makeBoss(this, sc.boss, { hp: h, pow: 1 }); W.killedNow = 0; } this.rival = f; this.fighters.push(f);
+    }
+    if (W.phys) for (const f of this.fighters) if (!f.machine) W.phys.titan(f); this.army = this.duel ? null : new Army(this, sc.army); this.armor = [.6, 1, 1.45][opt.diff] * (sc.hit || 1); this.diff = [.7, 1, 1.35][opt.diff]; this.yaw = this.duel ? this.player.yaw : 0; this.pitch = .13; this.levelTime = 0; this.over = false; this.score = 0; this.maxCombo = 1; this.comboN = this.comboT = this.slowT = 0; this.ending = null; $('combo').classList.remove('on'); $('combon').textContent = ''; $('combon')._v = ''; this.kills = 0; this.menu = menu; await tick('Lighting the sky', 84); { if (!W.org && W.buildings.length) W.streets = new StreetLight(W); for (const h of W.herds) h.board(this.renderer); W.cull(this.camera, null); // draw every hidden effect once now, so the first blast does not stall while shaders build
+      await this.warmShaders(); // link every program the warm render below would otherwise build on the spot
+      const hid = []; for (const s of [this.scene, this.fx.scene]) s.traverse(o => { if (!o.visible) { hid.push(o); o.visible = true; } }); const cn = []; this.scene.traverse(o => { if (o.isInstancedMesh && o.count === 0) { cn.push(o); o.count = 1; } }); this.shadowDirty = true; this.renderer.shadowMap.needsUpdate = true; this.pipe.render(this.scene, this.camera, this.fx); hid.forEach(o => o.visible = false); cn.forEach(o => o.count = 0); }
+    this.frame(.016, true); await tick('Ready', 100); $('load').hidden = true; document.body.classList.remove('busy'); this.loading = false; this.last = performance.now();
+  }
+  // What the world is told to do when something falls, groans or lands, and the
+  // pipes under its streets: every callback it is handed lives here.
+  bindWorld(W) {
+    W.fx = this.fx; W.onCollapse = (b, com, n) => { this.shadowDirty = true; if (b) { if (b.mark && this.state === 'play') { this.score += 5000; this.toast(b.mark + ' has fallen', ''); } if (b.target && !b.done) { b.done = true; this.toast(b.target === 'reactor' ? 'Reactor destroyed' : 'Hive core shattered', ''); this.blast(V3((b.x0 + b.x1) / 2, 14, (b.z0 + b.z1) / 2), 58, 150, this.player, { col: 0x66ccff }); } } else { const d = com.distanceTo(this.camera.position); this.audio.collapse(clamp(n / 500) * clamp(1.2 - d / 700)); this.shake(clamp(n / 700) * clamp(1 - d / 600)); } };
     W.onGroan = (p, n) => { const k = clamp(1.15 - p.distanceTo(this.camera.position) / 520); this.audio.creak(k); this.shake(.25 * k); };
     W.onImpact = (p, v, h, body, kind) => {
+      this.shadowDirty = true;
       const k = clamp(1 - p.distanceTo(this.camera.position) / 650);
       if (v <= 8 || kind === 'water') return;
       this.shake(clamp(v * h * .0016) * k * .8);
@@ -111,21 +147,21 @@ class Game {
         for (let i = 0; i < 4 * s; i++) this.fx.dust(_a.set(p.x + rand(-18, 18), p.y + rand(4, 26), p.z + rand(-18, 18)), rand(20, 34) * s, 1, 7, .5);
       }
     };
-    await tick('Laying pipes', 56); { const un = W.under = new Under(W, sc, rng(this.seed + 5), this.q), lum = Math.min(1, Math.max(...sc.look.sun) / 3 + .15); un.cam = this.camera.position; un.boom = (p, r) => { this.blast(p, r, 130, this.player, {}); }; un.spray = (LEAK[un.fluid] || LEAK.water).map(v => v * lum); } if (id === 'title') this.title = new Title(this, calm()); if (joltReady()) try { W.startPhysics(); } catch (e) { console.warn('Physics failed to start; using the simple solver.', e); W.phys = null; }
-    await tick('Waking the titan', 62); await loadCast(opt.body, opt.quality); this.player = new Fighter(this, opt.body, { up: this.title || this.duel ? {} : camp.s.up }); this.fighters = [this.player]; this.player.spawn(W.spawn, 0); this.player.at = [0, clamp(W.total * .032, 700, 2200), clamp(W.total * .115, 2600, 8000), clamp(W.total * .24, 6000, 17000)].map(v => v * (sc.camp ? 1.6 : 1)); this.o9k = false; if (this.title) this.title.crown();
-    if (this.duel) {
-      await loadCast(this.duel.opponent, opt.quality);
-      const f = this.rival = new Fighter(this, this.duel.opponent, { ai: true });
-      this.player.brain = new RivalAI(this.player); f.brain = new RivalAI(f);
-      f.I0 = { mx: 0, mz: 0, aim: W.spawn.clone().setY(40) };
-      this.fighters.push(f); placeDuel(this);
-    } else if (sc.rival) { const o = (sc.camp ? ['titan', 'harbinger', 'astral'] : Object.keys(PLANS)).filter(k => k !== opt.body), key = o[(Math.random() * o.length) | 0]; await loadCast(key, opt.quality); const f = new Fighter(this, key, { ai: true, tint: { titan: 0xff4a1c, harbinger: 0x3dff8a, astral: 0xff2e63 }[key], hp: 2.1 * [.75, 1, 1.4][opt.diff], power: [.5, .7, 1.05][opt.diff] }); f.spawn(W.rivalSpawn, Math.PI); f.brain = new RivalAI(f); f.I0 = { mx: 0, mz: 0, aim: W.spawn.clone().setY(40) }; this.rival = f; this.fighters.push(f); }
-    if (sc.boss) { // the chapter's boss takes the rival's place
-      const h = [.75, 1, 1.35][opt.diff]; let f; if (sc.boss === 'king') { const key = opt.body === 'harbinger' ? 'astral' : 'harbinger'; await loadCast(key, opt.quality); f = new Fighter(this, key, { ai: true, tint: 0xe9e4ff, hp: 1.35 * h, power: [.45, .6, .95][opt.diff] }); f.boss = true; f.title = 'The Hollow King'; f.big = 1.3; f.size(1); f.body.group.traverse(m => { if (m.material && m.material.userData.grow) m.material.color.setRGB(5.2, 4.9, 4.6); }); /* a paler skin */ f.spawn(W.rivalSpawn, Math.PI); f.brain = new RivalAI(f); f.I0 = { mx: 0, mz: 0, aim: W.spawn.clone().setY(40) }; } else { W.fx = this.fx; f = makeBoss(this, sc.boss, { hp: h, pow: 1 }); W.killedNow = 0; } this.rival = f; this.fighters.push(f);
-    }
-    if (W.phys) for (const f of this.fighters) if (!f.machine) W.phys.titan(f); this.army = this.duel ? null : new Army(this, sc.army); this.armor = [.6, 1, 1.45][opt.diff] * (sc.hit || 1); this.diff = [.7, 1, 1.35][opt.diff]; this.yaw = this.duel ? this.player.yaw : 0; this.pitch = .13; this.levelTime = 0; this.over = false; this.score = 0; this.maxCombo = 1; this.comboN = this.comboT = this.slowT = 0; this.ending = null; $('combo').classList.remove('on'); $('combon').textContent = ''; $('combon')._v = ''; this.kills = 0; this.menu = menu; await tick('Lighting the sky', 84); { if (!W.org && W.buildings.length) W.streets = new StreetLight(W); for (const h of W.herds) h.board(this.renderer); W.cull(this.camera, null); // draw every hidden effect once now, so the first blast does not stall while shaders build
-      const hid = []; for (const s of [this.scene, this.fx.scene]) s.traverse(o => { if (!o.visible) { hid.push(o); o.visible = true; } }); const cn = []; this.scene.traverse(o => { if (o.isInstancedMesh && o.count === 0) { cn.push(o); o.count = 1; } }); this.fn = 1; this.renderer.shadowMap.needsUpdate = true; this.pipe.render(this.scene, this.camera, this.fx); hid.forEach(o => o.visible = false); cn.forEach(o => o.count = 0); }
-    this.frame(.016, true); await tick('Ready', 100); $('load').hidden = true; document.body.classList.remove('busy'); this.loading = false; this.last = performance.now();
+    { const sc = this.sc, un = W.under = new Under(W, sc, rng(this.seed + 5), this.q), lum = Math.min(1, Math.max(...sc.look.sun) / 3 + .15); un.cam = this.camera.position; un.boom = (p, r) => { this.blast(p, r, 130, this.player, {}); }; un.spray = (LEAK[un.fluid] || LEAK.water).map(v => v * lum); }
+  }
+  // Link every program the first render would otherwise build on the spot: this
+  // machine spent ~9.5 s of it inside the warm render alone, holding the load
+  // bar between "Lighting the sky" and "Ready". compile() reads object.material
+  // only, so the shadow depth materials are swapped in for a second pass, and
+  // compileAsync waits on KHR_parallel_shader_compile with the main thread free
+  // between checks instead of blocking on the driver.
+  async warmShaders() {
+    const r = this.renderer, scenes = [this.scene, this.fx.scene], held = [];
+    const link = async () => { for (const s of scenes) await r.compileAsync(s, this.camera); };
+    await link();
+    for (const s of scenes) s.traverse(o => { if (o.material && o.customDepthMaterial && !Array.isArray(o.material)) { held.push([o, o.material]); o.material = o.customDepthMaterial; } });
+    await link();
+    for (const [o, m] of held) o.material = m;
   }
   clear() { this.title = null; this.audio.quiet(); this.fighters.forEach(f => f.dispose()); this.fighters = []; this.player = this.rival = null; if (this.army) { this.army.dispose(); this.army = null; } if (this.world) { this.world.dispose(); this.world = null; } for (const s of this.shots) dropOrb(s.orb); for (const d of this.domes) dropOrb(d.o); this.quakes.length = this.shots.length = this.jobs.length = this.domes.length = this.plumes.length = 0; this.clashS = null; this.callT = 0; this.fx.clear(); this.shakeA = this.flash = this.white = this.rush = this.stopT = 0; this.imp = null; }
 
@@ -214,7 +250,7 @@ class Game {
     this.padRun = false; this.mash = 0;
     pad.releaseFirst();
     const p = this.player;
-    if (p) p.held = p.charge = p.bomb = p.deep = p.wind = p.gripT = p.wantHit = 0;
+    if (p) p.resetHeld();
   }
   input(dt) {
     const touch=this.gestures?.read();
@@ -233,6 +269,7 @@ class Game {
     practice(this, e); const I = { signature: !!e.KeyZ, special: !!e.KeyX, mx: f.x * a - f.z * s, mz: f.z * a + f.x * s, run: !!(k.ShiftLeft || k.ShiftRight || this.padRun || touch?.run), up: !!(vertical===1 || this.phoneRecover || k.Space || h.up), down: !!(vertical===-1 || k.KeyC || h.down), fire: !!(e.m0 || m[0] || h.fire || touch?.fire), melee: !!e.m2, meleeHold: !!(m[2] || h.melee || touch?.meleeHold), nova: !!e.KeyE, power: !!(k.KeyQ || h.power), bomb: !!(k.KeyF || h.bomb), deep: !!(k.KeyG || h.deep), rage: !!e.KeyR, change: !!e.KeyT, aim: this.aim }; if (this.clashS && e.m0) this.mash = Math.min(2.6, (this.mash || 0) + .55); if (this.clashS) I.fire = false; this.phoneRecover=false; this.edge = {}; return I;
   }
   frame(dt, still) {
+    if (this.lost) return; // the picture is gone: hold the clock until the context comes back
     const W = this.world, P = this.player, cam = this.camera; if (!W || !P) return; const rdt = dt; if (this.slowT > 0) { this.slowT -= dt; dt *= .35; } if (this.stopT > 0) { this.stopT -= rdt; dt *= .05; } this.time += dt; U.uTime.value = this.time; const play = this.state === 'play' || this.state === 'end';
     if (!still) {
       this.attemptTick++;
@@ -285,8 +322,38 @@ class Game {
     if (!this.title && (this.state==='menu' || (P.morph && this.state==='play'))) {
       framePortrait(this,this.state==='menu',U.uCut.value,U.uIn.value);
     } else W.cull(cam,this.title ? null : P,this.renderer,this.fighters);
-    for (const f of this.fighters) if (f.body) f.body.detail(cam.position.distanceTo(f.pos)); this.renderer.shadowMap.needsUpdate = this.fighters.some(f => f.morph?.grown) || !(this.fn = (this.fn || 0) + 1 & 1) || this.ft < 14; // shadows refresh every other frame unless there is time to spare
-    this.pipe.render(this.scene, cam, this.fx); this.renderer.info.reset(); if (this.state === 'play') this.hud();
+    for (const f of this.fighters) if (f.body) f.body.detail(cam.position.distanceTo(f.pos)); this.shadowMove(); this.renderer.shadowMap.needsUpdate = this.shadowDirty || this.fighters.some(f => f.morph?.grown); // shadows follow what moved, then wait for it to move again
+    this.pipe.render(this.scene, cam, this.fx); this.gpuFrame = this.gpuMs?.() ?? null; this.renderer.info.reset(); if (this.state === 'play') this.hud();
+  }
+  // The context is gone, so the picture is black while the mission clock would
+  // keep running: cancel the event so the context may come back, hold every frame
+  // until it does, and pause on the load screen with a way out. Only a pause this
+  // took is one this gives back — a pause the player chose stays theirs — and the
+  // environment, the surfaces and the shadow map are F6's side of the same event.
+  onLost() {
+    this.lost = true; this.pausedByLoss = this.state === 'play'; if (this.pausedByLoss) pause();
+    const load = $('load'); if (!load.querySelector('button[data-loss]')) { const b = document.createElement('button'); b.dataset.loss = '1'; b.className = 'alt'; b.textContent = 'Reload game'; b.onclick = () => location.reload(); load.append(b); }
+    $('loadt').textContent = 'The graphics context was lost. It usually comes back on its own, or reload to start over.'; load.hidden = false; document.body.classList.add('busy');
+  }
+  onRestored() {
+    this.lost = false; this.last = performance.now();
+    const load = $('load'), b = load.querySelector('button[data-loss]'); if (b) b.remove();
+    if (this.pausedByLoss) { this.pausedByLoss = false; if (this.state === 'pause') resume(); }
+    if (!this.loading) { load.hidden = true; document.body.classList.remove('busy'); }
+  }
+  // Mark the shadow map dirty when a caster, the light or the camera has moved
+  // since the last pass. The gate used to redraw on a frame parity alone, so a
+  // still scene paid for a full pass every other frame while a moving fighter's
+  // shadow ran at half the world's rate.
+  shadowMove() {
+    const w = this.shW || (this.shW = []), n = this.shM || (this.shM = []); w.length = 0;
+    const c = this.camera.position, s = this.sun.position;
+    w.push(c.x, c.y, c.z, s.x, s.y, s.z);
+    for (const f of this.fighters) w.push(f.pos.x, f.pos.y, f.pos.z);
+    let moved = n.length !== w.length;
+    for (let i = 0; !moved && i < w.length; i++) moved = Math.abs(w[i] - n[i]) > .01;
+    this.shM = w; this.shW = n; // this frame's snapshot is what the next one compares against
+    if (moved) this.shadowDirty = true;
   }
   // Reset the portrait lens before returning to gameplay or the opening.
 
@@ -339,11 +406,24 @@ class Game {
     markers(this);
   }
   loop(t) {
-    requestAnimationFrame(x => this.loop(x)); padFrame(clamp((t - (this.lastP || t)) / 1000, 0, .1)); this.lastP = t; if (this.loading) return; const raw = t - (this.last || t); this.last = t; if (this.state === 'pause' || !this.world || raw <= 0) return; this.frame(Math.min(raw / 1000, .045));
-    // hold a smooth frame rate by trading resolution
-    if (!document.hidden && raw < 1000) { this.ft = lerp(this.ft, raw, .06); if (++this.fc > 70) { const o = this.res; if (this.ft > 27) this.res = Math.max(.5, this.res * .86); else if (this.ft < 17.5 && this.res < 1) this.res = Math.min(1, this.res * 1.1); if (Math.abs(o - this.res) > .01) { this.resize(); this.fc = 0; } else this.fc = 40; } }
+    requestAnimationFrame(x => this.loop(x)); padFrame(clamp((t - (this.lastP || t)) / 1000, 0, .1)); this.lastP = t; if (this.loading) return; const raw = t - (this.last || t); this.last = t; if (this.state === 'pause' || !this.world || raw <= 0) return; this.raw = raw; this.gpuFrame = null; this.frame(Math.min(raw / 1000, .045)); this.stepRes(t); // hold a smooth frame rate by trading resolution
+  }
+  // Trade resolution for a steady frame rate, one step at most every ~500 ms: the
+  // old 71-frame gate needed 2.4 s per step at 30 fps, so 1.0 -> 0.5 took ~12 s
+  // while the GPU sat far over budget. The frame time prefers the disjoint timer,
+  // but only for a frame that actually drew: a loop whose frame() was stubbed has
+  // no reading of its own and keeps the rAF delta, and a query that spans no work
+  // answers ~0. Over 50 ms the step cuts harder than the gentle 0.86.
+  stepRes(t) {
+    if (document.hidden || this.lost || this.raw >= 1000) return;
+    const ms = this.gpuFrame ?? 0; this.ft = lerp(this.ft, ms > .5 ? ms : this.raw, .06); this.fc++;
+    if (t - (this.resT || 0) < 500) return; // one step at most every ~500 ms
+    this.resT = t; this.fc = 0; const o = this.res;
+    if (this.ft > 50) this.res = Math.max(.5, this.res * .7); else if (this.ft > 27) this.res = Math.max(.5, this.res * .86); else if (this.ft < 17.5 && this.res < 1) this.res = Math.min(1, this.res * 1.1);
+    if (Math.abs(o - this.res) > .01) this.resize();
   }
 }
+// Combat is spliced into Game and reads the fields only main.js builds: world, camera, fx, audio, army, shots, quakes, jobs, plumes, domes, clashS, mash, duel, flash, stopT, imp, impC, time and fighters.
 Object.assign(Game.prototype, Combat);
 
 // ---------- menus ----------
@@ -454,6 +534,9 @@ function titleUI() { const T = G.title, end = !!T && (T.phase === 'hold' || T.ph
 async function opening() { if (busy) return; busy = true; G.audio.suspend(false); G.state = 'title'; $('tmenu').hidden = $('skip').hidden = true; show('title'); await G.load('title', true); G.title.onPhase = titleUI; busy = false; titleUI(); }
 async function toMenu() { if (ahead) { opt.mission = ahead; opt.replay = ''; ahead = ''; save(); } G.audio.suspend(false); G.audio.music('m_menu'); G.state = 'menu'; show('menu'); drawMenu(); await preview(); }
 
+// The probe's throwaway context is gone and its WebGPU and NPU reading is in
+// before the game makes the renderer that has to live with it.
+await detectAsync().catch(() => {});
 try { G = new Game(); } catch (e) { $('load').hidden = false; $('loadt').textContent = 'This browser could not start 3D graphics. Turn on hardware acceleration and reload.'; throw e; }
 function resolveCampaign() {
   if (!camp.open(opt.mission) || (camp.s.done[opt.mission] && opt.replay !== opt.mission)) {
@@ -463,90 +546,96 @@ function resolveCampaign() {
 resolveCampaign();
 $('cities').innerHTML = Object.entries(CITIES).map(([k, c]) => `<option value="city:${k}">${c.name}</option>`).join(''); $('pnames').innerHTML = KINDS.map(([v, n]) => `<option value="${v}">${n}</option>`).join(''); window.__game = G; window.__pad = pad; installPhone(G,canvas,opt,pause); window.__camp = camp; drawPad(); loadJolt().catch(() => {}); G.audio.mvol = opt.mus ?? .7; $('mus').value = G.audio.mvol; $('mus').oninput = e => { opt.mus = G.audio.mvol = +e.target.value; save(); }; setTimeout(() => G.audio.preload(), 1500); shutter($('logo'), 'Ruinbringer'); drawMenu(); requestAnimationFrame(t => G.loop(t)); { let direct = false; try { direct = sessionStorage.getItem('ruin.direct') === '1'; sessionStorage.removeItem('ruin.direct'); } catch { /* private mode */ } if (direct) { show('menu'); preview(); } else opening(); }
 
-$('bodies').onclick = async e => { const b = e.target.closest('[data-b]'); if (!b || b.dataset.b === opt.body) return; opt.body = b.dataset.b; save(); drawMenu(); G.audio.ui(1); $('bodies').querySelector(`[data-b=${opt.body}]`).focus(); const pick = opt.body; await loadCast(pick, opt.quality); if (!busy && G.state === 'menu' && G.player && opt.body === pick && G.player.key !== pick) { const p = G.player; p.dispose(); G.player = new Fighter(G, opt.body, { up: camp.s.up }); G.fighters[0] = G.player; G.player.spawn(G.world.spawn, 0); if (G.world.phys) G.world.phys.titan(G.player); } };
-$('scenes').onclick = e => { const m = e.target.closest('[data-m]'); if (m) { pick(m.dataset.m); $('scenes').querySelector(`[data-m=${opt.mission}]`).focus(); return; } const b = e.target.closest('[data-s]'); if (!b || b.dataset.s === opt.scene) return; opt.scene = b.dataset.s; save(); drawMenu(); G.audio.ui(1); $('scenes').querySelector(`[data-s=${opt.scene}]`).focus(); preview(); };
-$('mcamp').onclick = () => mode('camp'); $('mfree').onclick = () => mode('free'); $('chaps').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const l = MISSIONS.filter(m => m.ch === +b.dataset.c && camp.open(m.id)); pick((l.find(m => !camp.s.done[m.id]) || l[0]).id); $('chaps').querySelector(`[data-c="${b.dataset.c}"]`).focus(); };
-$('upb').onclick = () => upgrades('menu'); $('eups').onclick = () => upgrades('end'); $('upx').onclick = () => { show(from); if (from === 'menu') { drawMenu(); $('upb').focus(); } else $('eups').focus(); }; $('next').onclick = () => { if (busy || !ahead) return; opt.mission = ahead; opt.replay = ''; ahead = ''; save(); start(); };
-$('uplist').onclick = async e => {
-  const b = e.target.closest('[data-u]');
-  if (!b || b.disabled) return;
-  const k = b.dataset.u;
-  sure = false;
-  if (!await camp.buy(k) || $('ups').hidden) return;
-  G.audio.ui(1); drawUps();
-  const n = $('uplist').querySelector('[data-u='+k+']');
-  (n.disabled ? $('uplist').querySelector('[data-u]:not(:disabled)') || $('upx') : n).focus();
-};
-$('uprefund').onclick = async () => {
-  sure = false;
-  if (!await camp.refund()) return;
-  G.audio.ui(0); drawUps(); $('upx').focus();
-};
-$('upreset').onclick = async () => {
-  if (!sure) { sure = camp.ticket(); drawUps(); return; }
-  const ticket = sure;
-  sure = false;
-  if (!await camp.restart(ticket)) return;
-  opt.mission = opt.replay = ahead = ''; from = 'menu';
-  save(); drawUps(); preview(); $('upx').focus();
-};
-function syncCampaignUI() {
-  sure = false;
-  if (ahead && !camp.open(ahead)) { ahead = ''; $('next').hidden = true; }
-  if (!$('ups').hidden) drawUps();
-  if (G.state !== 'menu') return;
-  const prev = opt.mission;
-  resolveCampaign();
-  drawMenu();
-  if (inCamp() && prev !== opt.mission) preview();
-}
-camp.onchange = syncCampaignUI;
-$('upimport').onclick = async () => {
-  if (!camp.canImport || !window.confirm('Merge guest progress into this signed-in campaign? Both copies are kept. The latest spending plan wins if upgrades differ.')) return;
-  if (await camp.importGuest()) syncCampaignUI();
-};
-let connecting = 0;
-async function connectCampaign() {
-  if (!window.claude?.use && !camp.remote) return;
-  const connection = ++connecting;
-  try {
-    const remote = await cloud();
-    if (connection !== connecting) return;
-    if ((camp.remote && remote && camp.remote.owner === remote.owner)) await camp.push();
-    else await camp.join(remote);
+wireMenus();
+
+// The buttons and keys of the menus and the game: everything that only talks
+// to the DOM once the game is on screen.
+function wireMenus() {
+  $('bodies').onclick = async e => { const b = e.target.closest('[data-b]'); if (!b || b.dataset.b === opt.body) return; opt.body = b.dataset.b; save(); drawMenu(); G.audio.ui(1); $('bodies').querySelector(`[data-b=${opt.body}]`).focus(); const pick = opt.body; await loadCast(pick, opt.quality); if (!busy && G.state === 'menu' && G.player && opt.body === pick && G.player.key !== pick) { const p = G.player; p.dispose(); G.player = new Fighter(G, opt.body, { up: camp.s.up }); G.fighters[0] = G.player; G.player.spawn(G.world.spawn, 0); if (G.world.phys) G.world.phys.titan(G.player); } };
+  $('scenes').onclick = e => { const m = e.target.closest('[data-m]'); if (m) { pick(m.dataset.m); $('scenes').querySelector(`[data-m=${opt.mission}]`).focus(); return; } const b = e.target.closest('[data-s]'); if (!b || b.dataset.s === opt.scene) return; opt.scene = b.dataset.s; save(); drawMenu(); G.audio.ui(1); $('scenes').querySelector(`[data-s=${opt.scene}]`).focus(); preview(); };
+  $('mcamp').onclick = () => mode('camp'); $('mfree').onclick = () => mode('free'); $('chaps').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const l = MISSIONS.filter(m => m.ch === +b.dataset.c && camp.open(m.id)); pick((l.find(m => !camp.s.done[m.id]) || l[0]).id); $('chaps').querySelector(`[data-c="${b.dataset.c}"]`).focus(); };
+  $('upb').onclick = () => upgrades('menu'); $('eups').onclick = () => upgrades('end'); $('upx').onclick = () => { show(from); if (from === 'menu') { drawMenu(); $('upb').focus(); } else $('eups').focus(); }; $('next').onclick = () => { if (busy || !ahead) return; opt.mission = ahead; opt.replay = ''; ahead = ''; save(); start(); };
+  $('uplist').onclick = async e => {
+    const b = e.target.closest('[data-u]');
+    if (!b || b.disabled) return;
+    const k = b.dataset.u;
+    sure = false;
+    if (!await camp.buy(k) || $('ups').hidden) return;
+    G.audio.ui(1); drawUps();
+    const n = $('uplist').querySelector('[data-u='+k+']');
+    (n.disabled ? $('uplist').querySelector('[data-u]:not(:disabled)') || $('upx') : n).focus();
+  };
+  $('uprefund').onclick = async () => {
+    sure = false;
+    if (!await camp.refund()) return;
+    G.audio.ui(0); drawUps(); $('upx').focus();
+  };
+  $('upreset').onclick = async () => {
+    if (!sure) { sure = camp.ticket(); drawUps(); return; }
+    const ticket = sure;
+    sure = false;
+    if (!await camp.restart(ticket)) return;
+    opt.mission = opt.replay = ahead = ''; from = 'menu';
+    save(); drawUps(); preview(); $('upx').focus();
+  };
+  function syncCampaignUI() {
+    sure = false;
+    if (ahead && !camp.open(ahead)) { ahead = ''; $('next').hidden = true; }
     if (!$('ups').hidden) drawUps();
-  } catch {
-    if (connection !== connecting) return;
-    await camp.join(null);
-    console.warn('Account unavailable. Playing as a guest in this browser.');
+    if (G.state !== 'menu') return;
+    const prev = opt.mission;
+    resolveCampaign();
+    drawMenu();
+    if (inCamp() && prev !== opt.mission) preview();
   }
+  camp.onchange = syncCampaignUI;
+  $('upimport').onclick = async () => {
+    if (!camp.canImport || !window.confirm('Merge guest progress into this signed-in campaign? Both copies are kept. The latest spending plan wins if upgrades differ.')) return;
+    if (await camp.importGuest()) syncCampaignUI();
+  };
+  let connecting = 0;
+  async function connectCampaign() {
+    if (!window.claude?.use && !camp.remote) return;
+    const connection = ++connecting;
+    try {
+      const remote = await cloud();
+      if (connection !== connecting) return;
+      if ((camp.remote && remote && camp.remote.owner === remote.owner)) await camp.push();
+      else await camp.join(remote);
+      if (!$('ups').hidden) drawUps();
+    } catch {
+      if (connection !== connecting) return;
+      await camp.join(null);
+      console.warn('Account unavailable. Playing as a guest in this browser.');
+    }
+  }
+  connectCampaign();
+  window.addEventListener('online',connectCampaign);
+  window.addEventListener('focus',connectCampaign);
+  $('go').onclick = start; $('retry').onclick = () => { if (busy) return; if (!inCamp() && opt.scene === 'random') { opt.seed = newSeed(); save(); } start(); }; $('roll').onclick = () => roll(newSeed()); $('code').onchange = e => { const n = fromCode(e.target.value); if (n >= 0) roll(n); else e.target.value = toCode(opt.seed); }; $('code').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); }; $('resume').onclick = resume; $('restart').onclick = start; $('quit').onclick = $('back').onclick = toMenu; $('helpb').onclick = () => show('help'); $('helpx').onclick = () => { show(G.title ? 'title' : 'menu'); $(G.title ? 'enter' : 'helpb').focus(); }; $('thelp').onclick = () => show('help'); $('replay').onclick = opening; $('title').onclick = e => { if (!e.target.closest('#thelp')) onTitle(); };
+  $('place').onchange = e => { opt.place = e.target.value; save(); drawMenu(); preview(); }; $('god').onchange = e => { opt.god = e.target.checked; save(); }; $('army').onchange = e => { opt.army = e.target.checked; save(); }; $('riv').onchange = e => { opt.riv = e.target.checked; save(); }; $('prac').onchange = e => { opt.prac = e.target.checked; save(); }; $('diff').onchange = e => { opt.diff = +e.target.value; save(); }; $('inv').onchange = e => { opt.inv = e.target.checked; save(); };
+  for (const id of ['clean','dim']) $(id).onchange=e=>{opt[id]=e.target.checked;save();};
+  $('quality').onchange = e => { opt.quality = e.target.value; save(); try { sessionStorage.setItem('ruin.direct', '1'); sessionStorage.setItem('ruin.graphics','1'); } catch { /* private mode */ } location.reload(); }; $('vol').oninput = e => { opt.vol = +e.target.value; G.audio.volume(opt.vol); save(); }; $('sens').oninput = e => { opt.sens = +e.target.value; save(); };
+  try {
+    if (sessionStorage.getItem('ruin.graphics')==='1') {
+      sessionStorage.removeItem('ruin.graphics');
+      show('help'); settingsPanel('graphics');
+    }
+  } catch { /* Private mode */ }
+  $('padmap').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; pad.wait = pad.wait === b.dataset.a ? null : b.dataset.a; pad.bindBack = !pad.active; pad.notice = pad.wait ? (pad.bindBack ? 'Press a button or Escape to cancel.' : 'Press a button. Back closes Help. Use the mouse to assign Back.') : 'Button change canceled.'; drawPad(); $('padmap').querySelector(`[data-a=${b.dataset.a}]`).focus(); }; $('pnames').onchange = e => { pad.names = e.target.value; pad.store(); drawPad(); }; $('padreset').onclick = () => { pad.wait = null; pad.notice = 'Default buttons restored.'; pad.reset(); drawPad(); }; $('rum').onchange = e => { pad.rumbleOn = e.target.checked; pad.store(); if (pad.rumbleOn) pad.rumble(.6, .6, 200); };
+  for (const t of ['mousedown', 'keydown']) addEventListener(t, e => { if (!e.isTrusted) return; pad.active = false; if (!G.audio.on && (G.state === 'menu' || G.state === 'title')) { G.audio.start(); G.audio.music('m_menu'); } if (G.audio.on) G.audio.suspend(G.state === 'pause'); }, true);
+  addEventListener('resize', () => { G.resize(); }); addEventListener('blur', () => {
+    if (pad.wait) { pad.cancelBinding(); drawPad(); }
+    if (G.state === 'play') pause();
+  });
+  document.addEventListener('visibilitychange',()=>{ G.last = 0; if (document.hidden) { pad.cancelBinding(); pause(); } });
+  addEventListener('keydown', e => {
+    if (!$('help').hidden && e.code==='Escape') { e.preventDefault(); $('helpx').click(); return; }
+    if (G.state === 'play') {
+      if (e.repeat && !G.keys[e.code]) return; if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat) G.edge[e.code] = true; G.keys[e.code] = true; if (e.code === 'KeyP' || e.code === 'Escape') pause(); if (e.code === 'KeyH') toggleDisplay(G); } else if (G.state === 'pause' && (e.code === 'KeyP') && !e.repeat) resume(); });
+  addEventListener('keydown', e => { if (e.defaultPrevented || !G.title || $('title').hidden || e.repeat || e.ctrlKey || e.altKey || e.metaKey || ['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key) || /^F\d+$/.test(e.key)) return; if (!$('tmenu').hidden && (e.key === 'Enter' || e.key === ' ') && document.activeElement.closest('#tmenu button')) return; e.preventDefault(); onTitle(e.key === 'Escape' && $('tmenu').hidden); });
+  addEventListener('keyup', e => { G.keys[e.code] = false; });
+  canvas.addEventListener('mousedown', e => { if (e.sourceCapabilities?.firesTouchEvents) return; if (G.state !== 'play') return; e.preventDefault(); if (!document.pointerLockElement && !G.freeLook) { lock(); return; } G.mouse[e.button] = true; G.edge['m' + e.button] = true; }); addEventListener('mouseup', e => { G.mouse[e.button] = false; }); addEventListener('contextmenu', e => { if (G.state === 'play') e.preventDefault(); });
+  addEventListener('mousemove', e => { if (e.sourceCapabilities?.firesTouchEvents) return; G.mx = e.clientX; G.my = e.clientY; if (G.state !== 'play') return; if (!document.pointerLockElement && !G.freeLook) return; const k = .0023 * opt.sens * (G.player && G.player.beam ? .7 : 1); G.yaw -= clamp(e.movementX, -200, 200) * k; G.pitch = clamp(G.pitch + clamp(e.movementY, -200, 200) * k * (opt.inv ? -1 : 1), -.85, 1.3); });
+  document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) G.freeLook = false; else if (G.state === 'play' && !G.freeLook) pause(); });
 }
-connectCampaign();
-window.addEventListener('online',connectCampaign);
-window.addEventListener('focus',connectCampaign);
-$('go').onclick = start; $('retry').onclick = () => { if (busy) return; if (!inCamp() && opt.scene === 'random') { opt.seed = newSeed(); save(); } start(); }; $('roll').onclick = () => roll(newSeed()); $('code').onchange = e => { const n = fromCode(e.target.value); if (n >= 0) roll(n); else e.target.value = toCode(opt.seed); }; $('code').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); }; $('resume').onclick = resume; $('restart').onclick = start; $('quit').onclick = $('back').onclick = toMenu; $('helpb').onclick = () => show('help'); $('helpx').onclick = () => { show(G.title ? 'title' : 'menu'); $(G.title ? 'enter' : 'helpb').focus(); }; $('thelp').onclick = () => show('help'); $('replay').onclick = opening; $('title').onclick = e => { if (!e.target.closest('#thelp')) onTitle(); };
-$('place').onchange = e => { opt.place = e.target.value; save(); drawMenu(); preview(); }; $('god').onchange = e => { opt.god = e.target.checked; save(); }; $('army').onchange = e => { opt.army = e.target.checked; save(); }; $('riv').onchange = e => { opt.riv = e.target.checked; save(); }; $('prac').onchange = e => { opt.prac = e.target.checked; save(); }; $('diff').onchange = e => { opt.diff = +e.target.value; save(); }; $('inv').onchange = e => { opt.inv = e.target.checked; save(); };
-for (const id of ['clean','dim']) $(id).onchange=e=>{opt[id]=e.target.checked;save();};
-$('quality').onchange = e => { opt.quality = e.target.value; save(); try { sessionStorage.setItem('ruin.direct', '1'); sessionStorage.setItem('ruin.graphics','1'); } catch { /* private mode */ } location.reload(); }; $('vol').oninput = e => { opt.vol = +e.target.value; G.audio.volume(opt.vol); save(); }; $('sens').oninput = e => { opt.sens = +e.target.value; save(); };
-try {
-  if (sessionStorage.getItem('ruin.graphics')==='1') {
-    sessionStorage.removeItem('ruin.graphics');
-    show('help'); settingsPanel('graphics');
-  }
-} catch { /* Private mode */ }
-$('padmap').onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; pad.wait = pad.wait === b.dataset.a ? null : b.dataset.a; pad.bindBack = !pad.active; pad.notice = pad.wait ? (pad.bindBack ? 'Press a button or Escape to cancel.' : 'Press a button. Back closes Help. Use the mouse to assign Back.') : 'Button change canceled.'; drawPad(); $('padmap').querySelector(`[data-a=${b.dataset.a}]`).focus(); }; $('pnames').onchange = e => { pad.names = e.target.value; pad.store(); drawPad(); }; $('padreset').onclick = () => { pad.wait = null; pad.notice = 'Default buttons restored.'; pad.reset(); drawPad(); }; $('rum').onchange = e => { pad.rumbleOn = e.target.checked; pad.store(); if (pad.rumbleOn) pad.rumble(.6, .6, 200); };
-for (const t of ['mousedown', 'keydown']) addEventListener(t, e => { if (!e.isTrusted) return; pad.active = false; if (!G.audio.on && (G.state === 'menu' || G.state === 'title')) { G.audio.start(); G.audio.music('m_menu'); } if (G.audio.on) G.audio.suspend(G.state === 'pause'); }, true);
-addEventListener('resize', () => { G.resize(); }); addEventListener('blur', () => {
-  if (pad.wait) { pad.cancelBinding(); drawPad(); }
-  if (G.state === 'play') pause();
-});
-document.addEventListener('visibilitychange',()=>{ G.last = 0; if (document.hidden) { pad.cancelBinding(); pause(); } });
-addEventListener('keydown', e => {
-  if (!$('help').hidden && e.code==='Escape') { e.preventDefault(); $('helpx').click(); return; }
-  if (G.state === 'play') {
-    if (e.repeat && !G.keys[e.code]) return; if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat) G.edge[e.code] = true; G.keys[e.code] = true; if (e.code === 'KeyP' || e.code === 'Escape') pause(); if (e.code === 'KeyH') toggleDisplay(G); } else if (G.state === 'pause' && (e.code === 'KeyP') && !e.repeat) resume(); });
-addEventListener('keydown', e => { if (e.defaultPrevented || !G.title || $('title').hidden || e.repeat || e.ctrlKey || e.altKey || e.metaKey || ['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key) || /^F\d+$/.test(e.key)) return; if (!$('tmenu').hidden && (e.key === 'Enter' || e.key === ' ') && document.activeElement.closest('#tmenu button')) return; e.preventDefault(); onTitle(e.key === 'Escape' && $('tmenu').hidden); });
-addEventListener('keyup', e => { G.keys[e.code] = false; });
-canvas.addEventListener('mousedown', e => { if (e.sourceCapabilities?.firesTouchEvents) return; if (G.state !== 'play') return; e.preventDefault(); if (!document.pointerLockElement && !G.freeLook) { lock(); return; } G.mouse[e.button] = true; G.edge['m' + e.button] = true; }); addEventListener('mouseup', e => { G.mouse[e.button] = false; }); addEventListener('contextmenu', e => { if (G.state === 'play') e.preventDefault(); });
-addEventListener('mousemove', e => { if (e.sourceCapabilities?.firesTouchEvents) return; G.mx = e.clientX; G.my = e.clientY; if (G.state !== 'play') return; if (!document.pointerLockElement && !G.freeLook) return; const k = .0023 * opt.sens * (G.player && G.player.beam ? .7 : 1); G.yaw -= clamp(e.movementX, -200, 200) * k; G.pitch = clamp(G.pitch + clamp(e.movementY, -200, 200) * k * (opt.inv ? -1 : 1), -.85, 1.3); });
-document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) G.freeLook = false; else if (G.state === 'play' && !G.freeLook) pause(); });

@@ -50,7 +50,18 @@ node tests/browser/impacts.mjs .
 node tests/browser/lightning.mjs .
 node tests/browser/retries.mjs .
 node tests/browser/surfaces.mjs .
+node tests/browser/tips-contrast.mjs .
+node tests/browser/focus-order.mjs .
+node tests/browser/transform-stall.mjs .
+node tests/browser/context-restore.mjs .
+node tests/browser/caps.mjs .
+node tests/browser/gpu-timer.mjs .
+node tests/browser/frame-loop.mjs .
+node tests/browser/context-loss.mjs .
+node tests/browser/load-stall.mjs .
 node tests/skills/live.mjs .
 ```
+
+The nine hardware-pass checks cover tip-block contrast over the live scene, Tab order through the phone menu, the transform and cold-load stalls, GPU context loss and restore, the capability layer in `js/caps.js`, the GPU timer in `js/gpu.js`, and the frame loop. All nine take the checkout as the final argument: `caps.mjs` runs in Node against a stub WebGL2 context, `gpu-timer.mjs` runs its stub ladder in Node and its live half in Edge, and the other seven launch Edge through `session.mjs`.
 
 Set `RUIN_SCREENSHOTS` to a writable scratch directory to retain the visual comparisons from the lighting, impacts and reveal checks. The ice replay starts at 43.532 metres and repeats with a controlled short camera ray to simulate an obstruction. A beam and a transformation cannot be active on the same fighter simultaneously. The lightning check interrupts a clash during a storm and follows the transformation from the same simulation.

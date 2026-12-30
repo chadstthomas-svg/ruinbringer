@@ -1,5 +1,6 @@
 // Old versions share the same browser keys. Keep valid fields even if the
 // roster, list of maps or shape of one of the stored fields has changed.
+import { detectSync, gpuTier } from './caps.js';
 const record = value=>value && typeof value==='object' && !Array.isArray(value) ? value : {};
 function number(value) {
   if (typeof value==='string' && value.trim()) return Number(value);
@@ -17,7 +18,7 @@ export function settings(raw, scores, {roster,quality,scenes,missions,cities,new
   };
   const diff=number(src.diff), seed=number(src.seed);
   const opt={
-    body:pick('body',Object.keys(roster),'titan'), quality:pick('quality',Object.keys(quality),'medium'),
+    body:pick('body',Object.keys(roster),'titan'), quality:pick('quality',Object.keys(quality),gpuTier(detectSync())),
     scene:pick('scene',free,'random'), place:pick('place',places,'city'), mode:pick('mode',['free','camp'],'camp'),
     mission:pick('mission',campaign,''), diff:[0,1,2].includes(diff) ? diff : 1,
     seed:Number.isInteger(seed) && seed>=0 && seed<=0xffffffff ? seed : newSeed(),

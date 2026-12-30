@@ -93,6 +93,8 @@ Developers can [set up equal-gear duels](tests/combat/duels.md), [inspect the re
 | `js/detail.js` | Rooftops, carved stone, parks, camps and hive growths |
 | `js/real.js` | Real terrain, city plans and street furniture |
 | `js/pad.js` | Controller support and button mapping |
+| `js/caps.js` | Capability detection: the real GPU behind a throwaway WebGL2 context, the WebGPU device, the NPU and the quality tier they are strong enough for |
+| `js/gpu.js` | GPU timing: a WebGPU benchmark that only runs on a device it really created, the WebGL2 disjoint timer, and the chain that takes whichever answers first |
 | `js/devtools.js` | Test helpers, not loaded by the game |
 | `js/audio.js`, `js/sky.js` | Sound, music, skies and reflections |
 | `tex/` | Surface textures, credited in `tex/CREDITS.txt` |
@@ -116,6 +118,8 @@ Every frame draws only what can be seen, at the detail its distance deserves:
 - If frames still run long, the game lowers its drawing resolution by itself
 
 `perfRun`, `kinds`, `costs` and `worldTour` in `js/devtools.js` measure all of this. Compare two versions one after the other, because timings drift as the computer warms up.
+
+What this machine's probes established — the one proven render path, the usable WebGL2 extensions, and the WebGPU and WebNN limits — is written up in [docs/hardware-notes.md](docs/hardware-notes.md).
 
 </details>
 
