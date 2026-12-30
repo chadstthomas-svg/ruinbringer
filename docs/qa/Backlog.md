@@ -319,17 +319,31 @@ Capability detection is done and correct (`js/caps.js`, `js/gpu.js`): `navigator
 641 lines / 72,552 bytes; 47 lines over 400 characters, 6 over 800, longest 1,042. `load()` (`:101-129`) does surfaces, physics, world, cast, army, lighting, shader warm-up and the progress bar; `frame()` (`:271-327`) does simulation, camera, uniforms, HUD and render. Nothing is diff-able at line granularity and `git blame` is useless past line granularity.
 *Note:* the deeper problem is long *lines*, not big files — `landmarks.js` is 292 B/line, `boss.js` 183, `fx.js` 132. A line-length convention would do more than a file split.
 
+*Re-measured 2026-12-30 — slightly worse, not better.* `js/main.js` is now **653 lines / 74,017 bytes**, with **48** lines over 400 characters, **6** over 800, longest **1,042**. It grew by 12 lines and ~1.5 KB across this branch's first two waves, which is itself the evidence for the item: every fix lands inside this one file. Any line numbers cited above are from before those waves and have shifted — `Object.assign(Game.prototype, Combat)` is now at `js/main.js:437`, not `:427`.
+
 **43 · Declare the spliced interfaces — M**
 `Object.assign(Game.prototype, Combat)`, `(Fighter.prototype, Brawl)` and `(World.prototype, Strike)` have no declared contract. F9 added a comment above the splice at `js/main.js:427`; a comment is not an interface. These modules read fields only their owner builds.
+
+*Verified 2026-12-30.* All three splices exist exactly as described — `js/combat.js:288` `Object.assign(Fighter.prototype, Brawl)`, `js/destruct.js:766` `Object.assign(World.prototype, Strike)`, `js/main.js:437` `Object.assign(Game.prototype, Combat)` — and there is **no `@typedef`, `@interface` or `@contract` annotation anywhere in `js/`**. Confirmed: no declared interface.
 
 **44 · Replace source-slicing tests — M**
 `tests/combat/melee-gate.mjs:198-199` does `main.indexOf('  input(dt) {')` … `new Function` over the slice. Any reindent or rename breaks it — and breaks it *silently*, by testing nothing. `duel-gate` has the same shape. The old handoff warns about this directly: "Do not infer success from a test that no longer executes."
 
+*Verified 2026-12-30, with one addition the item missed.* Three tests slice source text rather than importing a module:
+
+- `tests/combat/melee-gate.mjs:198-201` — `main.indexOf('  input(dt) {')` … `new Function` over the slice. Confirmed verbatim.
+- `tests/main/gates.mjs:29,41` — `main.indexOf('shadowMove()')` to `main.indexOf('// Reset the portrait lens')`, then `new Function`. **Not named in the item, and the more fragile of the two**: it depends on a *comment* as its end marker, and it slices `shadowMove()` — a function that changed in this very branch's first wave.
+- `tests/combat/duel-gate.mjs:32` — slices `creature.js` at `constructor(key, tint) {` via `indexOf`, but does not build a `new Function` from it, so it is a milder case than the item implies.
+
 **45 · Move `devtools.js` out of `js/` — S**
 112 KB / 436 lines, 8.7% of all JavaScript bytes, never shipped (`index.html:144` imports only `main.js`) — but it writes globals (`window.tour`, `bench`, `med`, `go`, `run`, `gpu`) that will eventually collide with something. → `tests/devtools.js`.
 
+*Verified 2026-12-30.* `grep -c devtools index.html js/main.js` returns **0 and 0** — neither imports it. Confirmed. Note the wrinkle: `js/main.js:9` does dynamically `import('./js/devtools.js')` inside a devtools guard, so a plain grep of `main.js` for the word finds nothing but the module can still load at runtime; moving it needs that path updated too.
+
 **46 · Add a `package.json` to the repo — M**
 There is none. Dependencies are installed ad hoc with `npm install --no-save` per `tests/README.md`, and `jolt-physics` is not even declared in the parent manifest. The parent's `scripts.test` is the npm placeholder that exits 1.
+
+*Verified 2026-12-30.* Absent, confirmed — and so is every other project-hygiene file: `eslint.config.js`, `biome.json`, `.eslintrc`, `.prettierrc`, `tsconfig.json`, `jsconfig.json`, `.editorconfig`, `.github/` and `.husky/` are **all** absent (item 48).
 
 **47 · A test runner with a real exit code — M**
 `tests/README.md` lists 6 simulation and 33 browser commands individually — no single command, no "N of M passed". The workspace `probe/run-suite.mjs` is the only orchestrator anywhere and **does not exit nonzero on failure**, so it cannot gate anything as written. Also: `tests/serve.mjs` is orphaned from every documented command list, as are six capitalised destruction diagnostics (`Check leak budgets`, `Debris trials`, `Prop budget`, `Terrain Jolt`, `Vehicle probes`, `Pool and resize`).
@@ -343,6 +357,25 @@ No eslint/biome/prettier, no tsconfig/jsconfig, no `.editorconfig`, no `.github/
 **50 · Test coverage: 44 of 73 modules have no test reference — L**
 Only 27 modules are named anywhere in `tests/`. Hot and critical paths with nothing: `crowd.js` (the entire culling and LOD system — nothing asserts `Sight.hides` rejects correctly or that `Herd.cull` repacks instances in order), `render.js` (the whole post chain — no test asserts pass count, RT count, or that `size()` disposes), `fx.js` (particle pool), `army.js`, `worldgen.js`, `sky.js`, `saves.js`, `options.js`, `flight.js`, `duel.js`, `rival.js`, `worlds.js`, `pressure.js`, `collapse.js`, `vehicles.js`.
 *Start with item 28* — one assertion, and it guards the only silent-failure path in the set.
+
+*Verified 2026-12-30 — the headline number is wrong, the body is right, and the named list is partly wrong.* Counted against all 73 files in `js/`:
+
+| measure | count | note |
+|---|---|---|
+| `js/` modules | 73 | |
+| imported by some test | **27** | this is the number the body quotes |
+| therefore **not** imported by any test | **46** | 73 − 27 |
+| basename not mentioned anywhere in `tests/`, not even a comment | **35** | |
+
+So the title's "44 of 73" matches **neither** measure, and contradicts the item's own body: if only 27 are imported then 46 are not, not 44. The correct headline is **46 of 73 are never imported by any test**, and **35 of 73 are not mentioned at all**.
+
+The "nothing" list of 15 modules, checked one by one:
+
+- **Confirmed zero mention anywhere (7):** `crowd.js`, `render.js`, `fx.js`, `sky.js`, `flight.js`, `duel.js`, `collapse.js`. The item's three most important examples — `crowd.js`, `render.js`, `fx.js` — are exactly right.
+- **Mentioned but never imported (5):** `army.js`, `worldgen.js`, `rival.js`, `pressure.js`, `vehicles.js`. Referenced only in comments or strings, so the item's verdict is substantively right but not literally true.
+- **Genuinely imported and exercised by tests (3):** `saves.js` (`tests/saves/watch.mjs`), `options.js` (`tests/seed-roundtrip.mjs`, `tests/browser/caps.mjs`), `worlds.js` (`tests/seed-roundtrip.mjs`). These three should come **off** the list.
+
+Modules with no mention at all, for whoever works this item — 35 in total: `cities`, `collapse`, `crowd`, `detail`, `direction`, `duel`, `flight`, `flood`, `fx`, `gesture`, `gestures`, `hrimnar`, `kest`, `layout`, `lineage`, `loadout`, `lyra`, `machine-detail`, `melee`, `nhalos`, `phone`, `pipejets`, `real`, `render`, `scenarios`, `skill-fx`, `sky`, `streetpipes`, `terrain`, `titans`, `title`, `tracks`, `underground`, `vespera`, `wreckage`.
 
 ---
 
