@@ -2,7 +2,36 @@
 <html lang="en"><head><meta charset="utf-8"><title>Ruinbringer</title>
 <meta name="claude:search" content="A 3D giant-monster destruction game played in the browser with keyboard and mouse or a game controller. Pick one of nine fighters, six titans and three small ones, each with four forms and its own attacks, charge beams and bombs, and topple fully destructible cities. A campaign of 16 missions in four chapters ends each chapter with a boss, such as a warship or a walking fortress, and pays for permanent upgrades. Single missions include a world randomizer and the street plans of 17 real cities. Similar to kaiju films, Rampage and anime beam battles.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;500;600;700&display=swap">
+<!-- Stand-ins for the two web fonts, declared before the Google sheet: when
+     that sheet arrives it declares the same families later in the document and
+     wins. Offline the families resolve to faces the machine already has rather
+     than to whatever the generic sans-serif happens to be, so the metrics
+     layout.css and style.css were written against still hold. -->
+<style>
+@font-face{font-family:Anton;font-style:normal;font-weight:400;font-display:swap;src:local('Anton'),local('Anton Regular'),local('Impact')}
+@font-face{font-family:Barlow;font-style:normal;font-weight:400;font-display:swap;src:local('Barlow'),local('Barlow Regular'),local('Segoe UI')}
+@font-face{font-family:Barlow;font-style:normal;font-weight:500;font-display:swap;src:local('Barlow Medium'),local('Segoe UI Semibold')}
+@font-face{font-family:Barlow;font-style:normal;font-weight:600;font-display:swap;src:local('Barlow SemiBold'),local('Segoe UI Semibold')}
+@font-face{font-family:Barlow;font-style:normal;font-weight:700;font-display:swap;src:local('Barlow Bold'),local('Segoe UI Bold')}
+</style>
+<!-- The web fonts are fetched, not linked: a <link rel=stylesheet> to a host
+     that never answers holds the document's load event open however it is
+     marked up, which is how an offline load used to hang. This asks for the
+     sheet over CORS under a 3 s deadline and injects it if it lands in time,
+     so the first paint and the load event never wait on the network, and a
+     sheet that turns up late cannot reflow the HUD mid-rampage. -->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script>
+  (()=>{
+    const url='https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;500;600;700&display=swap';
+    if(typeof fetch!=='function'||typeof AbortController!=='function')return;
+    const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),3000);
+    fetch(url,{signal:stop.signal}).then(r=>r.ok?r.text():Promise.reject(r.status)).then(css=>{
+      clearTimeout(timer);
+      const s=document.createElement('style');s.textContent=css;document.head.append(s);
+    }).catch(()=>{clearTimeout(timer);});
+  })();
+</script>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="phone.css">
 <link rel="stylesheet" href="layout.css">

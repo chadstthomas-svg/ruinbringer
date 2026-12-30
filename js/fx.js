@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { U, GLSL, HN, clamp, rand, V3 } from './util.js';
 
-const _v = V3(), _d = V3(), _q = new THREE.Quaternion(), Z = V3(0, 0, 1);
+const _v = V3(), _d = V3(), _q = new THREE.Quaternion(), Z = V3(0, 0, 1); let _D; const byD = (a, b) => _D[b] - _D[a];
 const DEPTH = /* glsl */`uniform sampler2D tDepth;uniform vec2 uRes,uNF;float lin(float d){float z=d*2.-1.;return 2.*uNF.x*uNF.y/(uNF.y+uNF.x-z*(uNF.y-uNF.x));}
   float sceneZ(){return lin(texture2D(tDepth,gl_FragCoord.xy/uRes).r);}`;
 
@@ -159,7 +159,7 @@ export class FX {
       const o = i * 16; p[o + 8] += dt; if (p[o + 8] >= p[o + 9]) { n--; if (i !== n) { p.copyWithin(o, n * 16, n * 16 + 16); e.copyWithin(i * 4, n * 4, n * 4 + 4); } i--; continue; }
       const k = Math.exp(-p[o + 10] * dt); p[o + 4] *= k; p[o + 5] = p[o + 5] * k + p[o + 11] * dt; p[o + 6] *= k; p[o] += (p[o + 4] + 1.5 * (p[o + 15] < 2)) * dt; p[o + 1] += p[o + 5] * dt; p[o + 2] += p[o + 6] * dt; p[o + 3] += p[o + 7] * dt * Math.exp(-p[o + 8] * .8) * 1.4; e[i * 4] += e[i * 4 + 1] * dt;
     } this.n = n;
-    const c = cam.position, D = this.dist, O = []; for (let i = 0; i < n; i++) { const o = i * 16; D[i] = (p[o] - c.x) ** 2 + (p[o + 1] - c.y) ** 2 + (p[o + 2] - c.z) ** 2 - (p[o + 15] >= 2 ? 1e7 : 0); O.push(i); } O.sort((a, b) => D[b] - D[a]);
+    const c = cam.position, D = this.dist, O = this.order; for (let i = 0; i < n; i++) { const o = i * 16, x = p[o] - c.x, y = p[o + 1] - c.y, z = p[o + 2] - c.z; D[i] = x * x + y * y + z * z - (p[o + 15] >= 2 ? 1e7 : 0); O[i] = i; } _D = D; O.subarray(0, n).sort(byD);
     const a0 = this.a0.array, a1 = this.a1.array, a2 = this.a2.array, a3 = this.a3.array;
     for (let j = 0; j < n; j++) {
       const i = O[j], o = i * 16, q = j * 4, w = i * 4, t = p[o + 8] / p[o + 9], kind = p[o + 15]; a0[q] = p[o]; a0[q + 1] = p[o + 1]; a0[q + 2] = p[o + 2]; a0[q + 3] = p[o + 3];

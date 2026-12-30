@@ -62,7 +62,7 @@ class Game {
     // Windows browsers draw flat shader values through a slow extra stage unless told to read the first corner. Every flat value here is the same at all corners.
     { const e = r.getContext().getExtension('WEBGL_provoking_vertex'); if (e) e.provokingVertexWEBGL(e.FIRST_VERTEX_CONVENTION_WEBGL); }
     // The disjoint timer behind one reader, or nothing when the extension is absent.
-    this.gpuMs = initGlTimer(r); this.gpuT = null;
+    this.gpuMs = initGlTimer(r);
     // A lost context leaves a black frame while the mission clock keeps running.
     // Cancel it so the context can come back, hold every frame until it does, and
     // pause on the load screen with a way out. Only a pause this takes is one
@@ -72,11 +72,11 @@ class Game {
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.onLost(); });
     canvas.addEventListener('webglcontextrestored', () => this.onRestored());
     // Shadows are drawn with the light meshes: swap them in just for that pass.
-    { const sm = r.shadowMap, draw = sm.render; sm.render = (l, s, c) => { if (!sm.needsUpdate) return; const W = this.world, on = []; if (W) for (const h of W.herds) if (h.sh && h.sh.mesh.userData.sh) { h.sh.mesh.visible = true; on.push(h.sh.mesh); } for (const f of this.fighters) if (f.body) f.body.shade(true); draw.call(sm, l, s, c); this.shadowDirty = false; for (const m of on) m.visible = false; for (const f of this.fighters) if (f.body) f.body.shade(false); }; }
+    { const sm = r.shadowMap, draw = sm.render, on = this.shOn = []; sm.render = (l, s, c) => { if (!sm.needsUpdate) return; const W = this.world; on.length = 0; if (W) for (const h of W.herds) if (h.sh && h.sh.mesh.userData.sh) { h.sh.mesh.visible = true; on.push(h.sh.mesh); } for (const f of this.fighters) if (f.body) f.body.shade(true); draw.call(sm, l, s, c); this.shadowDirty = false; for (const m of on) m.visible = false; on.length = 0; for (const f of this.fighters) if (f.body) f.body.shade(false); }; }
     this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(58, 1, 1, 6000); this.sky = new Sky(); this.scene.add(this.sky.mesh); this.audio = new Audio(); this.audio.vol = opt.vol;
     this.sun = new THREE.DirectionalLight(0xffffff, 1); this.sun.castShadow = true; const s = this.sun.shadow; s.mapSize.set(this.q.shadow, this.q.shadow); s.camera.left = s.camera.bottom = -330; s.camera.right = s.camera.top = 330; s.camera.near = 10; s.camera.far = 1700; s.bias = -.0006; s.normalBias = .9; this.scene.add(this.sun, this.sun.target);
     this.fx = new FX(this.q); this.fx.addLights(this.scene); this.fx.onBoom = (p, rr) => this.audio.boom(clamp(rr / 26, .15, .9)); this.pipe = new Pipeline(r, this.q);
-    this.time = 0; this.levelTime = 0; this.shakeA = 0; this.flash = 0; this.fighters = []; this.shots = []; this.quakes = []; this.jobs = []; this.domes = []; this.plumes = []; this.menu = true; this.state = 'menu'; this.over = false; this.armor = 1; this.diff = 1; this.god = false; this.res = 1; this.ft = 16; this.raw = 16; this.fc = 0; this.resT = 0; this.gpuFrame = null; this.shadowDirty = false; this.slowT = 0; this.stopT = 0; this.white = 0; this.rush = 0; this.rushC = new THREE.Color(); this.impC = new THREE.Color(); this.imp = null;
+    this.time = 0; this.levelTime = 0; this.shakeA = 0; this.flash = 0; this.fighters = []; this.shots = []; this.quakes = []; this.jobs = []; this.domes = []; this.plumes = []; this.menu = true; this.state = 'menu'; this.over = false; this.armor = 1; this.diff = 1; this.god = false; this.res = 1; this.ft = 16; this.raw = 16; this.resT = 0; this.gpuFrame = null; this.shadowDirty = false; this.slowT = 0; this.stopT = 0; this.white = 0; this.rush = 0; this.rushC = new THREE.Color(); this.impC = new THREE.Color(); this.imp = null;
     this.yaw = 0; this.pitch = .08; this.camD = 100; this.keys = {}; this.edge = {}; this.mouse = [false, false, false]; this.aim = V3(); this.score = 0; this.comboN = 0; this.comboT = 0; this.resize();
   }
   shake(a, cont) { this.shakeA = cont ? Math.max(this.shakeA, a) : Math.min(3.6, this.shakeA + a); }
@@ -426,9 +426,9 @@ class Game {
   // answers ~0. Over 50 ms the step cuts harder than the gentle 0.86.
   stepRes(t) {
     if (document.hidden || this.lost || this.raw >= 1000) return;
-    const ms = this.gpuFrame ?? 0; this.ft = lerp(this.ft, ms > .5 ? ms : this.raw, .06); this.fc++;
+    const ms = this.gpuFrame ?? 0; this.ft = lerp(this.ft, ms > .5 ? ms : this.raw, .06);
     if (t - (this.resT || 0) < 500) return; // one step at most every ~500 ms
-    this.resT = t; this.fc = 0; const o = this.res;
+    this.resT = t; const o = this.res;
     if (this.ft > 50) this.res = Math.max(.5, this.res * .7); else if (this.ft > 27) this.res = Math.max(.5, this.res * .86); else if (this.ft < 17.5 && this.res < 1) this.res = Math.min(1, this.res * 1.1);
     if (Math.abs(o - this.res) > .01) this.resize();
   }

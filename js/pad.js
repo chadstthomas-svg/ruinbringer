@@ -120,16 +120,41 @@ export class Pad {
   rumble(strong, weak, ms) { const a = this.pad && this.active && this.rumbleOn && this.pad.vibrationActuator; if (!a || !a.playEffect) return; try { const p = a.playEffect('dual-rumble', { duration: ms, strongMagnitude: clamp(strong), weakMagnitude: clamp(weak) }); if (p && p.catch) p.catch(() => {}); } catch { /* no motors */ } }
   // Follow the camera shake, a few updates a second.
   feel(dt, shake, buzz) { if ((this.quakeT -= dt) > 0) return; this.quakeT = .1; const s = clamp(shake * .42), w = clamp(shake * .25 + buzz * .35); if (s > .04 || w > .05) this.rumble(s, w, 140); }
-  // Move focus between the controls of a screen by direction.
+  // The controls a pad can reach on a screen. offsetParent forces a layout, so
+  // the list is built once and kept until the document actually changes: a pane
+  // opening, a control hidden, disabled or removed, focus moving by hand or the
+  // window resizing. The observer watches the whole document, the records it has
+  // not delivered yet are read on each call so a change made in the same task
+  // still counts, and it only ever drops the list: it never lays anything out.
+  controls(root) {
+    if (this.navList && this.navRoot === root && !this.navWatch.takeRecords().length) return this.navList;
+    this.navRoot = root;
+    if (!this.navWatch) {
+      this.navWatch = new MutationObserver(() => this.forget());
+      for (const type of ['focusin', 'focusout']) document.addEventListener(type, () => { if (!this.navFocusing) this.forget(); }, true);
+      addEventListener('resize', () => this.forget());
+    }
+    this.navList = [...root.querySelectorAll('button,select,input:not([type=text])')].filter(e => !e.disabled && e.offsetParent);
+    this.navWatch.disconnect();
+    this.navWatch.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    return this.navList;
+  }
+  forget() { this.navList = null; this.navWatch?.disconnect(); }
+  // Move focus between the controls of a screen by direction. nav() runs every
+  // pad frame, so a frame with no direction and no button press reads nothing
+  // from the DOM and forces no layout.
   nav(root) {
-    const list = [...root.querySelectorAll('button,select,input:not([type=text])')].filter(e => !e.disabled && e.offsetParent), cur = list.includes(document.activeElement) ? document.activeElement : null, go = e => { e.focus({ focusVisible: true }); e.scrollIntoView({ block: 'nearest' }); };
-    const s = this.step; if (s) {
+    const s = this.step, b = this.b, edge = i => !!b && b[i] && !this.o[i];
+    this.navFocusing = false;
+    if (!s && !edge(0) && !edge(1) && !edge(9)) return null;
+    const list = this.controls(root), cur = list.includes(document.activeElement) ? document.activeElement : null, go = e => { this.navFocusing = true; e.focus({ focusVisible: true }); this.navFocusing = false; e.scrollIntoView({ block: 'nearest' }); };
+    if (s) {
       if (!cur) { const m = root.querySelector('.main'); if (m) go(m); return null; }
       if (cur.type === 'range' && (s === 'left' || s === 'right')) { s === 'left' ? cur.stepDown() : cur.stepUp(); cur.dispatchEvent(new Event('input', { bubbles: true })); return null; }
       const r = cur.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2, v = s === 'up' || s === 'down', sg = s === 'up' || s === 'left' ? -1 : 1; let best = null, bd = 1e9;
       for (const e of list) { if (e === cur) continue; const q = e.getBoundingClientRect(), x = q.x + q.width / 2 - cx, y = q.y + q.height / 2 - cy, a = (v ? y : x) * sg, gap = v ? Math.max(0, q.left - r.right, r.left - q.right) : Math.max(0, q.top - r.bottom, r.top - q.bottom); if (a < 4 || (v ? Math.abs(y) < Math.min(r.height, q.height) * .5 : gap > 0)) continue; const d = a + gap * 2.5 + Math.abs(v ? x : y) * .15; if (d < bd) { bd = d; best = e; } } if (best) go(best);
     }
-    if (this.b && this.b[0] && !this.o[0]) { if (!cur) { const m = root.querySelector('.main'); if (m) go(m); } else if (cur.tagName === 'SELECT') { cur.selectedIndex = (cur.selectedIndex + 1) % cur.options.length; cur.dispatchEvent(new Event('change', { bubbles: true })); } else cur.click(); return null; }
-    if (this.b && this.b[1] && !this.o[1]) return 'back'; if (this.b && this.b[9] && !this.o[9]) return 'start'; return null;
+    if (edge(0)) { if (!cur) { const m = root.querySelector('.main'); if (m) go(m); } else if (cur.tagName === 'SELECT') { cur.selectedIndex = (cur.selectedIndex + 1) % cur.options.length; cur.dispatchEvent(new Event('change', { bubbles: true })); } else cur.click(); return null; }
+    if (edge(1)) return 'back'; if (edge(9)) return 'start'; return null;
   }
 }

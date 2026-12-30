@@ -7,6 +7,9 @@ import path from 'node:path';
 const out=process.env.RUIN_SCREENSHOTS;
 if (out)fs.mkdirSync(out,{recursive:true});
 const report=[];
+// js/lighting.js patches Three's shader chunks by exact string match and only
+// console.warns when a patch stops matching, so capture that warning and keep it.
+const unpatched=[];
 for(const quality of ['low','high'])await session(async page=>{
   await page.evaluate(async()=>{
     (await import('./js/devtools.js')).setup();
@@ -134,7 +137,10 @@ for(const quality of ['low','high'])await session(async page=>{
     console.log(JSON.stringify(report.at(-1)));
     if(sheet)fs.writeFileSync(path.join(out,quality+'-'+(city||id)+'.jpg'),Buffer.from(sheet.split(',')[1],'base64'));
   }
-},{quality,options:{body:'kest'},setup:page=>page.setViewportSize({width:1280,height:720})});
+},{quality,options:{body:'kest'},setup:async page=>{
+  await page.setViewportSize({width:1280,height:720});
+  page.on('console',m=>{const t=m.text();if(t.includes('Lighting shortcut not applied'))unpatched.push(quality+': '+t)});
+}});
 assert.equal(report.length,8);
 for(const {views,id,errors,width,height} of report){
   assert.deepEqual(errors,[]);
@@ -150,3 +156,5 @@ for(const {views,id,errors,width,height} of report){
     if(id==='c3m2'&&v.form===0)assert(v.count>100&&v.after>v.before+4,'night readability');
   }
 }
+// The shortcut is a silent no-op if Three rewords a chunk, so fail loudly instead.
+assert.deepEqual(unpatched,[],'lighting.js shader chunk patches did not apply');

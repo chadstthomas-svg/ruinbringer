@@ -69,8 +69,12 @@ Developers can [set up equal-gear duels](tests/combat/duels.md), [inspect the re
 | `index.html`, `style.css`, `phone.css` | Menu, controls panel and in-game display |
 | `js/phone.js`, `js/gestures.js`, `js/layout.js`, `js/layout-grid.js`, `layout.css` | Phone controls, gestures and orientation changes |
 | `js/title.js` | The opening and the building letters |
+| `js/preview.js` | Menu portraits and transformation close-ups: framing the camera, and clearing props from the sight line without touching gameplay cover |
 | `js/main.js` | Game loop, input, camera and menus |
+| `js/util.js` | Shared maths, seeded random numbers, the noise texture and the uniforms every shader reads |
 | `js/combat.js`, `js/army.js` | Titans' powers and movement, rivals and the army |
+| `js/melee.js` | Spacing and contact between fighters: capsule gaps, separation, dive height, and where a strike lands |
+| `js/rays.js` | Line of sight between two points, beam against beam clashes, and exact contact with a machine boss's parts |
 | `js/rival.js` | When a rival uses its signature and special moves |
 | `js/moves.js` | Close combat: strings, combo moves, their numbers and their poses |
 | `js/titans.js` | How each titan is sculpted and dressed: muscles, armour, horns, cloth, and what each form adds |
@@ -79,20 +83,38 @@ Developers can [set up equal-gear duels](tests/combat/duels.md), [inspect the re
 | `js/techniques.js`, `js/lineage.js`, `js/skill-fx.js`, `js/gesture.js` | Signature and special moves: rules, sizes, effects and poses |
 | `js/ascent.js`, `js/direction.js`, `js/pressure.js` | How a transformation is staged: camera, growth, shock and aura |
 | `js/loadout.js` | The move display and practice mode |
+| `js/duel.js` | Development duels: reading the query string, placing both fighters and driving the opponent, with campaign settings left intact |
 | `js/machine-detail.js` | Detailed tanks, aircraft and boss parts |
+| `js/tracks.js` | Where a tank's treads meet the ground, and the suspension that drives it over slopes and drops |
+| `js/flight.js` | How army jets, helicopters and drones fly, banking around buildings and sweeping each contact so an opening stays traversable |
 | `js/creature.js` | Titan skeleton, skin shader and animation |
 | `js/strike.js` | Where beams and bolts land, and knocking off roofs, tanks and ledges |
+| `js/clearance.js` | Sweeping a moving segment against the live structural grid: how far it travels before a wall, with no dependency on rebuilt render or Jolt shapes |
 | `js/destruct.js`, `js/physics.js` | Building destruction and Jolt physics |
+| `js/collapse.js` | Falling building sections: velocities, hinges, landings and the crushing they do on what they land on |
+| `js/props.js` | Street objects breaking: shared damage thresholds for trees, lamps, signals, hydrants and covers, and the stumps they leave |
+| `js/vehicles.js` | Cars and street poles thrown by blasts, with spinning wheels, lost support and axle contact with the road |
+| `js/wreckage.js` | Short-lived combat debris, reusing a bounded set of transforms and one instance batch per part |
 | `js/underground.js`, `js/pipejets.js`, `js/flood.js` | Broken mains, jets, wall barriers and shallow water transport |
+| `js/streetpipes.js` | One road graph shared by every underground network, keeping the surviving pieces so valves, taps and jets can follow later cuts |
 | `js/campaign.js` | Chapters, missions, upgrades and saved progress. Change goals, points and difficulty at the top |
+| `js/saves.js` | Campaign storage: one origin-wide lock for local reads and writes, and the hosted account document where a host provides one |
+| `js/options.js` | Reading saved settings and high scores back, keeping valid fields even if the roster, map list or a stored shape has changed |
 | `js/boss.js` | The three machine bosses |
 | `js/worldgen.js`, `js/worlds.js`, `js/scenarios.js` | Generated worlds and missions |
 | `js/cities.js`, `js/landmarks.js` | The look of each real city, and its landmarks |
 | `js/crowd.js` | Props drawn in batches: what is in view, what is hidden behind buildings, detail levels, flat pictures of distant trees, and compact models |
+| `js/models.js` | The shapes themselves: cars, buses and trucks, trees, lamps, signals, hydrants, covers, benches, rocks and crystals |
 | `js/lighting.js` | Lighting shortcuts and the baked street light |
+| `js/materials.js` | Surface shaders: one material draws every building style, intact or broken, another draws the ground, with flood, mountain and water variants |
+| `js/surfaces.js` | Photographic and baked surface textures, packed into two texture arrays that every shader reads |
+| `js/terrain.js` | The ground mesh, tiled to match Jolt's heightfield. Craters rewrite only the tiles they touch, and low quality thins the index buffer around the player |
+| `js/render.js` | The picture pipeline: HDR scene, contact shadows, fog, effects layer, bloom, film grade and edge smoothing, plus the drawing resolution cap |
+| `js/fx.js` | Smoke, fire, sparks, beams, shockwaves, light flashes and rain, all drawn in one soft half-size layer |
 | `js/detail.js` | Rooftops, carved stone, parks, camps and hive growths |
 | `js/real.js` | Real terrain, city plans and street furniture |
 | `js/pad.js` | Controller support and button mapping |
+| `js/markers.js` | Mission target and rival markers on screen, with distance labels that move around the rest of the HUD |
 | `js/caps.js` | Capability detection: the real GPU behind a throwaway WebGL2 context, the WebGPU device, the NPU and the quality tier they are strong enough for |
 | `js/gpu.js` | GPU timing: a WebGPU benchmark that only runs on a device it really created, the WebGL2 disjoint timer, and the chain that takes whichever answers first |
 | `js/devtools.js` | Test helpers, not loaded by the game |

@@ -105,6 +105,7 @@ export class Sky {
       renderer.domElement.addEventListener('webglcontextrestored', () => {
         const G = globalThis.__game;
         if (!G || !this.envArgs) return;
+        this.dropGenerator(); // its render targets and materials died with the context
         const scene = this.mesh.parent;
         if (scene) scene.environment = this.environment(this.envArgs.renderer, this.envArgs.look, this.envArgs.seed);
         G.renderer.shadowMap.needsUpdate = true;
@@ -123,8 +124,17 @@ export class Sky {
       add(Math.cos(a) * d, h / 2 - 30, Math.sin(a) * d, r.range(20, 45), h, r.range(20, 45), c);
     }
     const old = this.u.uDisc.value; this.u.uDisc.value = 0;
-    const p = new THREE.PMREMGenerator(renderer), rt = p.fromScene(s, .012, 1, 2000);
-    this.u.uDisc.value = old; p.dispose(); junk.forEach(j => j.dispose());
+    // One generator for the life of the sky: building and disposing one around
+    // every call threw away its ping-pong target, its lod meshes and its blur
+    // and GGX materials each time, only to build identical ones on the next
+    // call. It belongs to one renderer, so a second renderer replaces it.
+    if (!this.gen || this.genR !== renderer) { this.dropGenerator(); this.gen = new THREE.PMREMGenerator(renderer); this.genR = renderer; }
+    const rt = this.gen.fromScene(s, .012, 1, 2000);
+    this.u.uDisc.value = old; junk.forEach(j => j.dispose());
     if (this.rt) this.rt.dispose(); this.rt = rt; return rt.texture;
   }
+  // A lost context takes the generator's render targets and materials with it,
+  // and a generator built against the old renderer cannot serve the new one, so
+  // throw it away rather than keep a dead object: the next call builds a live one.
+  dropGenerator() { this.gen?.dispose(); this.gen = this.genR = null; }
 }

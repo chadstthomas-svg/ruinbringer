@@ -7,7 +7,6 @@ export const smooth=(a,b,x)=>{let t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t
 const sin=Math.sin,pi=Math.PI;
 const wave=(a,b,c,d,t)=>smooth(a,b,t)*(1-smooth(c,d,t));
 export const growAt=t=>smooth(.55,.945,t);
-export const sizeAt=(a,b,t)=>a+(b-a)*smooth(.50,.66,t);
 export const quiet=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches || new URLSearchParams(globalThis.location?.search).get('motion')==='quiet';
 export function direct(body,s){
  const B=body.t,K=body.key,tm=s.time,M=s.morph;

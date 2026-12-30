@@ -1,6 +1,7 @@
 // Photographic and baked surface textures, packed into two texture arrays that every shader reads.
 import * as THREE from 'three';
 import { U } from './util.js';
+import { detectSync } from './caps.js';
 
 // Order matters: the index is the layer number used in the shaders.
 export const LAYERS = ['concrete', 'brick', 'limestone', 'panel', 'roof', 'paint', 'rust', 'asphalt', 'grass', 'rubble', 'sand', 'sandstone', 'scales', 'hide', 'chitin', 'soil', 'nat', 'rock'];
@@ -138,6 +139,10 @@ export async function setNature(r,nat,rock) {
     } catch (e) { console.warn('Ground texture unavailable: '+name,e); }
   }
 }
+// Anisotropy is only real where the driver offers the extension caps.js probes:
+// without EXT_texture_filter_anisotropic the arrays record 0 rather than claim a
+// filter this context can never apply.
+const anisOf = a => detectSync().ext.EXT_texture_filter_anisotropic ? a : 0;
 function arrayTexture(d,N,cs,anis) {
   const t=new THREE.DataArrayTexture(d,N,N,LAYERS.length);
   t.colorSpace=cs;
@@ -145,7 +150,7 @@ function arrayTexture(d,N,cs,anis) {
   t.magFilter=THREE.LinearFilter;
   t.minFilter=THREE.LinearMipmapLinearFilter;
   t.generateMipmaps=true;
-  t.anisotropy=anis;
+  t.anisotropy=anisOf(anis);
   t.needsUpdate=true;
   t.onUpdate=()=>{ t.image.data=null; };
   return t;

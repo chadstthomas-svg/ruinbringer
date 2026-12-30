@@ -63,9 +63,9 @@ function billboard(ph) {
 // Holds every car, lamp or tree of one kind. Each frame only those the camera can see are handed over, sorted into detail levels.
 export class Herd {
   constructor(W, name, geo, mat, list, opt) {
-    const n = Math.max(1, list); this.W = W; this.name = name; this.geo = geo; this.n = list; this.isHerd = true; this.dirty = true; this.M = new Float32Array(n * 16); this.C = null; this.opt = opt; geo.computeBoundingSphere(); this.rad = geo.boundingSphere.center.length() + geo.boundingSphere.radius;
+    const n = Math.max(1, list); this.W = W; this.name = name; this.geo = geo; this.n = list; this.isHerd = true; this.dirty = true; this.M = new Float32Array(n * 16); this.C = null; this.opt = opt; geo.computeBoundingSphere(); this.rad = geo.boundingSphere.center.length() + geo.boundingSphere.radius; this.SC = new Float32Array(n * 4);
     const self = this; this.instanceMatrix = { array: this.M, set needsUpdate(v) { self.dirty = true; } }; this.instanceColor = null;
-    const T = (geo.index ? geo.index.count : geo.attributes.position.count) / 3, leaf = !!(opt.mat && opt.mat.leaf); this.leaf = leaf; this.cast = opt.shadow !== false; this.far = opt.far ? Math.min(420, Math.max(100, geo.boundingSphere.radius * opt.far)) : Math.min(1000, Math.max(170, geo.boundingSphere.radius * 150));
+    const T = (geo.index ? geo.index.count : geo.attributes.position.count) / 3, leaf = !!(opt.mat && opt.mat.leaf); this.leaf = leaf; this.cast = opt.shadow !== false; this.far = opt.far ? Math.min(420, Math.max(100, geo.boundingSphere.radius * opt.far)) : Math.min(leaf ? 1000 : 500, Math.max(170, geo.boundingSphere.radius * 150));
     const mid = !leaf && T > 400 ? simplify(geo, Math.max(.12, geo.boundingSphere.radius * .075)) : null, low = !leaf && T > 400 ? simplify(geo, Math.max(.2, geo.boundingSphere.radius * .17)) : null; this.levels = [];
     const add = (g, to, m = mat) => { const e = new THREE.InstancedMesh(g, m, n); e.count = 0; e.visible = false; e.frustumCulled = false; e.receiveShadow = true; e.castShadow = false; e.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (this.C) this.tint(e); W.group.add(e); const l = { mesh: e, to, k: 0 }; return l; };
     this.add = add; const D = geo.boundingSphere.radius; if (mid) { this.levels.push(add(geo, D * 24), add(mid, D * 85), add(low, 1e9)); } else this.levels.push(add(geo, 1e9));
@@ -88,14 +88,16 @@ export class Herd {
     this.dirty=true;
   }
   tint(e) { e.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.C.length).fill(1), 3); e.instanceColor.setUsage(THREE.DynamicDrawUsage); }
-  setMatrixAt(i, m) { m.toArray(this.M, i * 16); this.dirty = true; }
+  setMatrixAt(i, m) { m.toArray(this.M, i * 16); this.scale(i); this.dirty = true; }
+  // Cached per instance: the three components of the first column the length was taken from, then the length itself.
+  scale(i) { const M = this.M, o = i * 16, q = i * 4, SC = this.SC; SC[q] = M[o]; SC[q + 1] = M[o + 1]; SC[q + 2] = M[o + 2]; SC[q + 3] = Math.sqrt(M[o] * M[o] + M[o + 1] * M[o + 1] + M[o + 2] * M[o + 2]); }
   setColorAt(i, c) { if (!this.C) { this.C = new Float32Array(Math.max(1, this.n) * 3).fill(1); const s = this; this.instanceColor = { array: this.C, set needsUpdate(v) { s.dirty = true; } }; for (const e of this.meshes) this.tint(e); } c.toArray(this.C, i * 3); this.dirty = true; }
   // Trees far away become billboards.
   board(renderer) { if (!this.leaf || this.photo || !this.n) return; this.photo = photograph(renderer, this.geo); const l = this.add(new THREE.PlaneGeometry(2, 2), 1e9, billboard(this.photo)); this.levels[0].to = 125; this.levels.push(l); }
   cull(S) {
-    this.dirty = false; const { M, C, levels, sh } = this, L = levels.length, far = this.far; for (const l of levels) l.k = 0; if (sh) sh.k = 0;
-    for (let i = 0, o = 0; i < this.n; i++, o += 16) {
-      if (M[o + 15] === 0) continue; const x = M[o + 12], y = M[o + 13], z = M[o + 14], dx = x - S.x, dy = y - S.y, dz = z - S.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz), s = Math.sqrt(M[o] * M[o] + M[o + 1] * M[o + 1] + M[o + 2] * M[o + 2]), r = this.rad * s; if (d - r > far) continue;
+    const w = this.dirty; this.dirty = false; const { M, C, SC, levels, sh } = this, L = levels.length, far = this.far; for (const l of levels) l.k = 0; if (sh) sh.k = 0;
+    for (let i = 0, o = 0, q = 0; i < this.n; i++, o += 16, q += 4) {
+      if (M[o + 15] === 0) continue; if (w && (SC[q] !== M[o] || SC[q + 1] !== M[o + 1] || SC[q + 2] !== M[o + 2])) this.scale(i); const x = M[o + 12], y = M[o + 13], z = M[o + 14], dx = x - S.x, dy = y - S.y, dz = z - S.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz), s = SC[q + 3], r = this.rad * s; if (d - r > far) continue;
       if (sh && d < 230) this.put(sh, o, i);
       if (!S.sees(x, y, z, r) || S.hides(x, y, z, r)) continue;
       let k = 0; while (k < L - 1 && d > levels[k].to * s) k++; if (this.photo && k && (M[o + 5] < .94 * s || Math.abs(dy) > d * .62)) k = 0; this.put(levels[k], o, i);

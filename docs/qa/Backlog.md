@@ -45,6 +45,18 @@ Nothing here is a confirmed defect unless it says so. Items were verified by rea
 
 **New items 51 and 52** were added below in Tier 5.
 
+**Tier 2, batches E and F, 2026-12-30:**
+
+| Item | State |
+|---|---|
+| 24 · fonts | **Done** — the blocking `<link rel=stylesheet>` to `fonts.googleapis.com` held the document `load` event open even with `media="print"` (proved on a minimal page: `goto` timed out at 30 s). Replaced with a CORS `fetch` under a 3 s `AbortController` deadline plus five `@font-face` rules with `local()` stand-ins declared first, so the late-arriving sheet still wins. Four network modes now reach first paint at 68–88 ms; online A/B against the original head gives identical boxes with first paint 88 ms vs 224 ms. **See item 54 — this is a metric approximation, not true self-hosting** |
+| 25 · anisotropy | **Done** — gated on `detectSync().ext.EXT_texture_filter_anisotropic` via `anisOf` (`surfaces.js:145`); the arrays record 0 rather than claiming a value when the extension is absent. Hardware-present behaviour byte-identical to before |
+| 26 · PMREM generator | **Done** — one generator cached and rebuilt only if the renderer differs (`sky.js:131`), with `dropGenerator()` (`:139`) called from the existing restore listener *first*, because three's `onContextRestore` recreates `properties`/`textures` and would otherwise leave a dead cached object (`:108`). Reuse-vs-fresh picture difference was ≤ the render's own repeat noise |
+| 27 · bloom tail | **Closed — item was wrong, nothing landed.** See the item |
+| 21–23 · phone and pad | **Done** — see above. Missing guards recorded as item 53 |
+
+**A note on this document's own reliability.** Items **14** and **27** were both disproved by measurement once an agent was sent to implement them, and **nothing was shipped for either**. The pattern is the same in both: the original text named a specific defect, the line numbers were accurate, and the *claim* was not. Whoever wrote this document (2026-12-30) verified citations against source but took the defect descriptions on trust from earlier passes. **Treat every remaining item as a claim to re-verify before implementing, not a confirmed defect** — which is what the preamble already said, and which two for two disproofs now make concrete.
+
 ---
 
 ## Tier 1 · Blockers
@@ -173,9 +185,19 @@ Applying the thresholds this item specified (`down >33, up <15`) was simulated a
 **26 · PMREM generator rebuilt per call — S**
 `js/sky.js:126` constructs `new THREE.PMREMGenerator(renderer)` on every `environment()` call. → hoist.
 
-**27 · Bloom chain runs full on every preset — S**
-`js/render.js:113` always runs 6 downsample and 5 upsample passes. On Low and at `msaa: 0` the last two mips are bandwidth with no visible return.
-*Fix:* skip the tail below a resolution or preset threshold.
+**27 · Bloom chain runs full on every preset — NOT A DEFECT, CLOSED**
+~~`js/render.js:113` always runs 6 downsample and 5 upsample passes. On Low and at `msaa: 0` the last two mips are bandwidth with no visible return.~~
+
+**The premise was measured and is false — nothing was shipped.** Frozen-frame A/B of the full chain against the deepest two mips dropped, with a repeat-noise floor of max 0–3 and mean 0:
+
+| preset / buffer / scene | max Δ / 255 | mean Δ | %px > 2 | %px > 8 |
+|---|---|---|---|---|
+| low 1093×614 night `c3m2` | 55 | 2.48 | **13.0** | 2.12 |
+| low 1520×855 night `c3m2` | 75 | 2.73 | **14.8** | 2.39 |
+| low 312×675 night `c3m2` | 37 | 0.71 | 0.81 | 0.05 |
+| low 1093×614 day `free` | 41 | 0.39 | 0.26 | 0.02 |
+
+Even dropping only the **single** deepest mip on low 1093×614 `c3m2`: max Δ 65, 2.68% of pixels > 2. Controls were sound (repeat max 0–4; restored max 0–3). The tail is therefore **not** invisible on Low at any resolution tried, and the saving is 0.1–0.4% of the chain's pixels — two render-target binds per frame, which is not free at this price.
 
 **Batch G · an assertion that pays for itself**
 
@@ -295,6 +317,10 @@ Item 28's assertion (landed) catches the `console.warn` from the three `swap()` 
 **53 · Nothing guards the three phone and pad fixes — S**
 Items 21–23 landed with no assertion of their own. Nothing checks that the `Difficulty` caption is visible and measurable, that the timer box is 44 px tall, or that an idle `nav()` performs no layout. Item 23's whole point was a per-frame forced layout, so a regression there is silent and expensive.
 *Fix:* add the three assertions to the existing `tests/browser/phone.mjs`, `layout-grid.mjs` and `pad.mjs` rather than a new file. Known residual to include: at 640×300 the placed `#clock` box still touches the transient `#toast` by 1 px (bottom 51 vs top 50) — transparent boxes, no text collision. Fixing it needs a `#toast {top}` nudge in `phone.css`.
+
+**54 · The fonts are approximated locally, not self-hosted — M**
+Item 24 removed the blocking request, but the `local()` stack it falls back on is a **metric approximation, not a match**: Anton→Impact and Barlow→Segoe UI. On a machine that has neither — most Linux and Android hosts, and the game targets phones — the faces fall through to whatever the browser picks, so the metrics that `layout.css` and `style.css` were tuned against do not hold. Argued, not tested: no such host was available.
+*Fix:* commit the four latin-subset woff2 files (Anton 400; Barlow 400/500/600/700, ≈90–120 KB), place each family's SIL OFL text alongside them, and replace the `local()` sources with `src:url()` so the metrics are exact offline everywhere.
 
 ---
 

@@ -32,7 +32,6 @@ export const CHAPTERS = [
 ];
 export const MISSIONS = CHAPTERS.flatMap((c, ci) => c.list.map((m, i) => ({ ...m, id: `c${ci + 1}m${i + 1}`, ch: ci, n: i })));
 export const mission = id => MISSIONS.find(m => m.id === id) || MISSIONS[0];
-export const BOSS = { warship: 'Iron Tide', walker: 'Bulwark', fortress: 'Stormcrown', king: 'The Hollow King' };
 
 // Turn a mission into a scene the game can load.
 export function stage(id) {

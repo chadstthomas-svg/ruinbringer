@@ -29,7 +29,9 @@ function defaults(W,H) {
     attack:[W-52-2*move,H-44,move,44],special:[W-48-move,H-44,move,44],
     lift:[W-52,H-98,52,48],dive:[W-108,H-98,52,48],
     cue:[W-220,H-96,106,44],vitals:[0,H-44,stats,44],
-    goal:[0,4,goal,39],timer:[W-150,4,54,30]
+    // The timer is 44 tall like every other target, and shares the top edge with
+    // pause and eye: starting at y 4 would put it into the rival bar below.
+    goal:[0,4,goal,39],timer:[W-150,0,54,44]
   };
   const width=Math.min(90,(W-18)/3);
   powerKeys.forEach((name,i)=>{
