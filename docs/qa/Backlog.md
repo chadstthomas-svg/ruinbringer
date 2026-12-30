@@ -251,6 +251,18 @@ Even dropping only the **single** deepest mip on low 1093×614 `c3m2`: max Δ 65
 *Scope correction:* this is **bounded, not continuous** — the guard at `render.js:96` early-returns on unchanged dimensions and `main.js:422` only calls `resize()` when `|Δres| > .01`, so it is roughly seven reallocs during a full 1.0 → 0.5 descent, not a per-frame cost. It still lands a driver reallocation exactly when the player is already seeing a hitch.
 *Fix:* allocate at maximum size once and use viewport/scissor, or quantise `res` to discrete steps so dimensions stop moving between them.
 
+*Measured 2026-12-30, and the proposed fix is **forbidden by the existing test suite** — so this is blocked, not deferred.*
+
+The reallocation is real and it is cheap: with every target bound, cleared and the GPU drained with `readPixels`, a rebuild costs **1.1 ms median / 2.1 ms p90** at 1366×768 medium and **1.8 ms median / 7.9 ms p90** at 1920×1080 high, against an identical steady frame. `renderer.setSize()` inside `Game.resize()` (`js/main.js:97`) is the larger half of the hitch at **2.7 ms median / 3.8 ms p90** and **3.7 ms / 13.6 ms** — and it is in a different file from the one this item names.
+
+Both proposed fixes break assertions that already exist:
+
+- "allocate at maximum size once and use viewport/scissor" breaks `tests/browser/buffers.mjs:18`, which requires `p.w===W && p.h===H && p.sc.width===W && p.sc.height===H` — the scene target must be exactly the drawing buffer.
+- "quantise `res` to discrete steps" breaks the same line and changes the rendered resolution, which the post chain cannot absorb.
+- Any cache that reuses already-allocated targets is impossible while `buffers.mjs:20` holds, because it requires `gone===(area===W*H?0:old.length)` — **every** outgoing target disposed. Disposing the outgoing bundle is precisely what would free the GL objects a cache wants to keep.
+
+`tests/browser/render-targets.mjs` now pins the three properties that do hold, so they cannot regress silently: the targets are exactly the drawing buffer's size at every step of a real `stepRes()`/`resize()` descent, they are rebuilt once per distinct dimension set and never per frame, and the rebuild stays cheap (ceiling 20 ms against a measured 2.4-4.4 ms net median, set roughly 5x the worst so ordinary load cannot fail it). **Closing this item properly means first deciding whether `buffers.mjs:18` and `:20` are the right contract**, which is a design decision, not a coding task.
+
 **32 · The high preset is unreachable by auto-detect on this machine — M**
 `js/main.js:45` sets `QUAL.high.msaa = weakGpu(detectSync()) ? 0 : 4`, and `weakGpu` (`js/caps.js:94-96`) is `gpuTier() !== 'high'`. The Adreno string `ANGLE (Qualcomm, … Adreno(TM) X1-45 …)` never maps to high, so High is reachable only by a manual pick — and then MSAA is silently zeroed anyway. Separately, `high.dpr = 1.5` is dead on a 1080p screen because `max: 3.4e6` binds first (`sqrt(3.4e6/2073600) = 1.28`).
 *Fix:* make the tier mapping honest about this class of hardware, then decide what High should mean here. This is the single biggest quality lever available on the machine that was measured.
@@ -437,6 +449,19 @@ There is none. Dependencies are installed ad hoc with `npm install --no-save` pe
 
 **48 · Lint, format, typecheck, CI — L**
 No eslint/biome/prettier, no tsconfig/jsconfig, no `.editorconfig`, no `.github/`, no git hooks. Nothing type-checks ~1.29 MB of `js/` or the 80 test files. Given item 42 this is partly deliberate style — but it also means no editor can help and no check catches a typo in a 600-character line.
+
+*Attempted 2026-12-30, and the "catch a typo in a 600-character line" half was **measured and abandoned rather than shipped**.*
+
+A hand-rolled undefined-identifier gate was written and run over all 73 modules. It is not in the tree. Reported honestly, including the three bugs found in the checker itself, because the number is the finding:
+
+| version | names flagged across 73 files |
+|---|---|
+| first run | 1669 |
+| after fixing numeric literals read as identifiers (`0xffffff` → "xffffff", `1e9` → "e9") | 932 |
+| after fixing the stripper eating digits inside identifiers (`Float32Array` → "Float0rray") | 923 |
+| after adding unparenthesised arrow parameters (`v => …`) | 923 |
+
+The residue is not typos. The representative cases are ordinary parameters of nested arrow functions — `dz` in `js/creature.js`, `I` in `js/army.js` — in a codebase where `js/main.js` has 48 lines over 400 characters and 6 over 800. A regular expression cannot recover scope at that nesting density, so a gate built this way would either cry wolf 923 times or be tuned by special case until it happened to be quiet on today's code, which is worse. **This needs a real parser.** `eslint` with only `no-undef` would do it correctly; `devDependencies` already exist for the tests (item 46), so the step is small — but the first run would produce a triage list over 1.29 MB of deliberately dense code, and adopting a linter to a codebase whose style is a deliberate choice is the owner's decision, not a repair.
 
 **49 · Dangling import in `terrain-rays.mjs` — S**
 `tests/combat/terrain-rays.mjs:155` and `:277` import `./js/review-strike.js`, which does not exist; the test stubs it via `page.route`. Possibly intentional baseline capture, but nothing documents it and it is absent from the README's simulation list.
