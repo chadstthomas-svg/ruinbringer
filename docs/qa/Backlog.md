@@ -259,6 +259,18 @@ Even dropping only the **single** deepest mip on low 1093×614 `c3m2`: max Δ 65
 `js/surfaces.js:142` builds one `DataArrayTexture` of 18 layers × N² × RGBA. At `q.tex = 1024` that is **144 MB** before mipmaps, on a 16 GB machine where the iGPU shares system memory. `tex/` on disk is 17 MB of JPEG.
 *Fix:* 512 on Medium, or keep full resolution only for the layers nearest the camera.
 
+*Measured 2026-12-30 (`probe/texmem.mjs`), which confirms the number but corrects the description twice.* The call is `main.js:104` — `loadSurfaces(this.q.tex || 1024, …)` — and `QUAL` (`main.js:39-42`) sets `tex: 512` **only on `low`**. `medium` and `high` have **no `tex` key at all**, so both take the `|| 1024` fallback. Measured in Edge, `deviceMemory` 16, 18 layers, RGBA, mipmaps on, `TEXTURE_2D_ARRAY` format 1023:
+
+| preset | `q.tex` | `tC` + `tD` | with mipmaps | renderer textures |
+|---|---|---|---|---|
+| low | 512 | 36 MiB | 48 MiB | 34 |
+| medium | *absent → 1024* | **144 MiB** | **192 MiB** | 35 |
+| high | *absent → 1024* | **144 MiB** | **192 MiB** | 35 |
+
+So (a) there are **two** array textures, `tC` (sRGB colour) and `tD` (linear detail), each 72 MiB — the item's "**one** `DataArrayTexture` … is 144 MB" gets the total right and the count wrong; and (b) "at `q.tex = 1024`" reads like a setting but is the **default path for Medium and High**, 4× what Low allocates. The exposure is therefore wider than the item states, and the item's proposed fix — "512 on Medium" — is aimed at the right tier for a reason the item did not give. Mipmaps add a further ~48 MiB, so the real figure in play is closer to **192 MiB**.
+
+*Coverage gap found while measuring:* `tests/browser/session.mjs:9` defaults to `{quality='low'}`, where `q.tex` is 512. **No existing browser test exercises the 1024 path**, which is the one Medium and High actually take. Any change here needs a test that passes `quality:'medium'` explicitly.
+
 **34 · No rendered-frame p95 — M**
 The rendered-frame instruments emit median/p90/max only — `window.med` (`js/devtools.js:38`) and `window.perf` → `sample` (`js/devtools.js:75-76`, returning `{med, p90, max, over50}`). The only `p95` in the file is `window.soak`'s (`js/devtools.js:93`), and `soak` is explicitly *logic only* (`js/devtools.js:90`, rendering disabled), so it does not substitute. p95 is the number that actually describes hitches.
 *Fix:* emit it from `perf`/`med` alongside p90.
@@ -267,8 +279,12 @@ The rendered-frame instruments emit median/p90/max only — `window.med` (`js/de
 `tests/browser/frame-loop.mjs:48-50` asserts the resolution scaler's *arithmetic* — never a frame budget, draw-call count or render-target count. The numbers in `docs/hardware-notes.md` ("33.2 → 26 ms") were taken by hand and are not reproducible from any command.
 *Fix:* wire the existing `window.bench()`/`med()` into a browser test with a threshold. This is the cheapest real perf gate available.
 
+*Verified 2026-12-30.* The core claim holds: `frame-loop.mjs` gates shadow redraw counts (`:30-31`, `:50-52`) and the scaler's step sequence (`:56-70`), but asserts **no frame budget, no draw-call count and no render-target count**. Note it is broader than "only arithmetic" — it also covers the shadow gate and army casters — so the gap is specifically the absence of a *budget*, not of coverage generally.
+
 **36 · The measurement API itself is untested — M**
 All performance work depends on `perfRun`, `kinds`, `costs`, `worldTour`, `med`, `soak` in `js/devtools.js`. Nothing tests them, so a regression in the harness silently invalidates every before/after comparison the project makes.
+
+*Verified 2026-12-30, and stronger than stated.* Searching `tests/` for each name: `perfRun`, `kinds`, `worldTour`, `med` and `soak` appear in **no test file at all**. `bench` does appear twice, but neither is `window.bench()` — `prop-gate.mjs` means the park-bench *prop* (`benchGeo`), and `gpu-timer.mjs` means `benchmarkGpu` in `js/gpu.js`. So the entire `js/devtools.js` measurement surface — `run`, `gpu`, `bench`, `med`, `perf`, `soak`, `kinds`, `costs`, `perfRun`, `worldTour`, `shotMs` — has **zero** test coverage.
 
 **37 · Particle eviction can overwrite a live particle — S**
 `js/fx.js:47` `else i = (Math.random() * this.N) | 0;` picks a random slot when the pool is full, which can clobber a particle mid-flight.
@@ -284,6 +300,12 @@ All performance work depends on `perfRun`, `kinds`, `costs`, `worldTour`, `med`,
 
 **40 · Tell the player when a save is from a newer version — M**
 Companion to item 6: once the payload is preserved, say so rather than failing silently.
+
+*Verified 2026-12-30 — and the item's premise is out of date in a useful way.* The message **already exists and is correctly wired**; what is missing is *where it appears*. `campaign.js:71-73` defines `NEWER`, `newer()` and `newerNote` ('This save is from a newer version of the game. It is kept untouched. Update the game to continue your campaign.'). `campaign.js:184`, `:200` and `:335` each set `this.issue = newer(e) ? newerNote : …`, and `main.js:591-600` renders `camp.issue` into `#saveinfo`, unhiding it when non-empty. So this is **not** silent.
+
+The gap is placement and timing. `#saveinfo` (`index.html:97`) lives inside `<section id="ups" class="sheet" hidden>` — the **Upgrades screen**, hidden by default. And `main.js:53` builds `const camp = new Progress(browserCampaign())` at module load, whose constructor calls `this.refresh()` with `notify=false` (`campaign.js:176-186`), so `camp.issue` **is** set at boot but `onchange` is not invoked and nothing renders it. A player whose campaign was rejected because the save is from a newer build therefore sees a campaign that merely looks reset, and finds the explanation only if they happen to open Upgrades.
+
+*Fix, restated:* surface `camp.issue` on the title screen at boot, not only inside the hidden Upgrades sheet. The string, the detection and the preservation are already done — this is a placement change, much smaller than the item implies. Also outstanding from the same area: `campaign.js:157-158` still rethrows a `NEWER` error from the merge path (`further`), as noted under item 6.
 
 **41 · Scoped project: a WebGPU rendering path — L, preconditioned**
 Capability detection is done and correct (`js/caps.js`, `js/gpu.js`): `navigator.gpu` exists on this machine but `requestAdapter()` returns **null** under default Edge flags, and `navigator.ml` is absent — so neither WebGPU nor the NPU is reachable from a page, and the game correctly falls back to WebGL2.
