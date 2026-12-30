@@ -6,6 +6,27 @@ import { detectSync } from './caps.js';
 // Order matters: the index is the layer number used in the shaders.
 export const LAYERS = ['concrete', 'brick', 'limestone', 'panel', 'roof', 'paint', 'rust', 'asphalt', 'grass', 'rubble', 'sand', 'sandstone', 'scales', 'hide', 'chitin', 'soil', 'nat', 'rock'];
 const FIXED = 16; // the last two layers, nat and rock, are swapped to suit each world
+// Texels per layer of the two arrays. 1024 was 72 MiB per array across 18 layers (96 with the mip
+// chain), on a machine whose iGPU shares system RAM; 512 is 18 and 24. Measured 2026-12-30 in Edge
+// on the Adreno X1-45 (16 GB), seed 478, frozen cameras rendered through the game's own pipeline
+// against the arrays at 1024, every material rebound to the arrays under test. At Medium
+// (anisotropy 2, 1280x720): six gameplay camera angles differ by 0.07-0.11 levels out of 255 on
+// average (0.04-0.12 inside the ground, 0.04-0.11 inside the buildings); twelve fixed camera
+// positions by 0.01-0.37 on average, 0.14 with the detail array alone halved and 0.40 with both.
+// At High (anisotropy 4, 1920x1080 drawn into 2459x1383) the gameplay angles differ by 0.07-0.16.
+// Two controls: the same frozen frame rendered twice with identical arrays differs by 0.00-0.13
+// per view, and a frame rendered through the game loop itself (grain, dither, moving particles)
+// differs by about 2 between frames of the same state. So the sharpness 1024 adds is not visible
+// from where the camera is allowed to go.
+export const TEX_MAX = 512;
+// One budget for both arrays, level 0 only: TEX_MAX² x 4 bytes x 18 layers x 2. Mipmapped, the
+// driver holds 4/3 of it. Eighteen layers always exist: the last two start neutral until a world
+// names its nature and rock, and are then uploaded in place at the same size.
+export const TEX_BUDGET = 2 * TEX_MAX * TEX_MAX * 4 * LAYERS.length;
+// A missing or fractional size means the budget. More than TEX_MAX is capped; a caller that names
+// less gets less.
+const texSize = s => Math.max(2, Math.min(TEX_MAX, Math.round(s) || TEX_MAX));
+const anisSize = a => Math.max(0, Math.round(a) || 0);
 const L = Object.fromEntries(LAYERS.map((n, i) => [n, i]));
 export const LAYER_DEFS = LAYERS.map((n, i) => `#define S_${n.toUpperCase()} ${i}.`).join('\n');
 
@@ -35,10 +56,12 @@ function neutral(C, D, offset, bytes) {
     D[t]=D[t+1]=128; D[t+2]=D[t+3]=255;
   }
 }
-const blank = () => {
-  const C=new Uint8Array(4*LAYERS.length), D=new Uint8Array(C.length);
+// Neutral arrays of N texels per layer. N is 1 before the first load and between a context loss
+// and its rebuild, so a draw in that window binds a neutral texel rather than an untextured array.
+const blank = (N=1) => {
+  const bytes=4*N*N, C=new Uint8Array(bytes*LAYERS.length), D=new Uint8Array(C.length);
   neutral(C,D,0,C.length);
-  const textures=[C,D].map(d=>new THREE.DataArrayTexture(d,1,1,LAYERS.length));
+  const textures=[C,D].map(d=>new THREE.DataArrayTexture(d,N,N,LAYERS.length));
   textures[0].colorSpace=THREE.SRGBColorSpace;
   for (const t of textures) t.needsUpdate=true;
   return textures;
@@ -105,6 +128,39 @@ function pack(images,N,C,D,offset) {
   finally { a.close(); b.close(); }
 }
 
+// The anisotropy a caller asks for, on the resident arrays. three re-reads the flag on the next
+// upload and the texture unit applies it to every later draw, so no layer is fetched again.
+function setAnis(a) {
+  const want=anisOf(a);
+  if (U.tC.value.anisotropy===want&&U.tD.value.anisotropy===want) return;
+  for (const t of [U.tC.value,U.tD.value]) { t.anisotropy=want; t.needsUpdate=true; }
+}
+// A fresh size asks for fresh arrays. The CPU copy was dropped on upload (see arrayTexture), so
+// the layers on the GPU cannot be resampled up: every layer goes back to the missing set and the
+// next load repacks all eighteen from source, keeping the size, the anisotropy and the two nature
+// names. The arrays the shaders hold are replaced at once, so no frame draws with a texture whose
+// storage was disposed, and a load that is already running waits for this one (see
+// loadSurfaces). Returns false when the arrays already have the size; that is where a new
+// anisotropy alone lands, on the arrays already there.
+function resize(N,anis) {
+  const old=U.tC.value;
+  if (U.tD.value.image.width===N && old.image.width===N) {
+    if (anis!=null) setAnis(anis);
+    return false;
+  }
+  const anisNow=anis??old.anisotropy, nat=have.slice();
+  for (const t of [old,U.tD.value]) if (t!==color&&t!==detail) t.dispose();
+  const [c,d]=blank(N);
+  U.tC.value=c; U.tD.value=d;
+  have[0]=have[1]='';
+  for (let i=0;i<FIXED;i++) missing.add(i);
+  request={N,anis:anisNow,nat};
+  return true;
+}
+// The arrays a pending load builds. While it is pending the placeholders above are what the game
+// holds, and they must be told apart from loaded arrays of the same size.
+let request=null;
+
 // Reuse the original GPU arrays after three.js releases their CPU backing.
 // This is also the path used for switching a world's two natural surfaces.
 let renderer=null;
@@ -119,9 +175,13 @@ function upload(i,images,N) {
   }
   return C;
 }
+// The layers are copied into the arrays on the GPU, and three builds their mip chain in the same
+// copy (its array branch runs generateMipmap after the upload); the arrays' own generateMipmaps
+// flag only governs their first upload. A context without EXT_texture_filter_anisotropic samples
+// these layers without it, like the rest of the arrays.
 const have=['',''];
 export async function setNature(r,nat,rock) {
-  await loading;
+  await loading; // also the load a size change has just started: the slots are filled in its arrays
   renderer=r;
   const N=U.tC.value.image.width;
   if (N<2) return;
@@ -170,10 +230,18 @@ async function loadLeaf(retry) {
 const missing=new Set(Array.from({length:FIXED},(_,i)=>i));
 let loading=null;
 async function load(size,onStep,anis) {
-  const initial=U.tC.value===color, N=initial?size:U.tC.value.image.width;
-  const bytes=4*N*N;
-  const C=initial?new Uint8Array(bytes*LAYERS.length):U.tC.value.image.data;
-  const D=initial?new Uint8Array(C.length):U.tD.value.image.data;
+  // Three kinds of arrays meet here. The first load replaces the 1x1 placeholders. A size change
+  // (see resize) put neutral arrays of the new size in their place and left a request behind. And
+  // a request that nothing has packed yet, because the load carrying it is this one: the arrays
+  // are then placeholders again, which happens when a caller asked for a new size before the first
+  // load had finished. The first two are packed whole, on the CPU, and swapped in once.
+  const fresh=U.tC.value===color, initial=fresh||!!request, N=initial?size:U.tC.value.image.width;
+  const nat=request?request.nat:null;
+  if (request) anis=request.anis;
+  request=null;
+  const bytes=4*N*N, whole=initial&&(fresh||U.tC.value.image.data===null);
+  const C=whole?new Uint8Array(bytes*LAYERS.length):U.tC.value.image.data;
+  const D=whole?new Uint8Array(C.length):U.tD.value.image.data;
   const leaves=loadLeaf(!initial);
   const files=[...missing].map(i=>[i,pair(i,LAYERS[i])]);
   let k=0;
@@ -192,21 +260,32 @@ async function load(size,onStep,anis) {
   }
   if (initial) {
     neutral(C,D,FIXED*bytes,2*bytes);
+    const oldC=U.tC.value, oldD=U.tD.value, anisUsed=anis;
     U.tC.value=arrayTexture(C,N,THREE.SRGBColorSpace,anis);
     U.tD.value=arrayTexture(D,N,THREE.NoColorSpace,anis);
-    color.dispose(); detail.dispose();
+    oldC.dispose(); oldD.dispose();
+    // The nature slots the old arrays held go into the new ones, neutral where there was none.
+    // Their names are put back as held first, so that the next world load does not take them for
+    // missing and leaves them blank; setNature then fetches whatever still differs from that.
+    if (nat) {
+      have[0]=nat[0]||''; have[1]=nat[1]||'';
+      if (renderer) await setNature(renderer,nat[0]||'grass',nat[1]||'rock');
+    }
+    return anisUsed;
   }
+  if (initial) setAnis(anis); // the layers went straight into neutral arrays already on the GPU
   await leaves;
 }
 // A GPU context restore throws the arrays away: their CPU copy was dropped on
 // upload (see arrayTexture) and loadSurfaces would no-op on the caches below.
 // Rebuild every layer from source instead, keeping the two nature slots.
 export async function reloadSurfaces() {
-  const N = U.tC.value.image.width;
+  const N = Math.max(U.tC.value.image.width, U.tD.value.image.width);
   if (N < 2) return;
   loading = null; // a load marker from before the loss no longer describes anything
+  request = null; // ...and neither does a size change that was waiting on it
   const nature = have.slice(); have[0] = have[1] = '';
-  const bytes = 4 * N * N, anis = U.tC.value.anisotropy;
+  const bytes = 4 * N * N, anis = U.tC.value.anisotropy || U.tD.value.anisotropy;
   const C = new Uint8Array(bytes * LAYERS.length), D = new Uint8Array(C.length);
   neutral(C, D, 0, C.length);
   for (let i = 0; i < LAYERS.length; i++) {
@@ -240,10 +319,39 @@ function watchRestore() {
     reloadSurfaces().catch(e => console.warn('Surface reload failed', e));
   });
 }
-export function loadSurfaces(size,onStep,anis=4) {
+// The anisotropy the preset asks for, on the resident arrays. three re-reads the flag on the next
+// upload and the texture unit applies it to every later draw, so no layer is fetched again.
+// size is capped at TEX_MAX. A caller that names anis -- the game does, with this.q.anis at
+// js/main.js:111 -- also updates the resident arrays through setAnis, because three re-reads the
+// flag on the next upload. A caller that does not name it must leave the arrays alone: the bare
+// loadSurfaces(512) is how tests and callers retry a missing layer, and applying a default there
+// would re-upload both arrays and replace their WebGL handles. tests/browser/surfaces.mjs reads
+// those handles back to prove nothing was reallocated, so that default turned it red. A fresh
+// load still uses 4 when no anis is named, as it always did. An anisotropy this context cannot
+// apply is never stored (see anisOf). Called again while a load runs, it waits for that load and
+// then looks again, so a size asked for mid-load is honoured and never dropped.
+export function loadSurfaces(size,onStep,anis) {
   watchRestore();
-  if (loading) return loading;
-  if (!missing.size && U.tLeaf.value!==leaf) return Promise.resolve();
-  loading=load(size,onStep,anis).finally(()=>{loading=null});
-  return loading;
+  const named=anis!=null;
+  if (loading) return loading.catch(()=>{}).then(()=>loadSurfaces(size,onStep,anis));
+  const run=async()=>{
+    if (!missing.size && !request && U.tLeaf.value!==leaf) {
+      // Loaded already. A caller that names a size or an anisotropy (the game names both on every
+      // world load: this.q.tex||1024 and this.q.anis) changes the arrays only where they differ,
+      // and the size is capped at TEX_MAX like the first load's.
+      if (named || size!=null) resize(texSize(size),named?anisSize(anis):null);
+      return;
+    }
+    // Layers are missing, and a retry must not change what is in place: the bare loadSurfaces(512)
+    // that tests and callers use only fetches what failed. So the size is the arrays' own unless
+    // this is the first load, and the anisotropy is the named one, else the arrays', else the 4 a
+    // first load has always had.
+    const first=U.tC.value===color, N=first?texSize(size):U.tC.value.image.width;
+    const a=named?anisSize(anis):first?4:U.tC.value.anisotropy;
+    await load(N,onStep,a);
+  };
+  const q=loading=run();
+  const done=()=>{ if (loading===q) loading=null; };
+  q.then(done,done);
+  return q;
 }

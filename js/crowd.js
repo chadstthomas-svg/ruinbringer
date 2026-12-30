@@ -133,13 +133,18 @@ export class Sight {
   // Measured 2026-12-30 over 300 frames of a walking chase camera (seed 370000000, 111
   // buildings, 156 volumes, 12 herds): this fires on 117 frames, 39%, and costs 0.26 ms a
   // frame in total -- 0.038 ms of it this call plus the 0.17 ms herd re-cull its `true` return
-  // triggers at destruct.js:87. Do not "optimise" the thresholds upward to cut that down. The
-  // rebakes are not redundant: 116 of the 117 produced a skyline different from the one already
-  // in this.sky, and that is structural rather than incidental -- skyline() opens with
-  // `{x: cx, ...} = this` and this.x/y/z was just set from cam.position, so the array is held in
-  // camera-relative coordinates (x0 = v.x - v.W / 2 - cx). A camera move does not merely make the
-  // array stale, it leaves it expressed in the previous frame's origin, so hides() would answer
-  // from the wrong place. The 2.2 / .99985 pair is therefore correct as it stands.
+  // triggers at destruct.js:87. Frequency is frame-rate dependent: 43-63% at 60 fps, 77-96% at
+  // 30 fps, 80% under a 2.5 shake with no translation, and 0.18-0.24 ms/frame on a 972-building
+  // scene. Do not "optimise" the thresholds upward to cut that down. The rebakes are not
+  // redundant: 116 of the 117 produced a skyline different from the one already in this.sky, and
+  // that is structural rather than incidental -- skyline() opens with `{x: cx, ...} = this` and
+  // this.x/y/z was just set from cam.position, so the array is held in camera-relative coordinates
+  // (x0 = v.x - v.W / 2 - cx) and the trigger watches exactly what the data is expressed relative
+  // to. Note that hides() reads this.x/y/z, not the live camera, so a bake that is behind the
+  // camera is displaced rather than inconsistent -- but displacement is itself visible: baking
+  // 9 m behind the true pose changed 6 of 12 test views, max 169/255, a tree disappearing. Also
+  // note .99985 is 1.98 degrees, not 0.6, so "raise it to 2 degrees" would change nothing. The
+  // 2.2 / .99985 pair is correct as it stands. Backlog item 30.
   look(cam, P) {
     this.age++; const moved = this.p.distanceToSquared(cam.position) > 2.2 || Math.abs(this.q.dot(cam.quaternion)) < .99985 || this.fov !== cam.fov || this.asp !== cam.aspect, fell = this.dead !== this.W.dead && this.age > 5; if (!moved && !fell) return false;
     this.p.copy(cam.position); this.q.copy(cam.quaternion); this.fov = cam.fov; this.asp = cam.aspect; this.dead = this.W.dead; this.age = 0; this.x = cam.position.x; this.y = cam.position.y; this.z = cam.position.z; this.F.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, _m.copy(cam.matrixWorld).invert()));
