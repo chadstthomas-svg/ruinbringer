@@ -103,6 +103,7 @@ Simulation, no browser:
 node tests/syntax.mjs .             # every module and test parses, and every relative import resolves
 node tests/lib/extract.mjs .        # the source extractor finds real definitions and never a call site
 node tests/devtools-stats.mjs .     # the frame-time reporters declare med/p90/p95/max and compute them correctly
+node tests/devtools-globals.mjs .   # no console instrument in devtools.js is assigned twice, so none is unreachable
 node tests/seed-roundtrip.mjs .     # one seed range: store -> world code -> parse -> same value
 node tests/fx-order.mjs .           # the particle hot loop keeps its depth order and reuses its buffers
 node tests/warm-hold.mjs .          # warmHeld keeps at most one material per form program cache key

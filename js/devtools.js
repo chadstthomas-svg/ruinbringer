@@ -15,7 +15,13 @@ export function views(list) {
 }
 import('./util.js').then(m => { window.__U = m.U; }); window.views = views;
 // Start a scene and frame four close-ups: a car, a tree, the titan, the street.
-window.tour = async (body, scene, hit) => {
+// This was named `window.tour`, and so was a second, unrelated instrument further down this
+// file ("One frame of every scenario as played, plus random worlds, in a grid"). Both are
+// top-level statements, so the second assignment always won and this one could never be
+// called by anyone. Renamed rather than deleted, because it does something the other does
+// not. window.tour still means exactly what it has always returned. tests/devtools-globals.mjs
+// now fails if any instrument in this file is assigned twice.
+window.closeups = async (body, scene, hit) => {
   while (document.getElementById('load').hidden === false) await new Promise(r => setTimeout(r, 100)); setup(); await go(body, scene); run(1);
   const G = window.__game, W = G.world, V = G.player.pos.clone(), h = G.player.plan.h * (G.player.group ? 1 : 1), near = (k, n) => { const l = W.props.filter(p => p.name === k).sort((a, b) => Math.hypot(a.x - V.x, a.z - V.z) - Math.hypot(b.x - V.x, b.z - V.z)); return l[Math.min(n, l.length - 1)]; };
   if (hit) { const b = [[V.x - 55, 30, V.z + 40], [V.x + 50, 34, V.z + 50], [V.x + 5, 10, V.z + 95]]; for (const p of b) { V.set(...p); W.damage(V.clone(), 20, 400); W.crater(p[0], p[2], 22, 5); } V.copy(G.player.pos); run(5); }
