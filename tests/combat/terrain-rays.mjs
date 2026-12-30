@@ -145,8 +145,30 @@ console.log('PASS flared panels, wider bounds across spatial buckets and thin cl
 
 // Swap only the old narrow phase into the current game, leaving every
 // building, camera, voxel, spatial bucket and attempted ray identical.
-const baseline=execFileSync('git',['show','c99feada4a8e701fd2e724b8c0a0d0cb7ad0eca2:js/strike.js'],
-  {cwd:new URL('../../',import.meta.url),encoding:'utf8'});
+//
+// The import of ./js/review-strike.js further down is NOT dangling: the file
+// deliberately does not exist on disk. It is served by page.route below with the
+// historical js/strike.js fetched from the pinned commit, which is how the old
+// narrow phase is swapped in. A previous review recorded this as a dangling
+// import; it is an intentional substitution, and the test passes.
+const REVIEW_COMMIT='c99feada4a8e701fd2e724b8c0a0d0cb7ad0eca2';
+let baseline;
+try {
+  baseline=execFileSync('git',['show',REVIEW_COMMIT+':js/strike.js'],
+    {cwd:new URL('../../',import.meta.url),encoding:'utf8',stdio:['ignore','pipe','pipe']});
+} catch (e) {
+  // A shallow clone, a re-written history or a tarball export will not have this
+  // commit. This test cannot verify anything without it, so it must not report
+  // success -- a gate that passes without executing is worse than one that fails.
+  // Exit 3 means "precondition missing"; tests/run.mjs reports that as skipped
+  // with this reason, and counts it as neither passed nor failed.
+  console.error('SKIP terrain-rays.mjs: the review commit '+REVIEW_COMMIT.slice(0,7)+' is not in this clone.');
+  console.error('This test compares the current ray narrow phase against the historical one, so it needs');
+  console.error('a full Git clone containing that commit. Run `git fetch --unshallow` or use a complete clone.');
+  console.error('git said: '+String(e.stderr||e.message||'').trim().split('\n')[0]);
+  process.exit(3);
+}
+assert.ok(baseline && baseline.length>1000,'the historical js/strike.js must be readable from '+REVIEW_COMMIT.slice(0,7));
 const results=[];
 await session(async page=>{
   await page.evaluate(async()=>{
