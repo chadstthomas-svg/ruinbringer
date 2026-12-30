@@ -29,7 +29,21 @@ Nothing here is a confirmed defect unless it says so. Items were verified by rea
 | 10, 11 | Open — the run's own gates |
 | 12 | Open — needs a human or a second host |
 
-Tier 2 is in progress. Items 13–28 were dispatched on 2026-12-30 against `7f0add3`.
+**Tier 2, worked 2026-12-30 against `7f0add3`:**
+
+| Item | State |
+|---|---|
+| 13 · particle hot loop | **Done** — comparator and index buffer reused, no per-frame array or closure; `tests/fx-order.mjs` proves instance-attribute order bit-exact against a verbatim pre-change loop, mutation-checked |
+| 14 · "no dead zone" | **Closed — item was wrong, nothing landed.** See the item and item 51 |
+| 15 · shadow wrapper allocation | **Done** — `on` hoisted to `this.shOn` (`main.js:75`); `tests/main/frame-loop-gates.mjs` |
+| 16, 17 · herd `sqrt` and draw distance | **Done** — `SC` cache stores the three matrix components *and* the length, so staleness from direct `instanceMatrix.array` writes is **detected**, not assumed; trees keep 1000, non-leaf props cut to 500. `tests/destruction/herd-cull.mjs` |
+| 18, 20 · dead exports, README table | **Done** — `sizeAt` and `BOSS` removed after a repo-wide importer check; README now documents **73 of 73** modules |
+| 19 · dead GPU-timer plumbing | **Half done** — `this.gpuT` and `this.fc` deleted. `benchmarkGpu`/`initGpuTimer` kept, as instructed: `tests/browser/gpu-timer.mjs` is their only caller and "wire it or delete it" remains an open decision for the owner |
+| 21–23 · phone label, touch target, pad layout | **In progress** |
+| 24–27 · fonts, anisotropy, PMREM, bloom | **In progress** |
+| 28 · lighting warning assertion | **Done** — `tests/browser/lighting.mjs` now fails on an unapplied patch, proven by a negative run in which Three's `getPointLightInfo` was renamed in a scratch copy: all 8 scenes still rendered with no shader errors and pixel counts within 1–3 of ~71,000, and this assertion was the only failure. See item 52 for what it still does not cover |
+
+**New items 51 and 52** were added below in Tier 5.
 
 ---
 
@@ -95,9 +109,20 @@ All **S**. High value per minute; every line verified against source at `efc9257
 
 **Batch B · `main.js` frame loop**
 
-**14 · Adaptive resolution has no dead zone — S**
-`js/main.js:418-423` steps at most every 500 ms with `.7` / `.86` multipliers. Around 27 ms it oscillates between down and up steps forever, and a full 1.0 → 0.5 descent takes ~3.5 s of visibly wrong resolution.
-*Fix:* step down only above 33 ms, up only below 15 ms; allow a larger first cut when `ft > 60`.
+**14 · Adaptive resolution has no dead zone — NOT A DEFECT, CLOSED**
+~~`js/main.js:418-423` steps at most every 500 ms with `.7` / `.86` multipliers. Around 27 ms it oscillates between down and up steps forever, and a full 1.0 → 0.5 descent takes ~3.5 s of visibly wrong resolution.~~
+
+**This item was wrong and is closed.** The shipped `stepRes` ladder is:
+
+```js
+if (this.ft > 50) this.res = Math.max(.5, this.res * .7);
+else if (this.ft > 27) this.res = Math.max(.5, this.res * .86);
+else if (this.ft < 17.5 && this.res < 1) this.res = Math.min(1, this.res * 1.1);
+```
+
+Evaluated directly, resolution is **unchanged** for every `ft` in `[17.5, 27]` — there is a dead zone, it is intentional, and the comment above `stepRes` documents it. The hysteresis band is what *prevents* the oscillation claimed here. The "~3.5 s descent" half is stale too: the 71-frame gate it describes was already replaced by the 500 ms gate, and `tests/browser/frame-loop.mjs` now asserts a 700 ms first step.
+
+Applying the thresholds this item specified (`down >33, up <15`) was simulated against the shipped ladder and would have: broken `tests/browser/buffers.mjs:35` (on the rAF fallback `ft` converges to exactly 15, and `15 < 15` is false, so resolution sticks at 0.5), broken `frame-loop.mjs:78`, and made the descent **slower** (2040 → ~3120 ms at 60 ms frames). It was not landed. The real defect in this area is item 51.
 
 **15 · Shadow wrapper allocates per pass — S**
 `js/main.js:73` creates `const on = []` and a fresh arrow inside `sm.render` on every invocation, and runs `f.body.shade(true/false)` twice per pass.
@@ -245,6 +270,27 @@ No eslint/biome/prettier, no tsconfig/jsconfig, no `.editorconfig`, no `.github/
 **50 · Test coverage: 44 of 73 modules have no test reference — L**
 Only 27 modules are named anywhere in `tests/`. Hot and critical paths with nothing: `crowd.js` (the entire culling and LOD system — nothing asserts `Sight.hides` rejects correctly or that `Herd.cull` repacks instances in order), `render.js` (the whole post chain — no test asserts pass count, RT count, or that `size()` disposes), `fx.js` (particle pool), `army.js`, `worldgen.js`, `sky.js`, `saves.js`, `options.js`, `flight.js`, `duel.js`, `rival.js`, `worlds.js`, `pressure.js`, `collapse.js`, `vehicles.js`.
 *Start with item 28* — one assertion, and it guards the only silent-failure path in the set.
+
+---
+
+## Tier 5 · Found while working the tiers above
+
+New, correctly-scoped items that replaced misdiagnosed ones. Verified 2026-12-30 by simulation against the shipped ladder; the arithmetic below was re-checked independently.
+
+**51 · The resolution controller limit-cycles on the no-timer path — M**
+Found while disproving item 14. On the path where the GPU timer is absent, `ft` is the rAF delta — and a 60 Hz display can only report `16.67 ms` or `33.33 ms`. **The dead zone `[17.5, 27]` sits strictly between those two quanta**, so the frame time can never *rest* inside it; it converges to one quantum or the other and the controller never settles. Re-checked directly: no multiple of `16.67` lands in `[17.5, 27]`.
+
+Two further findings, both measured by driving the shipped ladder verbatim:
+
+- **The `1.1` up / `.86` down mismatch is a causal aggravator.** An up-then-down cycle multiplies resolution by `1.1 × .86 = 0.946`. With feedback closed, that converts a neutral oscillation into a downward drift that reaches and **holds the `0.5` floor**: 1.0 → 0.5 in **26 s**, never recovering in 600 s, 596 direction reversals and 772 `resize()` calls (~1.3/s). With `up = 1/.86 = 1.1628` the same trace **never reaches 0.5 in 600 s** — a clean 2-cycle. On a forced square-wave trace the floor is reached at **20.2 s**.
+- **The quantisation, not the multipliers, is the root cause.** Causal control: identical feedback, multipliers and EMA, with `raw` simply not quantised → **settled, 0 reversals, `res` parked at 0.86, 99.7% of frames inside `[17.5,27]`**. With the timer present → **also settled, 0 reversals**.
+
+**Blast radius is bounded:** this machine *has* the disjoint timer (`gpu-timer` run reports `direct:"function"`; live `ft` median 12.16 ms, `res` pinned at 1.0, 0 reversals in play), so the cycle is confined to the rAF-delta fallback. It will hit players on browsers without `EXT_disjoint_timer_query_webgl2`, which is most Safari and some Firefox builds — and item 31's render-target reallocation on every `resize()` makes each reversal a hitch, so the two compound.
+*Fix, in preference order:* make the up multiplier the exact inverse of the down one (`1/.86`) so cycles are neutral; then widen the dead zone to cover the vsync quanta, or detect quantised `ft` and hold. **Note the counter-intuitive result:** widening the dead zone alone does not fix it — the threshold must either straddle a quantum or the quantisation must be detected.
+
+**52 · `lighting.js` has two more silent-failure patches — S**
+Item 28's assertion (landed) catches the `console.warn` from the three `swap()` patches at `js/lighting.js:6,8,14`. But `:10` and `:12` are inline `if (i > 0 && j > i) …` blocks, not `swap()` calls — they emit **no warning at all** when they do not apply. So the assertion guards 3 of the 5 patches. Separately, it matches the literal message text `Lighting shortcut not applied`, so rewording that string would silently disarm it again.
+*Fix:* have `swap()` and the two inline blocks share one failure signal, and assert on the patched chunk content in-page rather than on the message text.
 
 ---
 
