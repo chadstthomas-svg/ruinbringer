@@ -11,6 +11,28 @@ Nothing here is a confirmed defect unless it says so. Items were verified by rea
 
 ---
 
+## Status
+
+**Updated 2026-12-30.** **Tier 1 items 1–9 are closed** in `7f0add3`, each verified by a test that fails without the fix. Items 10 and 11 are the run's own remaining gates; item 12 needs a person or a second machine.
+
+| Item | State |
+|---|---|
+| 1 · hurt vignette gate | **Done** — `uHurt` now rides the `soften` gate (`main.js:322`); `tests/main/gates.mjs` |
+| 2 · shadow caster set | **Done** — army, debris, bodies and props now in the snapshot; `tests/browser/frame-loop.mjs`, `tests/browser/campaign.mjs` |
+| 3 · `warmHeld` bound | **Mechanism done, measurement still open** — keyed by program (`creature.js:113`), `tests/warm-hold.mjs` fails at `30 !== 6` without it. The **+163 MB heap delta was not re-measured**, so the prime-suspect claim above is still unproven |
+| 4 · path containment | **Done** — separator boundary plus NUL rejection; `tests/serve.mjs` |
+| 5 · seed range | **Done** — one range, `[0, 0x7fffffff)`; `tests/seed-roundtrip.mjs` |
+| 6 · future-version saves | **Done** — kept, reported via `issue`, never merged down; `tests/saves/progress.mjs` |
+| 7 · quota fallback | **Done** — memory fallback, `QuotaExceededError` warned once, private mode silent; `tests/main/gates.mjs` |
+| 8 · hide/show | **Done** — suspends audio, resumes only the pause it took; `tests/main/gates.mjs` |
+| 9 · `watch()` binding | **Done** — scope captured in a named `store`; `tests/saves/watch.mjs`. *The original mechanism wording in item 9 was imprecise — corrected below* |
+| 10, 11 | Open — the run's own gates |
+| 12 | Open — needs a human or a second host |
+
+Tier 2 is in progress. Items 13–28 were dispatched on 2026-12-30 against `7f0add3`.
+
+---
+
 ## Tier 1 · Blockers
 
 Correctness, data loss, safety, accessibility, plus the report's own stated gate. Nothing in Tier 2 or 3 matters until these are closed.
@@ -47,7 +69,7 @@ Correctness, data loss, safety, accessibility, plus the report's own stated gate
 *Fix:* suspend audio on hide and resume on show only if we paused ourselves — the same pattern `onLost`/`onRestored` already uses for context loss.
 
 **9 · `this` inside an arrow in `saves.js` `watch()` — S**
-`js/saves.js:83` `this.atomic(fn).catch(...)` sits inside the `refresh` arrow, so `this` is the enclosing `scope()` rather than the object. It works only because `atomic` happens to be reachable there — one refactor from a `TypeError`.
+`js/saves.js:83` `this.atomic(fn).catch(...)` sits inside the `refresh` arrow. *Correction:* `this` there is the **receiver of the `watch` call** — which today is the store object, via `campaign.js:173` `local.watch?.(...)` — **not** `scope()`'s `this` (which is `undefined` in a module, so the original wording described a different failure than the real one). The real hazard is a **destructured or unbound call**: `const {watch} = store; watch(fn)` makes `this` `undefined` and line 83 throws `TypeError: Cannot read properties of undefined (reading 'atomic')`. Still one refactor from a crash, and the fix below is the right one.
 *Fix:* object-literal method, or capture the scope in a named const.
 
 **10 · Counter-run the F9 tests against reverted code — M**
