@@ -326,7 +326,7 @@ Capability detection is done and correct (`js/caps.js`, `js/gpu.js`): `navigator
 
 *Verified 2026-12-30.* All three splices exist exactly as described — `js/combat.js:288` `Object.assign(Fighter.prototype, Brawl)`, `js/destruct.js:766` `Object.assign(World.prototype, Strike)`, `js/main.js:437` `Object.assign(Game.prototype, Combat)` — and there is **no `@typedef`, `@interface` or `@contract` annotation anywhere in `js/`**. Confirmed: no declared interface.
 
-**44 · Replace source-slicing tests — M**
+**44 · Replace source-slicing tests — M — DONE 2026-12-30 (`e813d59`)**
 `tests/combat/melee-gate.mjs:198-199` does `main.indexOf('  input(dt) {')` … `new Function` over the slice. Any reindent or rename breaks it — and breaks it *silently*, by testing nothing. `duel-gate` has the same shape. The old handoff warns about this directly: "Do not infer success from a test that no longer executes."
 
 *Verified 2026-12-30, with one addition the item missed.* Three tests slice source text rather than importing a module:
@@ -334,6 +334,22 @@ Capability detection is done and correct (`js/caps.js`, `js/gpu.js`): `navigator
 - `tests/combat/melee-gate.mjs:198-201` — `main.indexOf('  input(dt) {')` … `new Function` over the slice. Confirmed verbatim.
 - `tests/main/gates.mjs:29,41` — `main.indexOf('shadowMove()')` to `main.indexOf('// Reset the portrait lens')`, then `new Function`. **Not named in the item, and the more fragile of the two**: it depends on a *comment* as its end marker, and it slices `shadowMove()` — a function that changed in this very branch's first wave.
 - `tests/combat/duel-gate.mjs:32` — slices `creature.js` at `constructor(key, tint) {` via `indexOf`, but does not build a `new Function` from it, so it is a milder case than the item implies.
+
+*The "silently" claim was then measured, and it is half wrong and half worse than stated.* Five breaks were applied to a full copy of the checkout one at a time:
+
+| break | gate | exit | |
+|---|---|---|---|
+| rename `input(dt)` | melee-gate | 1 | loud, `AssertionError` |
+| reindent `input(dt)` two spaces to six | melee-gate | **0** | **silent false-pass on a wrong slice** |
+| rename `shadowMove()` definition only | main/gates | **0** | **silent false-pass** |
+| reword `// Reset the portrait lens` | main/gates | 1 | loud, `shadowMove missing` |
+| rename `store = { get(k, d)` | main/gates | 1 | loud, `store definition missing` |
+
+So the anchor assertions did exist and three of four breaks were loud — the item's "breaks it silently" is wrong as a general statement. But two breaks really were silent, for two distinct reasons. `indexOf('  input(dt) {')` still matches *inside* `'      input(dt) {'`, so a reindent moved the slice while the assertion still held. And `indexOf('shadowMove()')` matched the `this.shadowMove()` **call** on line 327 rather than the **definition** on line 351, so renaming the definition changed nothing the gate could see and it never examined the method at all.
+
+Fixed with `tests/lib/extract.mjs`, which finds a method by name, requires the definition to start its own line with an opening brace so a call cannot be mistaken for one, tolerates any indentation, accepts `async`/`static`/`get`/`set`, and locates the closing brace by counting braces while skipping strings and comments. It is self-testing when run directly, so the runner treats it as a real gate rather than an untested helper. Both gates now use it, and `main/gates.mjs` uses `lineWith()` for the store and `visibilitychange` lookups.
+
+Re-measured after the fix: both silent false-passes are gone — renaming `shadowMove` now fails with `no definition of shadowMove` — and the two cases that still exit 0 were checked by comparing the extracted text rather than the exit code: reindenting `input` extracts a byte-identical 2327-character body, and rewording the portrait comment extracts a byte-identical 1020-character body, so both now pass because they genuinely examined the real method. Rewording an unrelated comment used to break this gate; it no longer can. `duel-gate.mjs:32` was left alone deliberately — it slices without building a function from the text, so it cannot produce this failure mode.
 
 **45 · Move `devtools.js` out of `js/` — S**
 112 KB / 436 lines, 8.7% of all JavaScript bytes, never shipped (`index.html:144` imports only `main.js`) — but it writes globals (`window.tour`, `bench`, `med`, `go`, `run`, `gpu`) that will eventually collide with something. → `tests/devtools.js`.
