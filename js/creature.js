@@ -85,9 +85,10 @@ function shadowSkin(key, grow, wing) {
 // draw, which froze the game mid-growth. Warm them in idle time instead, once
 // loading has placed every fighter's lamp light in the scene, so setForm only
 // acquires programs already linked. compile() reads object.material only, so
-// the depth material is swapped in for a second pass, and the materials are
-// held afterwards: disposing one releases its program from the cache.
-const warmHeld = [];
+// the depth material is swapped in for a second pass, and one material per
+// program cache key is held afterwards: disposing one releases its program
+// from the cache, and each spawn builds fresh materials for the same keys.
+export const warmHeld = [];
 function warmForms(body, tries) {
   const G = globalThis.__game;
   if (!G || G.loading) { // The lamps and the rival arrive with the load.
@@ -109,7 +110,7 @@ function warmForms(body, tries) {
   G.renderer.compile(sc, G.camera, G.scene);
   for (const e of sc.children) e.material = e.customDepthMaterial;
   G.renderer.compile(sc, G.camera, G.scene);
-  warmHeld.push(...skin, ...sc.children.map(e => e.material));
+  for (const m of [...skin, ...sc.children.map(e => e.material)]) if (!warmHeld.some(h => h.customProgramCacheKey() === m.customProgramCacheKey())) warmHeld.push(m);
 }
 const warmIdle = body => typeof requestIdleCallback === 'function'
   ? requestIdleCallback(() => warmForms(body, 0), { timeout: 2000 })

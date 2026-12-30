@@ -43,7 +43,7 @@ export function browserCampaign() {
   function scope(owner = null) {
     const key = owner ? 'ruin.camp.user.' + owner.length + '-' + encodeURIComponent(owner) : 'ruin.camp';
     let active;
-    return {
+    const store = {
       owner, temporary, scope,
       // localStorage is a synchronous startup mirror. A second renderer
       // can observe a stale mirror even inside a Web Lock, so use the
@@ -80,13 +80,14 @@ export function browserCampaign() {
         const refresh = event=>{
           if (event?.key && event.key!==key) return;
           if (temporary) return;
-          this.atomic(fn).catch(()=>fn());
+          store.atomic(fn).catch(()=>fn());
         };
         window.addEventListener('storage',refresh);
         refresh();
         return ()=>window.removeEventListener('storage',refresh);
       }
     };
+    return store;
   }
   return scope();
 }

@@ -86,6 +86,43 @@ await test(10,'Corrupt and unsupported saves are preserved on read or mutation',
   }
 });
 
+await test(6,'A save from a newer version is kept, reported and never merged down',async()=>{
+  const future = {...legacy,v:3,extra:{kept:true}};
+  const local = store(future), a = new Progress(local);
+  assert.match(a.issue,/newer version/i);
+  assert.equal(win(a),null);
+  assert.match(a.issue,/newer version/i);
+  assert.deepEqual(local.get(),future);
+  const remote = store(legacy);
+  await a.join(remote);
+  assert.match(a.issue,/newer version/i);
+  assert.deepEqual(remote.get(),legacy);
+  assert.deepEqual(local.get(),future);
+  const other = store(legacy), b = new Progress(other), futureRemote = store(future);
+  await b.join(futureRemote);
+  assert.match(b.issue,/newer version/i);
+  assert.deepEqual(other.get(),legacy);
+  assert.deepEqual(futureRemote.get(),future);
+  assert.throws(()=>further(future,a.s),/newer version/i);
+  assert.throws(()=>further(a.s,future),/newer version/i);
+});
+
+await test(6,'A v1 save still migrates to v2 on write and keeps the original',()=>{
+  const local = store(legacy), a = new Progress(local);
+  assert.equal(win(a),40);
+  const saved = local.get();
+  assert.equal(saved.v,2);
+  assert.equal(saved.base,115);
+  assert.equal(saved.earn,155);
+  assert.equal(saved.pts,155);
+  assert.deepEqual(saved.done,{c1m1:{rank:'B',score:1000}});
+  assert.deepEqual(local.backups[0],[legacy,null]);
+  assert.deepEqual(new Progress(store(saved)).s,saved);
+  const plain = store(fresh()), b = new Progress(plain);
+  assert.equal(win(b),115);
+  assert.equal(plain.backups.length,0);
+});
+
 await test(9,'A zero-earnings reset replaces the old remote copy on delayed join',async()=>{
   const local = store(legacy), remote = store(legacy), a = new Progress(local);
   a.restart();

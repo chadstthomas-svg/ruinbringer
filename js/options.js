@@ -21,7 +21,7 @@ export function settings(raw, scores, {roster,quality,scenes,missions,cities,new
     body:pick('body',Object.keys(roster),'titan'), quality:pick('quality',Object.keys(quality),gpuTier(detectSync())),
     scene:pick('scene',free,'random'), place:pick('place',places,'city'), mode:pick('mode',['free','camp'],'camp'),
     mission:pick('mission',campaign,''), diff:[0,1,2].includes(diff) ? diff : 1,
-    seed:Number.isInteger(seed) && seed>=0 && seed<=0xffffffff ? seed : newSeed(),
+    seed:Number.isInteger(seed) && seed>=0 && seed<0x7fffffff ? seed : newSeed(),
     vol:slider('vol',0,1,.8), mus:slider('mus',0,1,.7), sens:slider('sens',.3,2.5,1)
   };
   opt.replay=src.replay===opt.mission ? opt.mission : '';

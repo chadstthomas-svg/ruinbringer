@@ -30,6 +30,27 @@ await session(async page=>{
   assert(still<=8, 'a still scene redrew the shadow map '+still+' times a second: the gate is not on movement');
   assert(turn.passes>=10, 'a turning camera did not open the shadow gate: '+JSON.stringify({still,turn}));
 
+  // A caster that is not a fighter: the machines cast (js/army.js:28, rotors
+  // excepted) and a tank's shadow has to follow it with the camera and the
+  // player standing still. The army is off in this scene, so hand one slot on
+  // the mesh and drive its instance. The chase camera is still springing back
+  // from the turn above, so let it settle before counting.
+  await page.waitForTimeout(2000);
+  const caster=await page.evaluate(async()=>{
+    const G=window.__game, m=G.army.meshes.tank, a=m.instanceMatrix.array, P=G.player.pos;
+    const at=(dx,dz)=>{const x=P.x+dx,z=P.z+dz;a.set([1,0,0,0,0,1,0,0,0,0,1,0,x,G.world.height(x,z),z,1],0);m.instanceMatrix.needsUpdate=true;};
+    const wait=ms=>new Promise(r=>setTimeout(r,ms));
+    const drive=async ms=>{let n=0;const t0=performance.now();while(performance.now()-t0<ms){n++;at(n%2?40:0,0);await new Promise(r=>requestAnimationFrame(r));}return n;};
+    m.count=1; at(0,0);
+    window.__sh=0; await wait(600); const still=window.__sh;
+    window.__sh=0; const frames=await drive(800); const moved=window.__sh;
+    at(0,0); window.__sh=0; await wait(600); const settled=window.__sh;
+    return {still,moved,settled,frames};
+  });
+  assert(caster.still<=3, 'a parked army machine redrew the shadow map before it moved: '+JSON.stringify(caster));
+  assert(caster.moved>=10, 'a moving army machine did not open the shadow gate: '+JSON.stringify(caster));
+  assert(caster.settled<=caster.still+2, 'the shadow gate stayed open after the machine stopped: '+JSON.stringify(caster));
+
   // The controller: drive loop() by hand with a fixed frame time, the way the
   // old 71-frame gate was driven, and time the travel to the floor.
   const drive=await page.evaluate(()=>{
@@ -61,7 +82,7 @@ await session(async page=>{
   assert(Math.max(...drops)>=.2, 'no step cut harder than 0.86: '+JSON.stringify(drive.hard.seq));
   assert(Math.abs(drive.withGpu-17.44)<.02, 'the GPU reading did not drive the frame time: '+JSON.stringify(drive));
   assert(Math.abs(drive.withoutGpu-18.64)<.02, 'the rAF delta did not stand in without a reading: '+JSON.stringify(drive));
-  console.log('frame loop', JSON.stringify({still,turn,drive}));
+  console.log('frame loop', JSON.stringify({still,turn,caster,drive}));
   console.log('PASS shadows follow movement and the resolution steps on the clock');
 }, {quality:'medium'});
 

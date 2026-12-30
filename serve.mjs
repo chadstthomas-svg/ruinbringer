@@ -5,8 +5,9 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 http.createServer((q, r) => {
   let raw;
   try { raw = decodeURIComponent(q.url.split('?')[0]); } catch { r.writeHead(400); return r.end('bad request'); }
+  if (raw.includes('\0')) { r.writeHead(400); return r.end('bad request'); }
   let p = path.normalize(path.join(root, raw));
-  if (!p.startsWith(root)) { r.writeHead(403); return r.end(); }
+  if (p !== root && !p.startsWith(root + path.sep)) { r.writeHead(403); return r.end(); }
   if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
   if (!fs.existsSync(p)) { r.writeHead(404); return r.end('not found'); }
   r.writeHead(200, { 'content-type': types[path.extname(p)] || 'application/octet-stream', 'cache-control': 'no-store' });

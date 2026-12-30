@@ -68,6 +68,10 @@ const isUpgrade = id=>UPGRADES.some(u=>u.id===id);
 const sum = values=>Object.values(values).reduce((a,b)=>a+b,0);
 const spent = up=>UPGRADES.reduce((n,u)=>n+sum(COSTS.slice(0,up[u.id] || 0)),0);
 const same = (a,b)=>JSON.stringify(a)===JSON.stringify(b);
+// A save from a newer build is kept, never rewritten, downgraded or merged.
+const NEWER = 'Save from a newer version';
+const newer = e=>e?.message===NEWER;
+const newerNote = 'This save is from a newer version of the game. It is kept untouched. Update the game to continue your campaign.';
 
 // Each installation has a cumulative income counter. Shared history is
 // merged with max per writer. A first-clear premium is paid once per mission.
@@ -79,6 +83,7 @@ export const fresh = (run=0)=>({
 
 function checked(raw) {
   if (raw==null) return fresh();
+  if (object(raw) && Number.isSafeInteger(raw.v) && raw.v>2) throw Error(NEWER);
   if (!object(raw) || (raw.v!==1 && raw.v!==2) || !validInt(raw.run ?? 0) ||
       !validInt(raw.earn) || !validInt(raw.pts) || !validInt(raw.t ?? 0) ||
       !object(raw.done) || !object(raw.up)) throw Error('Invalid progress');
@@ -150,8 +155,8 @@ function merge(a,b) {
 
 export function further(a,b) {
   let left,right;
-  try { left = checked(a); } catch { return checked(b); }
-  try { right = checked(b); } catch { return left; }
+  try { left = checked(a); } catch (e) { if (newer(e)) throw e; return checked(b); }
+  try { right = checked(b); } catch (e) { if (newer(e)) throw e; return left; }
   return merge(left,right);
 }
 
@@ -177,7 +182,7 @@ export class Progress {
       const next = checked(this.local.get());
       if (same(this.s,next)) return;
       this.s = next;
-    } catch { this.issue = 'Could not read the campaign. The original save is untouched.'; }
+    } catch (e) { this.issue = newer(e) ? newerNote : 'Could not read the campaign. The original save is untouched.'; }
     if (notify) this.onchange?.();
   }
   ticket() { return {owner:this.local.owner,run:this.s.run,rev:this.s.rev}; }
@@ -191,9 +196,9 @@ export class Progress {
 
   mutate(apply,ticket=this.ticket(),exact=false) {
     const local = this.local;
-    const failed = ()=>{
+    const failed = (e)=>{
       if (local===this.local) {
-        this.issue = 'Campaign change was not saved. Check browser storage and try again.';
+        this.issue = newer(e) ? newerNote : 'Campaign change was not saved. Check browser storage and try again.';
         this.onchange?.();
       }
       return null;
@@ -224,7 +229,7 @@ export class Progress {
       const pending = this.atomic(commit);
       this.pending = pending?.then ? pending.catch(failed) : null;
       return this.pending || pending;
-    } catch { return failed(); }
+    } catch (e) { return failed(e); }
   }
   writer() { return this.local.writer?.() || (this.id ??= newId()); }
   plan(s) { s.plan = [s.plan[0]+1,Math.max(Date.now(),s.plan[1]+1),this.writer()]; }
@@ -326,9 +331,9 @@ export class Progress {
         try {
           const run = ()=>this.sync(remote);
           await (remote.serialize ? remote.serialize(run) : run());
-        } catch {
+        } catch (e) {
           if (this.remote===remote) {
-            this.issue = 'Cloud sync paused. Your browser copy is still available.';
+            this.issue = newer(e) ? newerNote : 'Cloud sync paused. Your browser copy is still available.';
             this.onchange?.();
           }
         }

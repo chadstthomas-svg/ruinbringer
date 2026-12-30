@@ -43,7 +43,9 @@ const QUAL = {
 // A 4x resolve cost 33.2 -> 26 ms a frame on the Adreno this pass measured, so
 // the high tier only keeps MSAA where the GPU has the room to spare for it.
 QUAL.high.msaa = weakGpu(detectSync()) ? 0 : 4;
-const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('ruin.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('ruin.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
+// A full quota is not private mode: the write still has to land somewhere, so the
+// session keeps this key in memory and says so instead of dropping every later save.
+const mem = new Map(), store = { get(k, d) { if (mem.has(k)) return mem.get(k); try { return JSON.parse(localStorage.getItem('ruin.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('ruin.' + k, JSON.stringify(v)); mem.delete(k); } catch (e) { mem.set(k, v); if (e?.name === 'QuotaExceededError') console.warn('Browser storage is full; settings are kept for this session only.'); } } };
 const {opt,best}=settings(store.get('opt',{}),store.get('best',{}),{
   roster:PLANS, quality:QUAL, scenes:SCENARIOS, missions:MISSIONS, cities:CITIES, newSeed
 });
@@ -66,7 +68,7 @@ class Game {
     // pause on the load screen with a way out. Only a pause this takes is one
     // this gives back; the environment, the surfaces and the shadow map are F6's
     // side of the same event.
-    this.lost = false; this.pausedByLoss = false;
+    this.lost = false; this.pausedByLoss = false; this.pausedByHide = false;
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.onLost(); });
     canvas.addEventListener('webglcontextrestored', () => this.onRestored());
     // Shadows are drawn with the light meshes: swap them in just for that pass.
@@ -317,7 +319,7 @@ class Game {
     u.uFlash.value=live || soften ? Math.min(soften?.07:.6,this.flash*(soften?.24:1.5)) : this.flash*1.5;
     u.uWhite.value=live || soften ? Math.min(soften?.035:.22,this.white*(soften?.15:1)) : this.white;
     if(soften)u.uBreak.value.w*=.45;
-    this.white = Math.max(0, this.white - rdt * 3); if (!P.morph) this.rush = Math.max(0, this.rush - rdt * 4); u.uRush.value = quiet || this.state === 'menu' || this.title ? 0 : this.rush; u.uRushC.value.copy(this.rushC); if (this.imp) { this.imp.k -= rdt * 5.5; if (this.imp.k <= 0) this.imp = null; } if (this.imp) u.uImp.value.set(this.imp.x, this.imp.y, Math.min(1, this.imp.k * 1.6), this.imp.s); else u.uImp.value.z = 0; if(soften)u.uImp.value.z*=.48; u.uImpC.value.copy(this.impC); u.uHurt.value = play ? clamp(P.hitT * .8 + (P.hp < P.maxHp * .25 ? .35 + .15 * Math.sin(this.time * 5) : 0)) : 0;
+    this.white = Math.max(0, this.white - rdt * 3); if (!P.morph) this.rush = Math.max(0, this.rush - rdt * 4); u.uRush.value = quiet || this.state === 'menu' || this.title ? 0 : this.rush; u.uRushC.value.copy(this.rushC); if (this.imp) { this.imp.k -= rdt * 5.5; if (this.imp.k <= 0) this.imp = null; } if (this.imp) u.uImp.value.set(this.imp.x, this.imp.y, Math.min(1, this.imp.k * 1.6), this.imp.s); else u.uImp.value.z = 0; if(soften)u.uImp.value.z*=.48; u.uImpC.value.copy(this.impC); u.uHurt.value = play ? clamp(P.hitT * .8 + (P.hp < P.maxHp * .25 ? .35 + .15 * Math.sin(this.time * 5) : 0)) : 0; if(soften)u.uHurt.value*=.48;
     if (W.streets) W.streets.step();
     if (!this.title && (this.state==='menu' || (P.morph && this.state==='play'))) {
       framePortrait(this,this.state==='menu',U.uCut.value,U.uIn.value);
@@ -344,12 +346,20 @@ class Game {
   // Mark the shadow map dirty when a caster, the light or the camera has moved
   // since the last pass. The gate used to redraw on a frame parity alone, so a
   // still scene paid for a full pass every other frame while a moving fighter's
-  // shadow ran at half the world's rate.
+  // shadow ran at half the world's rate. The machines, the loose rubble and the
+  // bodies under the street cast too, so their slots ride in the same snapshot.
   shadowMove() {
     const w = this.shW || (this.shW = []), n = this.shM || (this.shM = []); w.length = 0;
     const c = this.camera.position, s = this.sun.position;
     w.push(c.x, c.y, c.z, s.x, s.y, s.z);
     for (const f of this.fighters) w.push(f.pos.x, f.pos.y, f.pos.z);
+    const A = this.army, W = this.world;
+    if (A) for (const k in A.meshes) { const m = A.meshes[k]; if (!m.castShadow) continue; const a = m.instanceMatrix.array; for (let i = 0; i < m.count; i++) w.push(a[i * 16 + 12], a[i * 16 + 13], a[i * 16 + 14]); }
+    if (W) {
+      const dm = W.dm; for (let i = 0; i < dm.count; i++) if (W.da[i]) w.push(W.dp[i * 3], W.dp[i * 3 + 1], W.dp[i * 3 + 2]);
+      if (W.phys) for (const h of W.phys.list) if (h.on && !h.pinned) w.push(h.x, h.y, h.z);
+      for (const p of W.props) if (p.st === 1) w.push(p.x, p.y, p.z);
+    }
     let moved = n.length !== w.length;
     for (let i = 0; !moved && i < w.length; i++) moved = Math.abs(w[i] - n[i]) > .01;
     this.shM = w; this.shW = n; // this frame's snapshot is what the next one compares against
@@ -628,7 +638,9 @@ function wireMenus() {
     if (pad.wait) { pad.cancelBinding(); drawPad(); }
     if (G.state === 'play') pause();
   });
-  document.addEventListener('visibilitychange',()=>{ G.last = 0; if (document.hidden) { pad.cancelBinding(); pause(); } });
+  // Hiding the tab takes the pause and the audio with it; coming back gives only
+  // them back — a pause the player took stays theirs.
+  document.addEventListener('visibilitychange',()=>{ G.last = 0; if (document.hidden) { pad.cancelBinding(); G.pausedByHide = G.state === 'play'; if (G.pausedByHide) pause(); G.audio.suspend(true); } else { const byUs = G.pausedByHide; G.pausedByHide = false; if (byUs && G.state === 'pause') resume(); else if (G.state !== 'pause') G.audio.suspend(false); } });
   addEventListener('keydown', e => {
     if (!$('help').hidden && e.code==='Escape') { e.preventDefault(); $('helpx').click(); return; }
     if (G.state === 'play') {
