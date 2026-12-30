@@ -57,6 +57,35 @@ Nothing here is a confirmed defect unless it says so. Items were verified by rea
 
 **A note on this document's own reliability.** Items **14** and **27** were both disproved by measurement once an agent was sent to implement them, and **nothing was shipped for either**. The pattern is the same in both: the original text named a specific defect, the line numbers were accurate, and the *claim* was not. Whoever wrote this document (2026-12-30) verified citations against source but took the defect descriptions on trust from earlier passes. **Treat every remaining item as a claim to re-verify before implementing, not a confirmed defect** — which is what the preamble already said, and which two for two disproofs now make concrete.
 
+**Item 11 — the recorded full-suite run, 2026-12-30, at `1121ffb` (wave 2).** Every `*.mjs` under `tests/` except the `session.mjs` helper, run serially, one at a time, in 1981 s (33 min). Per-test results are in `docs/qa/suite-2026-12-30.txt`.
+
+**74 pass, 3 fail.** All three failures were investigated individually, and **none of them is a regression in the game**:
+
+| Reported failure | What it actually is |
+|---|---|
+| `tests/combat/duel-report.mjs` (0 s) | **Not a test.** It is a report generator: line 7 is `assert.ok(entries.length,'Pass one or more duel logs')`, so invoking it with `.` reaches `fs.readFileSync('.')` → EISDIR. The run's file glob wrongly included it |
+| `tests/browser/transform-stall.mjs` | **A flaky gate** — item 55. Passes 3/3 alone at HEAD and 3/3 at wave 1 |
+| `tests/browser/retries.mjs` | **Load-sensitive** — passes 3/3 alone at HEAD, passed at wave 1, failed only inside the sustained 33-minute run |
+
+So the honest summary of the wave-2 tree is: **no regressions**, but the suite cannot currently produce a clean aggregate exit, because two of its gates are timing-sensitive and one of the files in the glob is not a test. Both of those are defects in the QA pipeline rather than in the game, which is what items 55 and 56 record.
+
+**56 · `retries` plateau assertion is load-sensitive, and five shader programs are recompiled on every load — M**
+`tests/browser/retries.mjs:111` asserts that `[geometries, textures, programs]` is identical across repeated `load()` calls. It passes **3/3 alone** and passes after `lightning.mjs`, but fails **2/2 when run after sustained heavy load** — once inside the 33-minute suite, once after `impacts.mjs` + `lighting.mjs`. The failure is `no plateau … [336,32,49]` against an expected `[336,32,47]`: **two extra programs** that do not come back.
+
+A dedicated probe (`info.programs` per reload, alone *and* after the same heavy load) found:
+
+- **No leak.** `info.programs.length` is stable at **47** across 12 reloads alone and 6 under load. The count does not grow.
+- **But there is real churn.** Every single `load()` destroys **5 programs and compiles 5 new ones** — cache keys `51,52 → 73,74 → 95,96 → …`. Count-stable, work-repeated, and it contributes to load time. Nothing documented this.
+- The **47 → 49 jump was never captured in the act**, so whether those two are a transient overlap of the churning programs or genuinely retained ones is **not established**. Do not assume either.
+
+HEAD's steady-state is 47 where wave 1's was 45; that +2 is the `PMREMGenerator` now retaining its materials, which is the *intended* effect of item 26, not a defect.
+
+*Fix:* two separate things. (a) Make the assertion tolerate the transient — assert the plateau on the count *after* a settle frame, or assert no monotonic growth across many reloads rather than exact equality across five. (b) The churn is the real find: five programs are rebuilt on every scene load, and item 26 fixed exactly this pattern for the PMREM generator. Find which five and why their materials are rebuilt, and stop it.
+
+**47 · a test runner — DONE 2026-12-30.** `tests/run.mjs` now exists. `node tests/run.mjs .` runs the whole suite serially and **exits nonzero on failure**; `--only <substring>`, `--list`, `--bail`, `--timeout <ms>` and `--out <file>` are supported. Verified: 74 tests and 2 skips listed with reasons, a passing run exits 0 with `1 of 1 passed`, a forced failure exits 1, a no-match filter exits 2, and `--list --only combat` filters correctly. The two skips are `browser/session.mjs` (the helper every browser test imports) and `combat/duel-report.mjs` (a report generator, not a test) — which is the file that made the 2026-12-30 aggregate run report a phantom failure. **Remaining from item 47:** `tests/README.md` still lists 6 simulation and 33 browser commands individually instead of the runner, and the six capitalised destruction diagnostics plus `tests/serve.mjs` are still absent from every documented command list. **Remaining from item 46:** still no `package.json`, so `npm test` does not exist and dependencies are still installed with `npm install --no-save`.
+
+**Withdrawn — `pad.js` observer during play.** A claim was raised on 2026-12-30 that item 23's cached control list is invalidated every frame during gameplay, because `pad.js:139` observes `document` with `{subtree, childList, attributes, characterData}` and `main.js:328` runs `hud()` every frame in play. **This is false and was retracted after measurement.** `main.js:448` returns from `padFrame` during play before reaching `pad.nav()` at `:451`, so `controls()` and its observer are never active in play at all — and `hud()` only runs in play. Measured with the observer attached on the menu screen, where `nav()` is actually called: **0 mutations in 121 frames**, and 0 in play state as well. Item 23 stands and `pad.js` needs no fix. The observation that `attributes`/`characterData` are broader than strictly necessary is true but measured to cost nothing, so it is not a defect.
+
 ---
 
 ## Tier 1 · Blockers
@@ -321,6 +350,10 @@ Items 21–23 landed with no assertion of their own. Nothing checks that the `Di
 **54 · The fonts are approximated locally, not self-hosted — M**
 Item 24 removed the blocking request, but the `local()` stack it falls back on is a **metric approximation, not a match**: Anton→Impact and Barlow→Segoe UI. On a machine that has neither — most Linux and Android hosts, and the game targets phones — the faces fall through to whatever the browser picks, so the metrics that `layout.css` and `style.css` were tuned against do not hold. Argued, not tested: no such host was available.
 *Fix:* commit the four latin-subset woff2 files (Anton 400; Barlow 400/500/600/700, ≈90–120 KB), place each family's SIL OFL text alongside them, and replace the `local()` sources with `src:url()` so the metrics are exact offline everywhere.
+
+**55 · `transform-stall` is a flaky gate, and it fails the aggregate run — S**
+`tests/browser/transform-stall.mjs:55` asserts `maxLongTaskMs < 400`. Measured on 2026-12-30 it failed the full serial suite run at **427 ms**, and failed an isolated re-run at **940 ms** against the wave-1 commit — but then passed **3/3 at HEAD (261, 257, 259 ms) and 3/3 at wave 1 (257, 257, 262 ms)**. The typical value sits near 260 ms, so the 400 ms budget leaves only ~1.5× headroom and ordinary machine noise crosses it. Nothing in the game regressed; the gate itself is unreliable, and because it exits non-zero it makes any aggregate suite run red.
+*Fix:* run the transform several times and assert on the median rather than the max of one sample, or raise the budget with a recorded justification and keep the median as the tracked number. Do not simply raise the threshold — the point of the gate is to catch a real stall.
 
 ---
 

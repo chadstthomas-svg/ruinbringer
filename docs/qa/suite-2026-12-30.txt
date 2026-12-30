@@ -1,0 +1,80 @@
+PASS  tests/browser/buffers.mjs                              24s
+PASS  tests/browser/campaign.mjs                             45s
+PASS  tests/browser/caps.mjs                                  0s
+PASS  tests/browser/context-loss.mjs                         13s
+PASS  tests/browser/context-restore.mjs                      12s
+PASS  tests/browser/controls.mjs                             40s
+PASS  tests/browser/duel.mjs                                 47s
+PASS  tests/browser/flight.mjs                               45s
+PASS  tests/browser/focus-order.mjs                          28s
+PASS  tests/browser/frame-loop.mjs                           71s
+PASS  tests/browser/gestures.mjs                             30s
+PASS  tests/browser/gpu-timer.mjs                            29s
+PASS  tests/browser/impacts.mjs                             170s
+PASS  tests/browser/interface.mjs                            88s
+PASS  tests/browser/layout-grid.mjs                           2s
+PASS  tests/browser/lighting.mjs                            201s
+PASS  tests/browser/lightning.mjs                           119s
+PASS  tests/browser/load-stall.mjs                           56s
+PASS  tests/browser/pad.mjs                                   2s
+PASS  tests/browser/phone-layout.mjs                         57s
+PASS  tests/browser/phone.mjs                                75s
+PASS  tests/browser/portraits.mjs                            54s
+PASS  tests/browser/results.mjs                             118s
+FAIL  tests/browser/retries.mjs                             125s
+PASS  tests/browser/reveal.mjs                              111s
+PASS  tests/browser/rivals.mjs                               67s
+PASS  tests/browser/surfaces.mjs                             30s
+PASS  tests/browser/tips-contrast.mjs                        29s
+FAIL  tests/browser/transform-stall.mjs                      32s
+PASS  tests/combat/ascension.mjs                             23s
+PASS  tests/combat/duel-gate.mjs                             26s
+FAIL  tests/combat/duel-report.mjs                            0s
+PASS  tests/combat/held-mask.mjs                              1s
+PASS  tests/combat/melee-gate.mjs                             9s
+PASS  tests/combat/rays.mjs                                   1s
+PASS  tests/combat/terrain-rays.mjs                          20s
+PASS  tests/destruction/Check leak budgets.mjs                1s
+PASS  tests/destruction/Debris trials.mjs                     0s
+PASS  tests/destruction/Pool and resize.mjs                   0s
+PASS  tests/destruction/Prop budget.mjs                       2s
+PASS  tests/destruction/Terrain Jolt.mjs                      1s
+PASS  tests/destruction/Vehicle probes.mjs                    1s
+PASS  tests/destruction/aircraft-gate.mjs                     3s
+PASS  tests/destruction/debris-floor-gate.mjs                 1s
+PASS  tests/destruction/flood-source-gate.mjs                 1s
+PASS  tests/destruction/flood-wall-gate.mjs                   1s
+PASS  tests/destruction/ground-contact-gate.mjs               3s
+PASS  tests/destruction/ground-jolt-gate.mjs                  1s
+PASS  tests/destruction/ground-mesh-gate.mjs                 23s
+PASS  tests/destruction/ground-soil-gate.mjs                  0s
+PASS  tests/destruction/herd-cull.mjs                         1s
+PASS  tests/destruction/impact-gate.mjs                       1s
+PASS  tests/destruction/landmark-gate.mjs                     1s
+PASS  tests/destruction/momentum-gate.mjs                     3s
+PASS  tests/destruction/pair-gate.mjs                         1s
+PASS  tests/destruction/pipe-ends-gate.mjs                    1s
+PASS  tests/destruction/pipe-flow-gate.mjs                    2s
+PASS  tests/destruction/pipe-jet-gate.mjs                     4s
+PASS  tests/destruction/pipe-reserve-gate.mjs                 0s
+PASS  tests/destruction/prop-gate.mjs                         2s
+PASS  tests/destruction/rubble-gate.mjs                       1s
+PASS  tests/destruction/street-gate.mjs                      12s
+PASS  tests/destruction/structural-gate.mjs                   0s
+PASS  tests/destruction/tank-gate.mjs                         1s
+PASS  tests/destruction/verify.mjs                           66s
+PASS  tests/destruction/wall-gate.mjs                         1s
+PASS  tests/fx-order.mjs                                      0s
+PASS  tests/main/frame-loop-gates.mjs                         0s
+PASS  tests/main/gates.mjs                                    0s
+PASS  tests/saves/browser.mjs                                10s
+PASS  tests/saves/progress.mjs                                1s
+PASS  tests/saves/watch.mjs                                   0s
+PASS  tests/seed-roundtrip.mjs                                1s
+PASS  tests/serve.mjs                                         1s
+PASS  tests/skills/live.mjs                                  14s
+PASS  tests/skills/verify.mjs                                 1s
+PASS  tests/warm-hold.mjs                                     3s
+
+=== TOTAL: 74 pass, 3 fail, 1981s ===
+FAILED: tests/browser/retries.mjs tests/browser/transform-stall.mjs tests/combat/duel-report.mjs
