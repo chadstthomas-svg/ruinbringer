@@ -6,6 +6,7 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {registerHooks} from 'node:module';
 import * as T from 'three';
+import {method} from '../lib/extract.mjs';
 const root=process.argv[2] || '.', game=k=>import(pathToFileURL(resolve(root,'js',k+'.js')).href);
 const three=import.meta.resolve('three');
 registerHooks({resolve(s,c,next){return s==='three'?{url:three,shortCircuit:true}:next(s,c)}});
@@ -194,12 +195,21 @@ for(const how of ['sidestep','evade','burst','vanish','high']){
 }
 // Execute the checkout's input method with pointer and controller state,
 // without starting the WebGL menu or relying on a physical controller.
+//
+// The method used to be sliced out by searching for '  input(dt) {' and then for
+// the next '\n  }'. Reindenting input from two spaces to six did not break that
+// search -- '      input(dt) {' still contains '  input(dt) {' -- so the slice
+// moved to a different region, the assertion still held, and this gate passed
+// while running something that was not the input method. The definition is now
+// located by name and its closing brace found by counting braces, so reindenting
+// cannot change what is extracted and renaming input fails here instead.
 const main=await readFile(resolve(root,'js/main.js'),'utf8');
-const start=main.indexOf('  input(dt) {'),end=main.indexOf('\n  }',start);
-assert.ok(start>0&&end>start);
+const input=method(main,'input','js/main.js');
+assert.equal(input.header,'input(dt) {','input was not extracted from its own definition: '+input.header);
+assert.ok(input.body.includes('dt'),'the extracted input body does not use dt, so it is not the input method');
 const pad={lx:0,ly:0,rx:0,ry:0};
 const read=new Function('pad','V3','opt','clamp','practice',
-  'return ({'+main.slice(start,end)+'\n}}).input')(pad,p,{sens:1},T.MathUtils.clamp,noop);
+  'return ({'+input.source+'\n}).input')(pad,p,{sens:1},T.MathUtils.clamp,noop);
 for(const input of ['mouse','pad'])for(const how of ['tap','breaker','up','interrupt','burst']){
   const {a,b,G}=pair('lyra','orren',2,true,how==='breaker'?90:5);
   const controls={player:a,yaw:0,pitch:0,keys:{},aim:b.center(p())};

@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {method, lineWith} from '../lib/extract.mjs';
 
 const root = process.argv[2];
 if (!root) throw Error('Provide a trusted game checkout');
@@ -13,8 +14,7 @@ const main = readFileSync(resolve(root, 'js/main.js'), 'utf8');
 
 // 1 — uHurt rides the same soften gate as uImp/uFlash/uWhite/uBreak/uGuard, and
 // it still reads above zero so the vignette survives as a dimmed effect.
-const line = main.split('\n').find(l => l.includes('u.uHurt.value = play'));
-assert(line, 'uHurt assignment missing');
+const line = lineWith(main, 'u.uHurt.value = play', 'js/main.js');
 const hurt = line.match(/if\(soften\)u\.uHurt\.value\*=(\.\d+);/);
 assert(hurt, 'uHurt is not gated by soften like its siblings');
 const k = +hurt[1];
@@ -26,17 +26,22 @@ assert(/if\(soften\)u\.uBreak\.value\.w\*=/.test(main), 'uBreak lost its soften 
 // are world fields (destruct.js:612); W.dm is only the InstancedMesh that draws
 // them, so reading dp/da off it survives a still scene and throws on the first
 // frame a chunk spawns.
-const at = main.indexOf('shadowMove()'), to = main.indexOf('// Reset the portrait lens', at);
-assert(at > 0 && to > at, 'shadowMove missing');
-const body = main.slice(at, to);
+//
+// The body is now taken by locating the definition and counting its braces, not
+// by searching for 'shadowMove()'. indexOf matched the this.shadowMove() call on
+// line 327 rather than the definition on line 351, so renaming the definition left
+// this gate passing while it examined a region that was not the method. It also
+// depended on the literal text '// Reset the portrait lens' to know where to stop.
+const shadow = method(main, 'shadowMove', 'js/main.js');
+assert.equal(shadow.header, 'shadowMove() {', 'shadowMove was not extracted from its own definition: ' + shadow.header);
+const body = shadow.body;
 assert(/W\.da\[i\]/.test(body) && /W\.dp\[i \* 3 \+ 2\]/.test(body), 'debris slots must be read off the world');
 assert(!/\bd\.da\[|\bd\.dp\[/.test(body), 'debris slots were read off W.dm, which has no arrays');
 assert(/A\.meshes/.test(body) && /W\.phys\.list/.test(body) && /W\.props/.test(body), 'the army, body and prop casters left the snapshot');
 
 // 7 — the store is rebuilt against a stand-in localStorage so the two failures
 // can be told apart: a full quota and a blocked store both keep the value.
-const def = main.split('\n').find(l => l.includes('store = { get(k, d)'));
-assert(def, 'store definition missing');
+const def = lineWith(main, 'store = { get(k, d)', 'js/main.js');
 const store = mode => {
   const data = new Map(), log = [], build = new Function('localStorage', def + '\nreturn store;');
   const ls = {
@@ -73,8 +78,7 @@ const store = mode => {
 
 // 8 — hiding the tab takes the pause and the audio, and only what the hide took
 // comes back: a pause the player already took is left alone.
-const vis = main.split('\n').find(l => l.includes("addEventListener('visibilitychange'"));
-assert(vis, 'visibilitychange handler missing');
+const vis = lineWith(main, "addEventListener('visibilitychange'", 'js/main.js');
 assert(/G\.pausedByHide = G\.state === 'play'/.test(vis), 'the pause the hide takes is not recorded');
 assert(/if \(G\.pausedByHide\) pause\(\)/.test(vis), 'the hide does not pause the game');
 assert(/G\.audio\.suspend\(true\)/.test(vis), 'hiding the tab does not suspend audio');
