@@ -100,6 +100,7 @@ The lists above are the checks that existed when this file was first written. Th
 Simulation, no browser:
 
 ```sh
+node tests/syntax.mjs .             # every module and test parses, and every relative import resolves
 node tests/seed-roundtrip.mjs .     # one seed range: store -> world code -> parse -> same value
 node tests/fx-order.mjs .           # the particle hot loop keeps its depth order and reuses its buffers
 node tests/warm-hold.mjs .          # warmHeld keeps at most one material per form program cache key
@@ -110,6 +111,8 @@ node tests/combat/duel-gate.mjs .   # joint animation, guards, hit stops and bea
 node tests/main/gates.mjs .         # hurt-vignette dimming, shadow snapshot slots, storage-quota fallback
 node tests/main/frame-loop-gates.mjs .  # shadow scratch-list reuse and its one-draw behaviour
 ```
+
+`syntax.mjs` is the cheapest gate in the suite and needs no browser. The project has no linter, formatter or typechecker, and `js/main.js` contains 48 lines longer than 400 characters, so a typo in one of those lines used to be invisible to review and to the suite alike. It parses all 153 files with `node --check` and confirms every relative import resolves — including the 53 specifiers that run inside `page.evaluate()` and so resolve against the served root rather than against the test file on disk. One import is deliberately unresolvable, `terrain-rays.mjs`'s `./js/review-strike.js`, and the gate carries it in a declared allow-list with its reason, so the exception is visible instead of surprising. Adding another requires editing that list, which is the point.
 
 Destruction gates not covered by the handoff table in [destruction checks](destruction/README.md), which describes gates by handoff number and behaviour rather than by filename:
 
