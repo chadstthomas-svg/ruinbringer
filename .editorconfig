@@ -1,0 +1,27 @@
+# Only the settings that cannot argue with the way this code is written.
+#
+# Deliberately absent:
+#   indent_style / indent_size  -- js/ is hand-aligned and extremely dense on purpose;
+#                                  imposing a width here would fight every existing line.
+#   max_line_length             -- js/main.js has 48 lines over 400 characters and 6 over
+#                                  800, and item 42 records that as a deliberate choice
+#                                  rather than an oversight. Setting a limit would paint
+#                                  hundreds of correct lines with warnings.
+#
+# What is here is what git itself was already trying to enforce -- see .gitattributes,
+# where `* text=auto eol=lf` now keeps the working tree LF regardless of the machine's
+# core.autocrlf, which is what the suite's source-slicing tests depend on.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{json,yml,yaml}]
+indent_style = space
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
