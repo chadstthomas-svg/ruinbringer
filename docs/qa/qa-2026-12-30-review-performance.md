@@ -1,8 +1,8 @@
 # Performance and hardware-path review — Ruinbringer-physics
 
-Repo: `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics`, branch `qa/hardware-quality-pass`, commit `9de49918`.
+Repo: `the repository root`, branch `qa/hardware-quality-pass`, commit `9de49918`.
 Date: 2026-12-30. Reviewer: performance / hardware-path subagent.
-Harness: `C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/qa-run/t*.mjs` (playwright-core driving Edge; game started with `node serve.mjs` already listening on 127.0.0.1:5178, verified serving this checkout by `curl -s http://127.0.0.1:5178/js/caps.js`).
+Harness: `qa-run/t*.mjs` (playwright-core driving Edge; game started with `node serve.mjs` already listening on 127.0.0.1:5178, verified serving this checkout by `curl -s http://127.0.0.1:5178/js/caps.js`).
 
 Nothing in the repository was edited. No test suite was run. No `npm` was spawned.
 

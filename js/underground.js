@@ -32,6 +32,11 @@ function pipeGeo(t, len) {
   if (t.col === 0x6d6a66) l.push(bx(t.r * 1.5, .3, len, 0, -t.r * .72, 0, 0x3a3734), bx(.16, .22, len, -.75, -t.r * .72 + .26, 0, 0x8a7a6c), bx(.16, .22, len, .75, -t.r * .72 + .26, 0, 0x8a7a6c), bx(.5, .12, 1.8, 0, t.r * .82, 0, 0xffe2b0, 5)); return merge(l);
 }
 
+// Three's shared shadow material keeps its old program when only the side changes,
+// so these two-sided pipes would link theirs whenever they happened to be drawn
+// after something else, in the middle of a fight. Their own material links it at load.
+const pipeShadow = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
+
 export class Under {
   constructor(W, sc, r, q) {
     this.W = W; this.flow = new Flow(W); this.group = new THREE.Group(); W.group.add(this.group); this.leaks = []; this.fuse = []; this.stats = { breaks: 0 }; this.boom = null; this.fluid = sc.fluid || (W.kind === 'alien' ? 'ichor' : 'water'); this.queue = []; this.max = q.phys > 200 ? 14 : 9;
@@ -51,8 +56,8 @@ export class Under {
         n.ax = [pick(lines), pick(lines)];
         n.st = n.ax.map(a => new Uint8Array(a.length * NS));
       }
-      const mat = () => plainMaterial({ glow: true, surf: t.surf, scale: .3, roughness: .7, metalness: t.surf === 'paint' || t.surf === 'rust' ? .35 : 0, side: THREE.DoubleSide }), mk = (g, c) => { const m = new THREE.InstancedMesh(g, mat(), c); m.instanceMatrix.array.fill(0); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; this.group.add(m); return m; };
-      n.cap = 260; n.mesh = mk(pipeGeo(t, SL), n.cap); n.pn = t.k === 'tunnel' ? 0 : 22; if (n.pn) { n.pl = t.bank ? 4.5 : Math.min(5.5, 3 + t.r); n.pm = mk(merge(tube(t.r, n.pl, t.bank ? 0x7a3a22 : t.col, t.glow || 0)), n.pn); n.ph = new Array(n.pn).fill(null); } n.mesh.visible = false; if (n.pm) n.pm.visible = false; return n;
+      const mat = () => plainMaterial({ glow: true, surf: t.surf, scale: .3, roughness: .7, metalness: t.surf === 'paint' || t.surf === 'rust' ? .35 : 0, side: THREE.DoubleSide }), mk = (g, c) => { const m = new THREE.InstancedMesh(g, mat(), c); m.instanceMatrix.array.fill(0); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.customDepthMaterial = pipeShadow; this.group.add(m); return m; };
+      n.cap = 260; n.mesh = mk(pipeGeo(t, SL), n.cap); n.pn = t.k === 'tunnel' ? 0 : 22; if (n.pn) { n.pl = t.bank ? 4.5 : Math.min(5.5, 3 + t.r); n.pm = mk(merge(tube(t.r, n.pl, t.bank ? 0x7a3a22 : t.col, t.glow || 0)), n.pn); n.ph = new Array(n.pn).fill(null); } n.mesh.visible = false; n.mesh.count = 0; if (n.pm) n.pm.visible = false; return n;
     });
     const P = 128, g = new THREE.PlaneGeometry(P * T, P * T, P, P).rotateX(-Math.PI / 2).translate(P * T / 2, 0, P * T / 2); this.span = P; this.water = new THREE.Mesh(g, floodMaterial(W.gtex, this.fluid)); this.water.frustumCulled = false; this.water.receiveShadow = true; this.water.visible = false; this.water.renderOrder = 2; this.group.add(this.water);
     this.covers = W.props.filter(p => p.name === 'manhole'); for (const p of W.props) if (p.name === 'hydrant') p.opt.onHit = q => this.hydrant(q);
@@ -84,6 +89,7 @@ export class Under {
     _s.set(width,width,pose ? pose.len/SL : 1);
     n.mesh.setMatrixAt(i,_m.compose(_a.set(X,n.y,Z),_q,_s));
     n.mesh.instanceMatrix.needsUpdate = true;
+    n.mesh.count = n.n; // slots nobody uses yet are not drawn
     n.mesh.visible = true;
   }
   hide(n, ax, id) { const k = ax * 1e6 + id, i = n.vis.get(k); if (i === undefined) return; n.vis.delete(k); n.free.push(i); n.mesh.instanceMatrix.array.fill(0, i * 16, i * 16 + 16); n.mesh.instanceMatrix.needsUpdate = true; }

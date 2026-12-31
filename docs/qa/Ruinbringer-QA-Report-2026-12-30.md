@@ -468,6 +468,10 @@ so it was deleted rather than shipped as noise).
 
 ---
 
+## Update, 2026-12-31
+
+Fixed on the `unify` branch: **H1**, **H2**, **H3**, **H4**, **M1**, **M3** and the first half of **M4** (Reduce flashes starts on when the system asks for reduced motion). **M2** needed no camera change: the blocking building is hidden, and aim no longer follows the camera shake. The `js/surfaces.js` work is committed. The sections below describe the state before this update.
+
 ## 7. What is still open, honestly
 
 - **The workflow run is still going** (`dwfrun-0cba6223`, submitted 15:50). I have not stopped or
@@ -500,7 +504,7 @@ so it was deleted rather than shipped as noise).
 ## 8. How to reproduce everything here
 
 ```bash
-cd "C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics"
+cd "the repository root"
 
 # The whole QA pipeline
 node tests/run.mjs --list          # discover the 89 checks

@@ -86,8 +86,18 @@ node tests/browser/gpu-timer.mjs .
 node tests/browser/frame-loop.mjs .
 node tests/browser/context-loss.mjs .
 node tests/browser/load-stall.mjs .
+node tests/browser/auto-quality.mjs .
+node tests/browser/no-late-shaders.mjs .
+node tests/browser/float-targets.mjs .
+node tests/browser/hardware-info.mjs .
+node tests/browser/load-recovery.mjs .
+node tests/browser/aim-shake.mjs .
+node tests/browser/free-seed.mjs .
+node tests/browser/devices.mjs .
 node tests/skills/live.mjs .
 ```
+
+`devices.mjs` plays a short fight on a slow phone (portrait and landscape), a tablet, a computer with no graphics chip, and a high resolution desktop. `tests/lighting-bake.mjs` compares the partial street light rebake with a full one.
 
 The nine hardware-pass checks cover tip-block contrast over the live scene, Tab order through the phone menu, the transform and cold-load stalls, GPU context loss and restore, the capability layer in `js/caps.js`, the GPU timer in `js/gpu.js`, and the frame loop. All nine take the checkout as the final argument: `caps.mjs` runs in Node against a stub WebGL2 context, `gpu-timer.mjs` runs its stub ladder in Node and its live half in Edge, and the other seven launch Edge through `session.mjs`.
 

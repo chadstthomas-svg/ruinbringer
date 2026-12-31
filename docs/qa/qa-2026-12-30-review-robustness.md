@@ -1,7 +1,7 @@
 # Robustness and data integrity review — working notes
 
 Reviewer: "Robustness and data integrity reviewer" (subagent, Ruinbringer-physics hardware/quality pass, 2026-12-30)
-Game under review: `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics`, branch `qa/hardware-quality-pass`, commit `9de49918`.
+Game under review: `the repository root`, branch `qa/hardware-quality-pass`, commit `9de49918`.
 Everything below was read or run in this session unless it says otherwise. Nothing in the repository was edited.
 
 ## 0. Read this first — what this review did NOT do
@@ -14,7 +14,7 @@ Everything below was read or run in this session unless it says otherwise. Nothi
   `Engineering Handoff.md`, or the rest of `docs/qa/Backlog.md` (it was shown truncated at line 500 of 717). The title and
   first ~1000 lines of `js/main.js` were read in an earlier, truncated part of this session (the harness summarises long
   conversations); everything I cite below was re-read in full view in the last few minutes unless marked "(earlier, truncated part)".
-- **The scratch directory is shared.** `C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/qa-run` contains
+- **The scratch directory is shared.** `qa-run` contains
   ~250 files written by several sibling agents at the same time (their mtimes run up to the minute I stopped, 19:48 MST).
   Some "measurements" in the truncated part of my own history were produced by those shared files. I did not read them and
   I do not rely on them. **Only one behavioural result in this document is mine and in full view: the `probe-A.out` run
@@ -90,7 +90,7 @@ syntax-checked) ran one part of a six-part probe. I read its whole output file. 
 session and echoed in the history:
 
 ```
-cd "C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/qa-run" && node --check probe-robust.mjs && echo SYNTAX_OK && (curl -s -o /dev/null -w "serve.mjs on 5178 answers %{http_code}\n" http://127.0.0.1:5178/); node probe-robust.mjs A > probe-A.out 2>&1 &
+cd "qa-run" && node --check probe-robust.mjs && echo SYNTAX_OK && (curl -s -o /dev/null -w "serve.mjs on 5178 answers %{http_code}\n" http://127.0.0.1:5178/); node probe-robust.mjs A > probe-A.out 2>&1 &
 ```
 
 (`node --check` printed `SYNTAX_OK`; the curl printed `serve.mjs on 5178 answers 200`.) The probe launches Edge through

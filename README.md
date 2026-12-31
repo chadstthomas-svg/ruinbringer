@@ -138,6 +138,10 @@ Every frame draws only what can be seen, at the detail its distance deserves:
 - Models store normals, colours and bone weights in small number types
 - Lamps that are off, sunlight on faces turned away and reflections on rough walls are not computed (`js/lighting.js`)
 - If frames still run long, the game lowers its drawing resolution by itself
+- **Auto** quality starts from the detected hardware and moves down a preset if fights stay slow. **Frame rate limit** (60 or 30) saves battery and heat
+- Shaders for stumps and wall collars are built while loading, so the first building to fall does not freeze the picture
+- Street light is rebaked only around a fallen building
+- Phones and tablets get touch controls at any size. Touch laptops keep the keyboard layout, and a controller works everywhere
 
 `perfRun`, `kinds`, `costs` and `worldTour` in `js/devtools.js` measure all of this. Compare two versions one after the other, because timings drift as the computer warms up.
 

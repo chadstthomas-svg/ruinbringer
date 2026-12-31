@@ -86,8 +86,10 @@
   </section>
   <section id="graphics"><h2>Graphics</h2>
     <button class="alt handheld fullscreen" hidden>Full screen</button>
-    <div class="set"><label>Quality <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div>
-    <p id="msaanote" hidden>High runs without 4× MSAA on this machine — the detected hardware did not qualify for the 4× resolve.</p>
+    <div class="set"><label>Quality <select id="quality"><option value="auto">Auto</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label><label>Frame rate limit <select id="fps"><option value="0">None</option><option value="60">60</option><option value="30">30</option></select></label></div>
+    <p>Auto starts from your hardware and lowers quality if fights stay slow. A frame rate limit saves battery and heat.</p>
+    <p id="msaanote" hidden>High runs without 4× MSAA here. The 4× resolve is limited to recognized discrete GPUs that report support for at least four samples.</p>
+    <div id="hwinfo" role="status" aria-live="polite"><p id="gpuinfo"></p><p id="computeinfo"></p></div>
     <p>Changing quality reloads the game. Your fighter, mission and controls are saved.</p>
     <div class="set"><label><input type="checkbox" id="clean"> Crisp edges</label><label><input type="checkbox" id="dim"> Reduce flashes</label></div>
     <button id="replay" class="alt">Watch the opening again</button>
@@ -169,6 +171,7 @@
     retry.className='alt';retry.textContent='Reload game';retry.onclick=()=>location.reload();
     load.replaceChildren(label,retry);
   }
+  window.__loadFailed=loadFailed;
   addEventListener('unhandledrejection',event=>{
     if(window.__game?.loading)loadFailed(event.reason);
   });

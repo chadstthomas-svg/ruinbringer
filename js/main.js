@@ -28,10 +28,11 @@ import { morphCam, projectPulse } from './direction.js';
 import { quiet } from './ascent.js';
 import { installPhone, phoneSummary, phoneHud, toggleDisplay } from './phone.js';
 import { portrait, framePortrait } from './preview.js';
+import { prepareBases } from './props.js';
 import { markers } from './markers.js';
 import { settings } from './options.js';
 import { loadCast } from './cast.js';
-import { detectSync, detectAsync, highMsaa } from './caps.js';
+import { detectSync, detectAsync, gpuTier, gpuTierReason, highMsaa, idleGpu } from './caps.js';
 import { initGlTimer } from './gpu.js';
 
 const $ = id => document.getElementById(id), canvas = $('view');
@@ -40,15 +41,11 @@ const QUAL = {
   medium: { anis: 2, debris: 900, particles: 800, ao: true, msaa: 0, shadow: 2048, ground: 320, dpr: 1, max: 2.1e6, phys: 260, slabs: 130 },
   high: { anis: 4, debris: 1700, particles: 1300, ao: true, msaa: 4, shadow: 3072, ground: 320, dpr: 1.5, max: 3.4e6, phys: 420, slabs: 220 },
 };
-// A 4x resolve costs about 8 ms a frame on the Adreno this pass measured, and the
-// high tier is already past its budget there without it, so the high tier keeps
-// MSAA only where the GPU has the room to spare for it. Measured 2026-12-30 with
-// an interleaved A/B at 1920x1080, resolution held at 1: high ran 36.3 ms calm
-// and 54.7 ms under destruction at msaa 0, and 44.7 ms and 63.6 ms at msaa 4.
-// The clamp used to be silent, so Graphics now says what it means — see
-// drawSettings(). Note it is the tier mapping that decides this, and it is left
-// alone on purpose: auto-detecting this class of hardware as high would put the
-// default frame at ~38 ms rather than the ~23 ms medium measures.
+// A 4x resolve cost about 8 ms a frame on the measured Adreno X1-45, so reserve
+// it for recognized discrete GPUs with a supported four-sample path. Integrated
+// GPUs may still receive High, but they do not inherit that MSAA cost. Measured
+// 2026-12-30 at 1920x1080: Adreno High ran 36.3 ms calm / 54.7 ms under destruction
+// at msaa 0, and 44.7 / 63.6 ms at msaa 4. The Graphics panel explains the clamp.
 QUAL.high.msaa = highMsaa(detectSync());
 // A full quota is not private mode: the write still has to land somewhere, so the
 // session keeps this key in memory and says so instead of dropping every later save.
@@ -84,7 +81,7 @@ class Game {
     this.sun = new THREE.DirectionalLight(0xffffff, 1); this.sun.castShadow = true; const s = this.sun.shadow; s.mapSize.set(this.q.shadow, this.q.shadow); s.camera.left = s.camera.bottom = -330; s.camera.right = s.camera.top = 330; s.camera.near = 10; s.camera.far = 1700; s.bias = -.0006; s.normalBias = .9; this.scene.add(this.sun, this.sun.target);
     this.fx = new FX(this.q); this.fx.addLights(this.scene); this.fx.onBoom = (p, rr) => this.audio.boom(clamp(rr / 26, .15, .9)); this.pipe = new Pipeline(r, this.q);
     this.time = 0; this.levelTime = 0; this.shakeA = 0; this.flash = 0; this.fighters = []; this.shots = []; this.quakes = []; this.jobs = []; this.domes = []; this.plumes = []; this.menu = true; this.state = 'menu'; this.over = false; this.armor = 1; this.diff = 1; this.god = false; this.res = 1; this.ft = 16; this.raw = 16; this.resT = 0; this.gpuFrame = null; this.shadowDirty = false; this.slowT = 0; this.stopT = 0; this.white = 0; this.rush = 0; this.rushC = new THREE.Color(); this.impC = new THREE.Color(); this.imp = null;
-    this.yaw = 0; this.pitch = .08; this.camD = 100; this.keys = {}; this.edge = {}; this.mouse = [false, false, false]; this.aim = V3(); this.score = 0; this.comboN = 0; this.comboT = 0; this.resize();
+    this.yaw = 0; this.pitch = .08; this.camD = 100; this.keys = {}; this.edge = {}; this.mouse = [false, false, false]; this.aim = V3(); this.aimOrigin = V3(); this.score = 0; this.comboN = 0; this.comboT = 0; this.resize();
   }
   shake(a, cont) { this.shakeA = cont ? Math.max(this.shakeA, a) : Math.min(3.6, this.shakeA + a); }
   // The name of the move that just landed, with the combo so far
@@ -106,9 +103,9 @@ class Game {
     U.uAmb.value.copy(U.uHor.value).multiplyScalar(.55).add(new THREE.Color().copy(U.uZen.value).multiplyScalar(.5)); U.uFog.value = L.fog; U.uFogH.value = L.fogH; U.uNight.value = L.night || 0; U.uWet.value = L.wet || 0; const k = this.sky.u; C(k.uCloud, L.cloud); k.uCover.value = L.cover; k.uPlanet.value = L.planet || 0; k.uDisc.value = L.night === 1 ? .1 : photo && L.cover > .7 ? .15 : 1; k.uBolt.value = this.bolt = 0; this.sky.grade(photo, L, a);
     const m = Math.max(...L.sun); this.sun.color.setRGB(L.sun[0] / m, L.sun[1] / m, L.sun[2] / m, THREE.LinearSRGBColorSpace); this.sun.intensity = m * 2.9; this.scene.environment = this.sky.environment(this.renderer, { city, night: L.night > .5, ground: L.ground }, 7); this.scene.environmentIntensity = 1; this.pipe.exposure = L.exp; this.pipe.fin.uniforms.uTint.value.setRGB(...L.tint, THREE.LinearSRGBColorSpace); this.fx.dustCol = L.dust; this.fx.rain(L.rain ? (this.q.particles < 500 ? L.rain / 2 : L.rain) : 0, L.fall || 'rain');
   }
-  scenario(id) { if (id === 'title') return { ...TITLE }; if (/^c\d+m\d+$/.test(id)) return stage(id); if (id === 'random') return rollWorld(opt.seed); let s = SCENARIOS.find(x => x.id === id) || SCENARIOS[0]; if (s.id === 'free') { const ct = opt.place.startsWith('city:') && CITIES[opt.place.slice(5)] ? opt.place.slice(5) : null, o = ct ? { ...s, city: ct } : opt.place === 'random' ? rollWorld(opt.seed) : SCENARIOS.find(x => x.id === { city: 'downfall', harbor: 'harbor', desert: 'sands', alien: 'hive', noon: 'free' }[opt.place]) || s; s = { ...o, id: 'free', name: s.name, place: s.place, text: s.text, goal: s.goal, time: 0, army: s.army, targets: 0, rival: opt.riv }; } return s; }
+  scenario(id) { if (id === 'title') return { ...TITLE }; if (/^c\d+m\d+$/.test(id)) return stage(id); if (id === 'random') return rollWorld(opt.seed); let s = SCENARIOS.find(x => x.id === id) || SCENARIOS[0]; if (s.id === 'free') { const ct = opt.place.startsWith('city:') && CITIES[opt.place.slice(5)] ? opt.place.slice(5) : null, o = ct ? { ...s, city: ct } : opt.place === 'random' ? rollWorld(opt.seed) : SCENARIOS.find(x => x.id === { city: 'downfall', harbor: 'harbor', desert: 'sands', alien: 'hive', noon: 'free' }[opt.place]) || s; s = { ...o, id: 'free', name: s.name, place: s.place, text: s.text, goal: s.goal, time: 0, seed: opt.seed, army: s.army, targets: 0, rival: opt.riv }; } return s; }
   async load(id, menu) {
-    this.loading = true; document.body.classList.add('busy'); const tick = async (t, p) => { $('loadt').textContent = t; $('loadb').style.width = p + '%'; await new Promise(r => setTimeout(r, 16)); }; $('load').hidden = false; await tick('Loading surfaces', 4); await loadSurfaces(this.q.tex || 1024, k => { $('loadb').style.width = 4 + k * 24 + '%'; }, this.q.anis); await tick('Starting physics', 28); if (!joltReady()) await Promise.race([loadJolt().catch(e => console.warn('Jolt did not load, using the simple solver', e)), new Promise(r => setTimeout(r, 15000))]);
+    this.loading = true; document.body.classList.add('busy'); try { const tick = async (t, p) => { $('loadt').textContent = t; $('loadb').style.width = p + '%'; await new Promise(r => setTimeout(r, 16)); }; $('load').hidden = false; await tick('Loading surfaces', 4); await loadSurfaces(this.q.tex || 1024, k => { $('loadb').style.width = 4 + k * 24 + '%'; }, this.q.anis); await tick('Starting physics', 28); if (!joltReady()) await Promise.race([loadJolt().catch(e => console.warn('Jolt did not load, using the simple solver', e)), new Promise(r => setTimeout(r, 15000))]);
     this.clear(); this.cancelInput();
     this.duel = !menu && id === 'free' ? duelPreset(location.search, opt.body) : null;
     const sc = this.sc = this.scenario(id), bio = BIOMES[sc.biome];
@@ -132,9 +129,10 @@ class Game {
       const h = [.75, 1, 1.35][opt.diff]; let f; if (sc.boss === 'king') { const key = opt.body === 'harbinger' ? 'astral' : 'harbinger'; await loadCast(key, opt.quality); f = new Fighter(this, key, { ai: true, tint: 0xe9e4ff, hp: 1.35 * h, power: [.45, .6, .95][opt.diff] }); f.boss = true; f.title = 'The Hollow King'; f.big = 1.3; f.size(1); f.body.group.traverse(m => { if (m.material && m.material.userData.grow) m.material.color.setRGB(5.2, 4.9, 4.6); }); /* a paler skin */ f.spawn(W.rivalSpawn, Math.PI); f.brain = new RivalAI(f); f.I0 = { mx: 0, mz: 0, aim: W.spawn.clone().setY(40) }; } else { W.fx = this.fx; f = makeBoss(this, sc.boss, { hp: h, pow: 1 }); W.killedNow = 0; } this.rival = f; this.fighters.push(f);
     }
     if (W.phys) for (const f of this.fighters) if (!f.machine) W.phys.titan(f); this.army = this.duel ? null : new Army(this, sc.army); this.armor = [.6, 1, 1.45][opt.diff] * (sc.hit || 1); this.diff = [.7, 1, 1.35][opt.diff]; this.yaw = this.duel ? this.player.yaw : 0; this.pitch = .13; this.levelTime = 0; this.over = false; this.score = 0; this.maxCombo = 1; this.comboN = this.comboT = this.slowT = 0; this.ending = null; $('combo').classList.remove('on'); $('combon').textContent = ''; $('combon')._v = ''; this.kills = 0; this.menu = menu; await tick('Lighting the sky', 84); { if (!W.org && W.buildings.length) W.streets = new StreetLight(W); for (const h of W.herds) h.board(this.renderer); W.cull(this.camera, null); // draw every hidden effect once now, so the first blast does not stall while shaders build
-      await this.warmShaders(); // link every program the warm render below would otherwise build on the spot
+      prepareBases(W); await this.warmShaders(); // link every program the warm render below would otherwise build on the spot
       const hid = []; for (const s of [this.scene, this.fx.scene]) s.traverse(o => { if (!o.visible) { hid.push(o); o.visible = true; } }); const cn = []; this.scene.traverse(o => { if (o.isInstancedMesh && o.count === 0) { cn.push(o); o.count = 1; } }); this.shadowDirty = true; this.renderer.shadowMap.needsUpdate = true; this.pipe.render(this.scene, this.camera, this.fx); hid.forEach(o => o.visible = false); cn.forEach(o => o.count = 0); }
-    this.frame(.016, true); await tick('Ready', 100); $('load').hidden = true; document.body.classList.remove('busy'); this.loading = false; this.last = performance.now();
+    this.frame(.016, true); await tick('Ready', 100); $('load').hidden = true; this.last = performance.now();
+    } finally { this.loading = false; document.body.classList.remove('busy'); }
   }
   // What the world is told to do when something falls, groans or lands, and the
   // pipes under its streets: every callback it is handed lives here.
@@ -381,15 +379,15 @@ class Game {
     { const R = this.rival, f = P.dash ? P.dash.foe : R && R.fling && R.fling.by === P && R.fling.t < 1.2 ? R : null; if (f && this.state === 'play') { const y = Math.atan2(f.pos.x - P.pos.x, f.pos.z - P.pos.z), D = Math.hypot(f.pos.x - P.pos.x, f.pos.z - P.pos.z); this.yaw += wrapAngle(y - this.yaw) * (1 - Math.exp(-(P.dash ? 14 : 5) * dt)); this.pitch = damp(this.pitch, clamp(Math.atan2(P.pos.y + h * .8 - f.pos.y - 20, D), -.7, .8), 4, dt); } }
     const cast=P.tech?.active, reach=cast&&!quiet?smooth(0,.27,cast.t)*(1-smooth(cast.duration-.27,cast.duration,cast.t)):0, groundCast=P.key==="hrimnar"&&cast?.kind==="attack", look=clamp(this.pitch+reach*(groundCast?.305:P.ratio<1?.187:.088),-.8,1.33);const flank=reach*(groundCast?1.02:cast?.kind==="attack"?.79:P.key==="nhalos"?.71:.38),lens=this.yaw+flank;const cp=Math.cos(look), d=_d.set(Math.sin(lens)*cp,-Math.sin(look),Math.cos(lens)*cp), ch = Math.max(P.charge, P.bomb, P.deep, P.morph ? 1.4 : 0), want = (P.ratio<1?h*(2.08+reach*2.13):h*1.42) * (1 + reach*(groundCast?.34:.224) + (P.beam ? .22 : 0) + ch * .16 + (P.air && P.plan.fly ? .12 : 0) + P.bomb * .35);
     this.over1 = damp(this.over1 ?? .32, P.beam ? .5 : P.charge > .1 ? .41 : .32, 5, dt); /* step aside so the beam can be seen past the titan */ const t = _a.set(P.pos.x - Math.cos(this.yaw) * h * this.over1, P.pos.y + h * (.86 + (P.ratio<1?.35:0) + reach*(groundCast?.16:.07) + P.bomb * .2), P.pos.z + Math.sin(this.yaw) * h * this.over1); if(cast&&reach>0){const ext=reach*Math.max(h,65)*(groundCast?.49:cast.kind==="attack"||P.key==="nhalos"?.33:0);t.x+=ext*Math.sin(this.yaw);t.z+=ext*Math.cos(this.yaw)}this.ct = this.ct || t.clone(); if (this.ct.distanceTo(t) > 200) this.ct.copy(t); this.ct.x = damp(this.ct.x, t.x, 11, dt); this.ct.y = damp(this.ct.y, t.y, 8, dt); this.ct.z = damp(this.ct.z, t.z, 11, dt);
-    _b.copy(d).negate(); let D = this.world.ray(this.ct, _b, want, 3, 12); if (D < want) D = Math.max(34, D - 5); this.camD = damp(this.camD, D, D < this.camD ? 14 : 3, dt); cam.position.copy(this.ct).addScaledVector(d, -this.camD); const g = this.world.height(cam.position.x, cam.position.z) + (this.sc.boss === 'fortress' ? 17 : 3.5) /* above the trees when the fight is overhead */; if (cam.position.y < g) cam.position.y = g; if (this.world.coast && cam.position.y < 2) cam.position.y = 2;
+    _b.copy(d).negate(); let D = this.world.ray(this.ct, _b, want, 3, 12); if (D < want) D = Math.max(34, D - 5); this.camD = damp(this.camD, D, D < this.camD ? 14 : 3, dt); cam.position.copy(this.ct).addScaledVector(d, -this.camD); const g = this.world.height(cam.position.x, cam.position.z) + (this.sc.boss === 'fortress' ? 17 : 3.5) /* above the trees when the fight is overhead */; if (cam.position.y < g) cam.position.y = g; if (this.world.coast && cam.position.y < 2) cam.position.y = 2; this.aimOrigin.copy(cam.position);
     const s = quiet ? 0 : this.shakeA, q = this.time * 31; cam.position.x += Math.sin(q * 1.1) * s * .9; cam.position.y += Math.sin(q * 1.37 + 2) * s * .9; _c.copy(cam.position).add(d); cam.up.set(Math.sin(q * .9) * s * .008, 1, 0); cam.lookAt(_c); cam.up.set(0, 1, 0); cam.updateMatrixWorld();
     // Keep chase, manual bearing and the occlusion spring alive under the reveal.
     if (P.morph && !quiet && this.state === 'play') morphCam(this,P,cam,h);
     // where is the crosshair pointing?
-    const k = this.world.trace(cam.position, d, 1500, this.camD + 14); this.aim.copy(cam.position).addScaledVector(d, k); this.lockOn = false;
-    if (this.rival && this.rival.machine && !this.rival.dead) { let bd = .985; for (const p of this.rival.marks()) { const v = _c.copy(p).sub(cam.position), L = v.length(), a = v.dot(d) / L; if (a > bd && L < k + 80) { bd = a; this.aim.copy(p); this.lockOn = true; } } }
-    if (this.lockOn) { /* on a boss */ } else if (this.rival && !this.rival.dead && !this.rival.machine) { this.rival.center(_c); const v = _c.clone().sub(cam.position), L = v.length(), dt2 = v.dot(d) / L; if (dt2 > .984 && L < k + 60) { this.aim.copy(_c); this.lockOn = true; } }
-    else if (this.army) { let bd = .9965; for (const u of this.army.units) { if (u.hp <= 0) continue; const v = _c.copy(u.p).sub(cam.position), L = v.length(), a = v.dot(d) / L; if (a > bd && L < k + 20) { bd = a; this.aim.copy(u.p); this.lockOn = true; } } }
+    const k = this.world.trace(this.aimOrigin, d, 1500, this.camD + 14); this.aim.copy(this.aimOrigin).addScaledVector(d, k); this.lockOn = false;
+    if (this.rival && this.rival.machine && !this.rival.dead) { let bd = .985; for (const p of this.rival.marks()) { const v = _c.copy(p).sub(this.aimOrigin), L = v.length(), a = v.dot(d) / L; if (a > bd && L < k + 80) { bd = a; this.aim.copy(p); this.lockOn = true; } } }
+    if (this.lockOn) { /* on a boss */ } else if (this.rival && !this.rival.dead && !this.rival.machine) { this.rival.center(_c); const v = _c.clone().sub(this.aimOrigin), L = v.length(), dt2 = v.dot(d) / L; if (dt2 > .984 && L < k + 60) { this.aim.copy(_c); this.lockOn = true; } }
+    else if (this.army) { let bd = .9965; for (const u of this.army.units) { if (u.hp <= 0) continue; const v = _c.copy(u.p).sub(this.aimOrigin), L = v.length(), a = v.dot(d) / L; if (a > bd && L < k + 20) { bd = a; this.aim.copy(u.p); this.lockOn = true; } } }
   }
   hud() {
     showTech(this, pad);
@@ -423,7 +421,7 @@ class Game {
     markers(this);
   }
   loop(t) {
-    requestAnimationFrame(x => this.loop(x)); padFrame(clamp((t - (this.lastP || t)) / 1000, 0, .1)); this.lastP = t; if (this.loading) return; const raw = t - (this.last || t); this.last = t; if (this.state === 'pause' || !this.world || raw <= 0) return; this.raw = raw; this.gpuFrame = null; this.frame(Math.min(raw / 1000, .045)); this.stepRes(t); // hold a smooth frame rate by trading resolution
+    requestAnimationFrame(x => this.loop(x)); if (opt.fps && !this.loading && t > this.last && t - this.last < 1000 / opt.fps - 3) return; padFrame(clamp((t - (this.lastP || t)) / 1000, 0, .1)); this.lastP = t; if (this.loading) return; const raw = t - (this.last || t); this.last = t; if (this.state === 'pause' || !this.world || raw <= 0) return; this.raw = raw; this.gpuFrame = null; this.frame(Math.min(raw / 1000, .045)); this.stepRes(t); // hold a smooth frame rate by trading resolution
   }
   // Trade resolution for a steady frame rate, one step at most every ~500 ms: the
   // old 71-frame gate needed 2.4 s per step at 30 fps, so 1.0 -> 0.5 took ~12 s
@@ -433,11 +431,33 @@ class Game {
   // answers ~0. Over 50 ms the step cuts harder than the gentle 0.86.
   stepRes(t) {
     if (document.hidden || this.lost || this.raw >= 1000) return;
-    const ms = this.gpuFrame ?? 0; this.ft = lerp(this.ft, ms > .5 ? ms : this.raw, .06);
+    const ms = this.gpuFrame ?? 0, timed = ms > .5, wait = opt.fps === 30 ? 16 : 0; // a chosen limit is not a slow frame
+    this.ft = lerp(this.ft, timed ? ms : Math.max(0, this.raw - wait), .06); this.pace = lerp(this.pace ?? 16, Math.max(0, this.raw - wait), .06); this.ftNow = lerp(this.ftNow ?? 16, this.raw - wait, .25); this.steady(timed);
     if (t - (this.resT || 0) < 500) return; // one step at most every ~500 ms
     this.resT = t; const o = this.res;
+    // Without a GPU timer a slow frame may be the processor, or a display held at
+    // 30 by a power saver. Fewer pixels help neither: if the lowest resolution
+    // bought no time, give the picture back and wait before trying again.
+    if (t < (this.resHold || 0)) return;
+    if (!timed && o === 1) { this.resFt = Math.max(this.ft, this.ftNow); this.resLow = 0; } // ft is still climbing when the first step down comes
+    if (!timed && o <= .5 && this.resFt > 27) { this.resLow ||= t; if (t - this.resLow > 2500) { if (this.ft > this.resFt * .9) { this.res = 1; this.resHold = t + 30000; this.resize(); return; } this.resFt = 0; } }
     if (this.ft > 50) this.res = Math.max(.5, this.res * .7); else if (this.ft > 27) this.res = Math.max(.5, this.res * .86); else if (this.ft < 17.5 && this.res < 1) this.res = Math.min(1, this.res * 1.1);
     if (Math.abs(o - this.res) > .01) this.resize();
+  }
+  // Auto quality: when a fight stays below about 28 frames a second for eight
+  // seconds and resolution has nothing left to give, take the next preset down.
+  // It never climbs back by itself, so the picture cannot flip between the two.
+  steady(timed) {
+    if (!opt.auto || this.state !== 'play' || this.title) { this.slowS = 0; return; }
+    const spent = this.res <= .55 || this.resHold > this.resT || (timed && this.ft < this.pace * .6), s = Math.min(this.raw, 100) / 1000;
+    this.slowS = this.pace > 36 && spent ? (this.slowS || 0) + s : Math.max(0, (this.slowS || 0) - s);
+    const next = { high: 'medium', medium: 'low' }[opt.quality]; if (this.slowS < 8 || !next) return;
+    this.slowS = 0; opt.quality = next; save(); this.setQuality(QUAL[next]); this.toast(`Graphics set to ${next}`, 'This keeps the fight smooth. You can change it in Settings.');
+  }
+  // The picture changes now. Rubble, ground detail and models follow with the next world.
+  setQuality(q) {
+    this.q = this.pipe.q = q; const s = this.sun.shadow; if (s.mapSize.x !== q.shadow) { s.mapSize.set(q.shadow, q.shadow); s.map?.dispose(); s.map = null; }
+    this.shadowDirty = true; this.resize();
   }
 }
 // Combat is spliced into Game and reads the fields only main.js builds: world, camera, fx, audio, army, shots, quakes, jobs, plumes, domes, clashS, mash, duel, flash, stopT, imp, impC, time and fighters.
@@ -468,7 +488,8 @@ function drawPad() {
    $('padmap').innerHTML = ACTIONS.map(([k, n]) => `<button data-a="${k}"><span>${n}</span><b>${pad.wait === k ? 'Press a button' : pad.label(k)}</b></button>`).join(''); $('rum').checked = pad.rumbleOn; $('pnames').value = pad.names; $('padhint').textContent = `Left stick moves, right stick aims. In menus, ${pad.name(0)} selects and ${pad.name(1)} goes back. To change a button, pick an action, then press the button you want.`; $('padpic').hidden = pad.style !== 'lite'; const K = k => `<kbd>${pad.label(k)}</kbd>`;
   $('padkeys').innerHTML = `<p>${K('fire')} hold for a beam, let go to fire</p><p>${K('melee')} strike, hold to grab ${K('nova')} shockwave ${K('bomb')} hold for bomb</p><p>${K('melee')} with ${K('run')} to rush, ${K('up')} to launch, ${K('down')} to slam, ${K('power')} to vanish</p><p>${K('deep')} hold, then release to blow the ground open</p><p>${K('change')} transform when ready ${K('rage')} ascend</p><p>${K('signature')} signature ${K('special')} special</p><p>${K('power')} power up ${K('run')} run ${K('up')} leap or fly ${K('down')} down</p>`;
 }
-let G; const screens = ['title', 'menu', 'help', 'ups', 'pause', 'end'], calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+let G, hardwareCaps = null, hardwareProbe = null, hardwareProbeFailed = false;
+const screens = ['title', 'menu', 'help', 'ups', 'pause', 'end'], calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Letters that arrive behind three sliding shutters
 function shutter(e, t) { if (e._t === t) return; e._t = t; e.setAttribute('aria-label', t); e.innerHTML = [...t].map((c, i) => `<span aria-hidden="true" style="--i:${i}" data-c="${c}"><b data-c="${c}">${c === ' ' ? '&nbsp;' : c}</b></span>`).join(''); }
 function show(id) {
@@ -485,6 +506,7 @@ function settingsPanel(name,enter=true) {
     button.setAttribute('aria-pressed',active);
     $(button.dataset.panel).hidden = !active;
   }
+  if (name === 'graphics') probeHardware();
   document.querySelector('.settings-body').scrollTop = 0;
   if (enter) {
     const first = $(name).querySelector(':is(input,select,button):not([hidden]):enabled');
@@ -492,11 +514,40 @@ function settingsPanel(name,enter=true) {
   }
 }
 $('settingtabs').onclick = e => { if (e.target.dataset.panel) settingsPanel(e.target.dataset.panel); };
+function hardwareStatus() {
+  const c = detectSync(), tier = gpuTier(c), reason = gpuTierReason(c).replace(/^(?:Low|Medium|High):\s*/, '');
+  $('gpuinfo').textContent = `Detected renderer: ${c.renderer || 'Unknown WebGL 2 renderer'}. Automatic tier: ${tier} — ${reason} Current preset: ${opt.quality}.${opt.auto ? ' Auto is on.' : ''}`;
+  if (hardwareProbeFailed) {
+    $('computeinfo').textContent = 'WebGPU and WebNN/NPU checks could not complete. The game continues to render with WebGL 2.';
+    return;
+  }
+  if (!hardwareCaps) {
+    $('computeinfo').textContent = 'WebGPU and WebNN/NPU support is checked when Graphics settings open.';
+    return;
+  }
+  const w = hardwareCaps.webgpu || {}, m = hardwareCaps.ml || {};
+  const webgpu = !w.api ? 'WebGPU is not available in this browser.' : !w.adapter ? 'The WebGPU API is present, but no adapter is available.' : !w.device ? 'A WebGPU adapter was found, but no device could be created.' : `WebGPU device available${w.vendor || w.architecture ? ` (${[w.vendor,w.architecture].filter(Boolean).join(' / ')})` : ''}.`;
+  const webnn = !m.api ? 'WebNN/NPU is not available in this browser.' : m.device === 'npu' ? 'A WebNN NPU is available.' : m.device ? `WebNN ${m.device.toUpperCase()} is available; an NPU was not confirmed.` : 'The WebNN API is present, but no usable device was found.';
+  $('computeinfo').textContent = `${webgpu} ${webnn} Rendering stays on WebGL 2; the game does not dispatch workloads to WebGPU or WebNN.${idleGpu(hardwareCaps) ? ` This computer also has a faster ${idleGpu(hardwareCaps)} graphics chip that the browser is not using. In your system's graphics settings, set this browser to high performance.` : ''}`;
+}
+function probeHardware() {
+  if (hardwareProbe) return hardwareProbe;
+  $('computeinfo').textContent = 'Checking WebGPU and WebNN/NPU support…';
+  hardwareProbe = detectAsync().then(caps => {
+    hardwareCaps = caps;
+    if (!$('help').hidden && !$('graphics').hidden) hardwareStatus();
+  }).catch(() => {
+    hardwareProbeFailed = true;
+    if (!$('help').hidden && !$('graphics').hidden) hardwareStatus();
+  });
+  return hardwareProbe;
+}
 function drawSettings() {
   $('vol').value = opt.vol; $('sens').value = opt.sens; $('inv').checked = opt.inv;
   $('mus').value = opt.mus ?? .7;
   for (const id of ['clean','dim']) $(id).checked=!!opt[id];
-  // Say what High is on this machine instead of silently dropping its 4x resolve.
+  // Explain the automatic recommendation separately from the saved preset.
+  hardwareStatus();
   $('msaanote').hidden = QUAL.high.msaa !== 0;
 }
 // A campaign that could not be read says so where the player is actually looking:
@@ -520,7 +571,7 @@ function drawMenu() {
   $('traits').innerHTML = stat('Melee','melee','×') + stat('Health','hp',' HP') + stat('Run','run',' m/s') +
     (p.fly ? stat(p.hover ? 'Hover' : 'Flight','air',' m/s') : '<li><span>Flight</span><b>Grounded · leaps</b></li>');
   phoneSummary(p.name, inCamp(), inCamp()?mission(picked()).name:cards().find(s=>s.id===opt.scene)?.name);
-  const C = inCamp(); $('mcamp').setAttribute('aria-pressed', C); $('mfree').setAttribute('aria-pressed', !C); $('chaps').hidden = !C; $('scenes').classList.toggle('camp', C); $('pts').textContent = camp.s.pts.toLocaleString(); $('go').textContent = C ? 'Start mission' : 'Start rampage'; $('diff').value = opt.diff; $('quality').value = opt.quality; if (C) return drawCamp();
+  const C = inCamp(); $('mcamp').setAttribute('aria-pressed', C); $('mfree').setAttribute('aria-pressed', !C); $('chaps').hidden = !C; $('scenes').classList.toggle('camp', C); $('pts').textContent = camp.s.pts.toLocaleString(); $('go').textContent = C ? 'Start mission' : 'Start rampage'; $('diff').value = opt.diff; $('quality').value = opt.auto ? 'auto' : opt.quality; $('fps').value = opt.fps; if (C) return drawCamp();
   const all = cards(); $('scenes').innerHTML = all.map(s => `<button data-s="${s.id}" aria-pressed="${s.id === opt.scene}"><b>${s.name}</b><span>${s.place}</span>${best[s.id] ? `<small>Best ${best[s.id].toLocaleString()}</small>` : ''}</button>`).join(''); const s = all.find(x => x.id === opt.scene) || all[0]; $('brief').textContent = s.brief || s.text; $('rndopt').hidden = !(s.id === 'random' || (s.id === 'free' && opt.place === 'random')); $('code').value = toCode(opt.seed); $('freeopt').hidden = s.id !== 'free'; $('place').value = opt.place; $('god').checked = opt.god; $('army').checked = opt.army; $('riv').checked = opt.riv; $('prac').checked = opt.prac;
 }
 // The campaign's half of the menu: chapters, then the missions of the one that is open
@@ -550,22 +601,54 @@ function endUI(win, first) {
   const c = G.sc.camp, m = c && mission(G.sc.id), nx = c && win && MISSIONS[MISSIONS.findIndex(x => x.id === m.id) + 1]; ahead = nx ? nx.id : ''; const last = c && win && m.n === CHAPTERS[m.ch].list.length - 1; $('endp').textContent = !last ? '' : nx ? `Chapter ${m.ch + 1} complete. Next: ${CHAPTERS[nx.ch].name}` : first ? 'The calling has stopped. You are the last titan standing, and the campaign is complete.' : 'Campaign complete.';
   $('next').hidden = !nx; $('next').className = nx ? 'main' : 'alt'; $('retry').className = nx ? 'alt' : 'main'; $('retry').textContent = !c ? 'Play again in a new world' : win ? 'Play it again' : 'Try again'; $('eups').hidden = !c;
 }
-let busy = false, again = false; async function preview() { if (busy) { again = true; return; } busy = true; do { again = false; G.state = 'menu'; await G.load(sceneId(), true); } while (again); busy = false; }
+let busy = false, again = false;
+async function loadScene(id, menu) {
+  try { await G.load(id, menu); return true; }
+  catch (e) {
+    if (window.__loadFailed) { window.__loadFailed(e); return false; }
+    throw e;
+  }
+}
+async function preview() {
+  if (busy) { again = true; return; }
+  busy = true;
+  try {
+    do {
+      again = false; G.state = 'menu';
+      if (!await loadScene(sceneId(), true)) return;
+    } while (again);
+  } finally { busy = false; }
+}
 function roll(n) { if (busy) return; opt.seed = n; save(); drawMenu(); G.audio.ui(1); preview(); }
 const tune = sc => sc.rival || sc.boss ? 'm_duel' : (G.seed || 0) % 2 ? 'm_rampage' : 'm_chase';
-async function start() { if (busy) return; busy = true; G.audio.start(); lock(); await G.load(sceneId(), false); busy = false; G.god = !G.duel && !inCamp() && opt.scene === 'free' && opt.god; G.prac = !G.duel && !inCamp() && opt.scene === 'free' && opt.prac; G.state = 'play'; show(null); G.audio.heat = .5; G.audio.music(tune(G.sc)); G._pf = -1; $('restart').textContent = inCamp() ? 'Restart this mission' : opt.scene === 'random' ? 'Restart this world' : 'Restart in a new world'; G.toast(G.sc.name, G.sc.text); G.audio.roar(opt.body, 1); G.player.roarT = 1.2; $('keys').classList.add('on'); clearTimeout(G.kt); G.kt = setTimeout(() => $('keys').classList.remove('on'), 14000); if (!document.pointerLockElement) G.freeLook = true; }
+async function start() {
+  if (busy) return;
+  busy = true;
+  try {
+    G.audio.start(); lock();
+    if (!await loadScene(sceneId(), false)) return;
+  } finally { busy = false; }
+  G.god = !G.duel && !inCamp() && opt.scene === 'free' && opt.god; G.prac = !G.duel && !inCamp() && opt.scene === 'free' && opt.prac; G.state = 'play'; show(null); G.audio.heat = .5; G.audio.music(tune(G.sc)); G._pf = -1; $('restart').textContent = inCamp() ? 'Restart this mission' : opt.scene === 'random' ? 'Restart this world' : 'Restart in a new world'; G.toast(G.sc.name, G.sc.text); G.audio.roar(opt.body, 1); G.player.roarT = 1.2; $('keys').classList.add('on'); clearTimeout(G.kt); G.kt = setTimeout(() => $('keys').classList.remove('on'), 14000); if (!document.pointerLockElement) G.freeLook = true; }
 function lock() { if (G.phone) { G.freeLook=true; return; } if (pad.active) { G.freeLook = true; return; } try { const p = canvas.requestPointerLock && canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { G.freeLook = true; }); } catch { G.freeLook = true; } }
 function pause() { if (G.state !== 'play') return; if (G.outcome) { G.finish(G.outcome.win); return; } G.state = 'pause'; G.cancelInput(); if (document.pointerLockElement) document.exitPointerLock(); G.audio.quiet(); G.audio.suspend(true); show('pause'); }
 function resume() { G.cancelInput(); G.audio.suspend(false); G.state = 'play'; show(null); lock(); G.last = performance.now(); }
 // The opening, then the title. Any press moves it along.
 function onTitle(skip) { const T = G.title; if (!T || busy) return; if (!G.audio.on) { G.audio.start(); G.audio.music('m_menu'); } if (skip ? T.skip() : T.press()) toMenu(); titleUI(); }
 function titleUI() { const T = G.title, end = !!T && (T.phase === 'hold' || T.phase === 'reveal'), was = $('tmenu').hidden; $('tmenu').hidden = !end; $('skip').hidden = end; if (T) { const p = T.phase; $('tform').textContent = p === 'rise' || p === 'ready' ? FORMS[G.player.key][3].name : ''; $('skipt').textContent = p === 'idle' ? (G.phone?'Tap to transform':'Press any button to transform') : p === 'ready' ? (G.phone?'Tap to unleash':'Press any button to unleash') : ''; $('skipk').textContent = (pad.active ? pad.name(1) : 'Esc') + ' to skip'; } if (end && was && !$('title').hidden) $('enter').focus({ focusVisible: false }); }
-async function opening() { if (busy) return; busy = true; G.audio.suspend(false); G.state = 'title'; $('tmenu').hidden = $('skip').hidden = true; show('title'); await G.load('title', true); G.title.onPhase = titleUI; busy = false; titleUI(); }
+async function opening() {
+  if (busy) return;
+  busy = true;
+  try {
+    G.audio.suspend(false); G.state = 'title'; $('tmenu').hidden = $('skip').hidden = true; show('title');
+    if (!await loadScene('title', true)) return;
+    G.title.onPhase = titleUI;
+  } finally { busy = false; }
+  titleUI();
+}
 async function toMenu() { if (ahead) { opt.mission = ahead; opt.replay = ''; ahead = ''; save(); } G.audio.suspend(false); G.audio.music('m_menu'); G.state = 'menu'; show('menu'); drawMenu(); await preview(); }
 
-// The probe's throwaway context is gone and its WebGPU and NPU reading is in
-// before the game makes the renderer that has to live with it.
-await detectAsync().catch(() => {});
+// WebGPU and WebNN probes run on demand from Graphics settings, not on the
+// game's startup path, so capability reporting cannot delay renderer creation.
 try { G = new Game(); } catch (e) { $('load').hidden = false; $('loadt').textContent = 'This browser could not start 3D graphics. Turn on hardware acceleration and reload.'; throw e; }
 function resolveCampaign() {
   if (!camp.open(opt.mission) || (camp.s.done[opt.mission] && opt.replay !== opt.mission)) {
@@ -642,10 +725,11 @@ function wireMenus() {
   connectCampaign();
   window.addEventListener('online',connectCampaign);
   window.addEventListener('focus',connectCampaign);
-  $('go').onclick = start; $('retry').onclick = () => { if (busy) return; if (!inCamp() && opt.scene === 'random') { opt.seed = newSeed(); save(); } start(); }; $('roll').onclick = () => roll(newSeed()); $('code').onchange = e => { const n = fromCode(e.target.value); if (n >= 0) roll(n); else e.target.value = toCode(opt.seed); }; $('code').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); }; $('resume').onclick = resume; $('restart').onclick = start; $('quit').onclick = $('back').onclick = toMenu; $('helpb').onclick = () => show('help'); $('helpx').onclick = () => { show(G.title ? 'title' : 'menu'); $(G.title ? 'enter' : 'helpb').focus(); }; $('thelp').onclick = () => show('help'); $('replay').onclick = opening; $('title').onclick = e => { if (!e.target.closest('#thelp')) onTitle(); };
+  $('go').onclick = start; const anew = random => { if (busy) return; if (!inCamp() && (opt.scene === 'free' || random && opt.scene === 'random')) { opt.seed = newSeed(); save(); } start(); }; /* free play keeps its seed, so a new world has to be asked for */ $('retry').onclick = () => anew(true); $('roll').onclick = () => roll(newSeed()); $('code').onchange = e => { const n = fromCode(e.target.value); if (n >= 0) roll(n); else e.target.value = toCode(opt.seed); }; $('code').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); }; $('resume').onclick = resume; $('restart').onclick = () => anew(false); $('quit').onclick = $('back').onclick = toMenu; $('helpb').onclick = () => show('help'); $('helpx').onclick = () => { show(G.title ? 'title' : 'menu'); $(G.title ? 'enter' : 'helpb').focus(); }; $('thelp').onclick = () => show('help'); $('replay').onclick = opening; $('title').onclick = e => { if (!e.target.closest('#thelp')) onTitle(); };
   $('place').onchange = e => { opt.place = e.target.value; save(); drawMenu(); preview(); }; $('god').onchange = e => { opt.god = e.target.checked; save(); }; $('army').onchange = e => { opt.army = e.target.checked; save(); }; $('riv').onchange = e => { opt.riv = e.target.checked; save(); }; $('prac').onchange = e => { opt.prac = e.target.checked; save(); }; $('diff').onchange = e => { opt.diff = +e.target.value; save(); }; $('inv').onchange = e => { opt.inv = e.target.checked; save(); };
   for (const id of ['clean','dim']) $(id).onchange=e=>{opt[id]=e.target.checked;save();};
-  $('quality').onchange = e => { opt.quality = e.target.value; save(); try { sessionStorage.setItem('ruin.direct', '1'); sessionStorage.setItem('ruin.graphics','1'); } catch { /* private mode */ } location.reload(); }; $('vol').oninput = e => { opt.vol = +e.target.value; G.audio.volume(opt.vol); save(); }; $('sens').oninput = e => { opt.sens = +e.target.value; save(); };
+  $('fps').onchange = e => { opt.fps = +e.target.value; save(); };
+  $('quality').onchange = e => { opt.auto = e.target.value === 'auto'; opt.quality = opt.auto ? gpuTier(detectSync()) : e.target.value; save(); try { sessionStorage.setItem('ruin.direct', '1'); sessionStorage.setItem('ruin.graphics','1'); } catch { /* private mode */ } location.reload(); }; $('vol').oninput = e => { opt.vol = +e.target.value; G.audio.volume(opt.vol); save(); }; $('sens').oninput = e => { opt.sens = +e.target.value; save(); };
   try {
     if (sessionStorage.getItem('ruin.graphics')==='1') {
       sessionStorage.removeItem('ruin.graphics');

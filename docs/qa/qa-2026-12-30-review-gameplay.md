@@ -1,7 +1,7 @@
 # Ruinbringer — gameplay systems review (working notes)
 
 Reviewer: gameplay-systems subagent. Date: 2026-12-30.
-Repo: `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics`, branch `qa/hardware-quality-pass`, commit `9de49918`.
+Repo: `the repository root`, branch `qa/hardware-quality-pass`, commit `9de49918`.
 Read-only. No file in the repository was changed. No test suite was run.
 
 ## How this was done
@@ -12,7 +12,7 @@ listening; `curl -s http://127.0.0.1:5178/js/main.js | head -3` returned
 `// Ruinbringer: game loop, camera, controls, scenarios and menus.` and `wc -c js/main.js` = 75367,
 byte-identical to the checkout) and driving it with playwright-core 1.66.1 against Edge
 (`channel:'msedge'`, `--enable-unsafe-swiftshader --ignore-gpu-blocklist --mute-audio`) from scratch
-scripts in `C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/qa-run`.
+scripts in `qa-run`.
 Every probe exited 0 with `errors: []` (no page errors, no console errors) unless stated.
 
 Probes written and run in this session (all in `qa-run/`, all outside the repository):
@@ -320,7 +320,7 @@ regression is reported here.
 
 ### 1 — high — Screen shake moves the aim point, so shots land where the shake put them
 
-- **Where:** `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics/js/main.js:389`
+- **Where:** `js/main.js:389`
   (with `js/main.js:385`, `js/main.js:89`, `js/combat.js:123`, `js/combat.js:233`)
 - **What is wrong:** `this.aim` is traced from the *shaken* camera position, and both the beam
   (`js/combat.js:123` `this.dir.copy(this.aim).sub(_o).normalize();`) and the bolt
@@ -360,7 +360,7 @@ regression is reported here.
 
 ### 2 — high — The world seed the menu shows is saved but never used; free-play worlds re-randomise on every load
 
-- **Where:** `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics/js/main.js:122`
+- **Where:** `js/main.js:122`
   (with `js/main.js:109`, `js/main.js:524`, `js/main.js:645`, `js/worlds.js:35`)
 - **What is wrong:** `this.seed = sc.seed ?? (Math.random() * 1e9) | 0;` falls through to
   `Math.random()` for every fixed scene, because the object the free branch of `scenario()` returns
@@ -400,7 +400,7 @@ regression is reported here.
 
 ### 3 — medium — Camera collision is not tested during a transformation; the camera and the aim point go inside buildings
 
-- **Where:** `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics/js/direction.js:34`
+- **Where:** `js/direction.js:34`
   (called from `js/main.js:387`, immediately before the aim trace at `js/main.js:389`)
 - **What is wrong:** `morphCam()` places the camera on an orbit of radius `R` with only a terrain floor
   clamp and no solid-geometry test at all, and it runs before `this.aim` is traced from `cam.position`.
@@ -433,7 +433,7 @@ regression is reported here.
 
 ### 4 — medium — Reduced motion suppresses the visual shake but not the controller rumble, and there is no in-game shake control
 
-- **Where:** `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics/js/pad.js:122`
+- **Where:** `js/pad.js:122`
   (with `js/ascent.js:10` and `js/main.js:89`)
 - **What is wrong:** `Pad.feel()` scales the rumble straight from the raw shake amplitude and never
   consults the reduced-motion flag, so a player who has asked the OS for reduced motion still gets
@@ -466,7 +466,7 @@ regression is reported here.
 
 ### 5 — medium — The options record, which holds the world seed, has no version field and silently accepts a future-version record
 
-- **Where:** `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics/js/options.js:20`
+- **Where:** `js/options.js:20`
   (contrast `js/campaign.js:96-100` and `js/campaign.js:71-73`)
 - **What is wrong:** the campaign save is versioned and refuses a newer record; `ruin.opt`, which holds
   the world seed and every setting, is not versioned and accepts a record claiming any version, with no
@@ -501,7 +501,7 @@ regression is reported here.
 
 ### 6 — low — Measured turn-rate and fixed-step-sampling numbers for look input, reported because the skill asks for the test but names no threshold
 
-- **Where:** `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics/js/main.js:271`
+- **Where:** `js/main.js:271`
   (controller look, inside `input(dt)`) and `js/main.js:671` (mouse look, inside the `mousemove`
   handler)
 - **What is wrong:** nothing I can call a defect from measurement, but two measured facts belong on the

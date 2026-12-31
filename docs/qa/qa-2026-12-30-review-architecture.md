@@ -5,7 +5,7 @@ Scope given: module boundaries across js/ (73 files), duplicated logic, dead cod
 error handling, state ownership, the size and shape of js/main.js, implicit prototype-splice contracts.
 
 Nothing in the repository was edited. Every probe was written under
-C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/qa-run and is read-only
+qa-run and is read-only
 with respect to the game's source. The full test suite was NOT run (the ask said not to); only
 tests/mixin-contract.mjs was executed, because the ask names it.
 
@@ -60,7 +60,7 @@ Output (tail): `"unmetButDeclared": [] ... PASS all 3 prototype splices are decl
 - tests/README.md (repository): read in full in the earlier part of this session (before the summary).
 - docs/qa/Backlog.md (repository): read in full in the earlier part of this session. The "still true"
   list and the "disproved: 14, 27, 30, 49" list in the ask were taken as given, per the ask.
-- C:/Users/chads/Documents/Codex/2026-12-27/le/outputs/Ruinbringer-Review/Engineering Handoff.md
+- Ruinbringer-Review/Engineering Handoff.md
   (2380 lines): its heading list was read in the earlier part of this session (grep of '^#'), up to
   line 2179 ("Ticket 65 · Wall result"). I did NOT re-read the body of any handoff ticket in this
   session beyond what the summary records; overlap with it below is judged from those headings only.

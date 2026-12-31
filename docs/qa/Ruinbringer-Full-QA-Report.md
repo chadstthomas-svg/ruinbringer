@@ -6,7 +6,7 @@
 > 2. **Section 8's ordered to-do has been superseded.** It has been re-verified line by line against `efc9257` and expanded into the full triage list — blockers, quick wins, enhancements and structural debt, plus an appendix for the prior 81-ticket audit — in **[`Backlog.md`](Backlog.md)**. Several items section 8 lists as open are confirmed still open there; a few are now recorded as partial rather than open.
 > 3. Section 8 also says the report's own git state must be reconciled before pushing. Item 1 above resolves that.
 
-- **Repo:** `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics`
+- **Repo:** `the repository root`
 - **Branch:** `qa/hardware-quality-pass`, started at commit `cd945512` with a clean tree (`clean at the start: true`)
 - **Git end-state (checked this revision with `git log -1`, `git status --short`, `git status -sb`, `git remote -v`, `git stash list`):** HEAD is still `cd945512d9e62d6d9322a557b6318177585f1578` (2026-12-28 20:20:49) — **no commit was made during the run; all changes are uncommitted working-tree changes** (12 modified files + 15 untracked entries, listed in section 4). The branch has **no upstream configured** and was **not pushed**; `origin` is `https://github.com/chadstthomas-svg/ruinbringer.git` and `git stash list` is empty. I did not query the remote, so "not pushed" rests on the run's own statement plus the missing upstream, not on a remote listing.
 - **Source thread:** Codex thread `01a2bac5-4e28-7db3-8d99-a9b586eee4af`
@@ -265,11 +265,11 @@ Ordered to-do (unchanged from the run's findings; numbering as in section 6):
 
 ## 9. How to reproduce everything in this report, with the exact commands
 
-All commands run from the paths shown; the game repo is `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics`, the workspace is `C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f`. Playwright-core 1.66.1 (imported by absolute file URL from `C:/Users/chads/Documents/Codex/2026-12-27/le/work/node_modules/playwright-core/index.mjs`) and Edge at `C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe` are required for every browser test (per `tests/README.md:6`).
+All commands run from the paths shown; the game repo is `the repository root`, the workspace is `a scratch folder`. Playwright-core 1.66.1 (imported by absolute file URL from `node_modules/playwright-core/index.mjs`) and Edge at `C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe` are required for every browser test (per `tests/README.md:6`).
 
 **Git end-state (run in this revision):**
 ```
-cd C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics
+cd the repository root
 git log -1 --format='%H %ci %s'
 git status --short
 git status -sb
@@ -279,38 +279,38 @@ git stash list
 
 **Capability probe (section 3):**
 ```
-node C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/probe/probe.mjs
-node C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/probe/probe2.mjs
-node C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/probe/probe3.mjs
+node probe/probe.mjs
+node probe/probe2.mjs
+node probe/probe3.mjs
 ```
 Outputs: `probe/results.json`, `probe/results2.json`, `probe/results3.json`. WebGPU flags used inside the probe: `--enable-unsafe-webgpu --enable-features=Vulkan --ignore-gpu-blocklist`; WebNN: `--enable-features=WebNN` / `WebNN,WebNNDeveloper`.
 
 **deviceMemory / caps check (this revision; script written in this revision):**
 ```
-node C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/probe/devmem-check.mjs
+node probe/devmem-check.mjs
 ```
 Requires the game server already listening on `:5178` (a listener was present when this revision ran it). Expected output as quoted in section 3: `deviceMemory 16`, `tier "medium"`, `weak true`.
 
 **Performance baseline (sections 2 and 5):**
 ```
-cd C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics
+cd the repository root
 node serve.mjs            # leaves a server on :5178
-node C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/probe/perf-baseline.mjs
+node probe/perf-baseline.mjs
 ```
 Runs low/medium/high, one fresh profile per preset, and writes `probe/qa-perf-results.json` (the baseline copy is `perf-baseline-before.json`).
 
 **Cold-load stall attribution (section 5):**
 ```
-node C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/probe/verify-stall2.mjs
-node C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/probe/verify-combined.mjs
-node C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/probe/verify-raw.mjs
-node C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/probe/verify-profile.mjs
+node probe/verify-stall2.mjs
+node probe/verify-combined.mjs
+node probe/verify-raw.mjs
+node probe/verify-profile.mjs
 ```
 Caveats carried from the run: `verify-profile.mjs` is a verbatim copy of the run's `qa-profile.mjs` writing to a **separate OUT file** (its exact output filename is not recorded in this run's material); the original `node qa-profile.mjs` was **not** re-run because it would overwrite the reporter's `qa-profile-results.json` evidence file. The 9501 ms `onFirstUse` figure comes from the corrected aggregation these scripts produced.
 
 **F1 — server survival (exact chain from the fix plan):**
 ```
-cd C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics
+cd the repository root
 pid=$(netstat -ano | grep ':5178' | grep LISTENING | head -1 | awk '{print $NF}'); [ -n "$pid" ] && taskkill //F //PID "$pid"
 (node serve.mjs >/tmp/serve-fix.log 2>&1 & echo $! >/tmp/serve-fix.pid); sleep 1
 a=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5178/)
@@ -323,7 +323,7 @@ node tests/serve.mjs .
 
 **F2–F10, each new/changed test, exact commands:**
 ```
-cd C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics
+cd the repository root
 node tests/browser/tips-contrast.mjs .        # F2
 node tests/browser/focus-order.mjs .          # F3
 node tests/combat/held-mask.mjs .             # F4
@@ -338,14 +338,14 @@ node tests/browser/load-stall.mjs .           # F9  (pre-fix 9025 ms → post-fi
 
 **The full union gate (what F9's verify ran; re-run by the independent diff review — 51 PASS, `VERIFY_EXIT=0`):**
 ```
-cd C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics
+cd the repository root
 node tests/browser/tips-contrast.mjs . && node tests/browser/focus-order.mjs . && node tests/browser/transform-stall.mjs . && node tests/browser/context-restore.mjs . && node tests/browser/caps.mjs . && node tests/browser/gpu-timer.mjs . && node tests/browser/frame-loop.mjs . && node tests/browser/context-loss.mjs . && node tests/browser/load-stall.mjs . && node tests/combat/duel-gate.mjs . && for t in tests/destruction/verify.mjs tests/combat/rays.mjs tests/combat/ascension.mjs tests/combat/melee-gate.mjs tests/skills/verify.mjs tests/saves/progress.mjs tests/saves/browser.mjs tests/browser/pad.mjs tests/browser/controls.mjs tests/browser/results.mjs tests/browser/interface.mjs tests/browser/phone.mjs tests/browser/phone-layout.mjs tests/browser/layout-grid.mjs tests/browser/gestures.mjs tests/browser/flight.mjs tests/browser/campaign.mjs tests/browser/duel.mjs tests/browser/portraits.mjs tests/browser/rivals.mjs tests/browser/reveal.mjs tests/browser/buffers.mjs tests/browser/lighting.mjs tests/browser/impacts.mjs tests/browser/lightning.mjs tests/browser/retries.mjs tests/browser/surfaces.mjs tests/skills/live.mjs; do node "$t" . || exit 1; done; node tests/browser/portraits.mjs . --quiet; echo "VERIFY_EXIT=$?"
 ```
 Note what this chain does **not** include: `tests/serve.mjs` and `tests/combat/held-mask.mjs` (run separately by F1/F4 and re-run by the diff review).
 
 **F10 docs check and the suite-index count (this revision):**
 ```
-cd C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics
+cd the repository root
 grep -q tips-contrast.mjs tests/README.md && grep -q focus-order.mjs tests/README.md && grep -q transform-stall.mjs tests/README.md && grep -q context-restore.mjs tests/README.md && grep -q caps.mjs tests/README.md && grep -q gpu-timer.mjs tests/README.md && grep -q frame-loop.mjs tests/README.md && grep -q context-loss.mjs tests/README.md && grep -q load-stall.mjs tests/README.md && grep -q js/caps.js README.md && grep -q js/gpu.js README.md && grep -q WebNN docs/hardware-notes.md; echo exit=$?
 grep -n "node tests/" tests/README.md | wc -l     # 39 (this revision)
 grep -n "serve.mjs\|held-mask" tests/README.md   # no match (this revision)

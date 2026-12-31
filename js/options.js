@@ -24,9 +24,13 @@ export function settings(raw, scores, {roster,quality,scenes,missions,cities,new
     seed:Number.isInteger(seed) && seed>=0 && seed<0x7fffffff ? seed : newSeed(),
     vol:slider('vol',0,1,.8), mus:slider('mus',0,1,.7), sens:slider('sens',.3,2.5,1)
   };
+  // Players from before Auto existed have a stored preset, which stays their choice.
+  opt.auto=typeof src.auto==='boolean' ? src.auto : !Object.hasOwn(quality,src.quality);
+  const fps=number(src.fps);
+  opt.fps=[0,30,60].includes(fps) ? fps : 0;
   opt.replay=src.replay===opt.mission ? opt.mission : '';
   for(const key of ['army','god','prac','riv','inv','clean','dim']) {
-    opt[key]=typeof src[key]==='boolean' ? src[key] : key==='army';
+    opt[key]=typeof src[key]==='boolean' ? src[key] : key==='army' || (key==='dim' && !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   }
 
   const best={};

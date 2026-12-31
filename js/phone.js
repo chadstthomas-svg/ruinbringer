@@ -186,13 +186,15 @@ export function installPhone(g,canvas,opt,pause) {
     }
   };
 
-  // Detect a small touch viewport, including a paired mouse or gamepad.
+  // Detect a small touch viewport, including a paired mouse or gamepad, and any
+  // size of screen whose main pointer is a finger. A touch laptop has a trackpad
+  // first, so it keeps the desktop layout.
   // Browser chrome changes height frequently, so only cancel on rotation or mode changes.
-  const coarse=matchMedia('(any-pointer: coarse)');
+  const coarse=matchMedia('(any-pointer: coarse)'), finger=matchMedia('(hover: none) and (pointer: coarse)');
   let vertical;
   function layout(){
     const upright=innerWidth<=innerHeight;
-    const phone=(coarse.matches||navigator.maxTouchPoints>0) && Math.min(innerWidth,innerHeight)<=560;
+    const phone=(coarse.matches||navigator.maxTouchPoints>0) && (finger.matches || Math.min(innerWidth,innerHeight)<=560);
     if(g.phone===phone && upright===vertical)return;
     if(g.phone||phone){
       if(g.state==='play')g.cancelInput();
@@ -211,5 +213,6 @@ export function installPhone(g,canvas,opt,pause) {
   layout();
   addEventListener('resize',layout);
   coarse.addEventListener('change',layout);
+  finger.addEventListener('change',layout);
   installLayout(g);
 }

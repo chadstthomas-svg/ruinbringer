@@ -1,0 +1,171 @@
+{
+  "recorded": "2026-12-31T17:20:50.076Z",
+  "seed": 370000000,
+  "measured": {
+    "low": {
+      "viewport": [
+        1366,
+        768
+      ],
+      "seed": 370000000,
+      "msaa": 0,
+      "ao": false,
+      "dpr": 1,
+      "drawingBuffer": [
+        1093,
+        614
+      ],
+      "kinds": {
+        "calls": 60,
+        "tris": 269537,
+        "sCalls": 14,
+        "sTris": 133747
+      },
+      "memory": {
+        "geometries": 125,
+        "textures": 33,
+        "programs": 49
+      },
+      "frame": {
+        "median": 8.3,
+        "p90": 9.2,
+        "p95": 9.4,
+        "max": 9.5,
+        "n": 90
+      },
+      "allSamples": [
+        {
+          "n": 90,
+          "median": 9,
+          "p90": 10.5,
+          "p95": 10.7,
+          "max": 11.8
+        },
+        {
+          "n": 90,
+          "median": 8.3,
+          "p90": 9.2,
+          "p95": 9.4,
+          "max": 9.5
+        },
+        {
+          "n": 90,
+          "median": 8.9,
+          "p90": 9.9,
+          "p95": 10.1,
+          "max": 12.4
+        }
+      ]
+    },
+    "medium": {
+      "viewport": [
+        1366,
+        768
+      ],
+      "seed": 370000000,
+      "msaa": 0,
+      "ao": true,
+      "dpr": 1,
+      "drawingBuffer": [
+        1366,
+        768
+      ],
+      "kinds": {
+        "calls": 59,
+        "tris": 379488,
+        "sCalls": 14,
+        "sTris": 133843
+      },
+      "memory": {
+        "geometries": 125,
+        "textures": 34,
+        "programs": 50
+      },
+      "frame": {
+        "median": 11.2,
+        "p90": 12,
+        "p95": 12.5,
+        "max": 16.7,
+        "n": 90
+      },
+      "allSamples": [
+        {
+          "n": 90,
+          "median": 11.2,
+          "p90": 12,
+          "p95": 12.5,
+          "max": 16.7
+        },
+        {
+          "n": 90,
+          "median": 11.2,
+          "p90": 11.8,
+          "p95": 12,
+          "max": 12.1
+        },
+        {
+          "n": 90,
+          "median": 11.2,
+          "p90": 12.2,
+          "p95": 12.7,
+          "max": 13.2
+        }
+      ]
+    },
+    "high": {
+      "viewport": [
+        1366,
+        768
+      ],
+      "seed": 370000000,
+      "msaa": 0,
+      "ao": true,
+      "dpr": 1,
+      "drawingBuffer": [
+        2049,
+        1152
+      ],
+      "kinds": {
+        "calls": 59,
+        "tris": 874241,
+        "sCalls": 14,
+        "sTris": 628596
+      },
+      "memory": {
+        "geometries": 125,
+        "textures": 34,
+        "programs": 50
+      },
+      "frame": {
+        "median": 20.1,
+        "p90": 21.6,
+        "p95": 22.1,
+        "max": 74.9,
+        "n": 90
+      },
+      "allSamples": [
+        {
+          "n": 90,
+          "median": 20.1,
+          "p90": 21.6,
+          "p95": 22.1,
+          "max": 74.9
+        },
+        {
+          "n": 90,
+          "median": 20.4,
+          "p90": 21.5,
+          "p95": 21.8,
+          "max": 25.7
+        },
+        {
+          "n": 90,
+          "median": 20.2,
+          "p90": 20.9,
+          "p95": 21.4,
+          "max": 22.9
+        }
+      ]
+    }
+  }
+}

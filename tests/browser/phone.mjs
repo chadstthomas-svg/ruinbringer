@@ -5,7 +5,7 @@ import {mkdirSync} from 'node:fs';
 
 const out=process.env.RUIN_SCREENSHOTS;
 if(out)mkdirSync(out,{recursive:true});
-const views=[[412,846],[915,375],[384,824],[854,384],[360,740],[780,320],[320,690],[640,300]];
+const views=[[412,846],[915,375],[384,824],[854,384],[360,740],[780,320],[320,690],[640,300],[820,1180],[1180,820]];
 await session(async(page,ready)=>{
   const tap=sel=>page.locator(sel).tap({timeout:6000});
   const snap=async name=>{if(out)await page.screenshot({path:out+'/'+name+'.jpg',quality:90})};

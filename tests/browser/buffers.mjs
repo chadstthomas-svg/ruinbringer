@@ -32,7 +32,9 @@ for(const quality of ['low','medium','high']){
       Object.defineProperty(document,'hidden',{value:true,configurable:true});
       run(100,201);check(g.res===1&&g.fc===0);
       delete document.hidden;g.state='pause';run(100,201);check(g.res===1&&g.fc===0);
-      g.state='play';run(400,201);check(g.res===.5);run(900,15);check(g.res===1);
+      g.state='play';run(18,201);check(g.res===.5);
+      // Nothing here gets faster with fewer pixels, so the picture is handed back.
+      run(400,201);check(g.res===1);run(900,15);check(g.res===1);
       g.frame=frame;
       return records;
     });

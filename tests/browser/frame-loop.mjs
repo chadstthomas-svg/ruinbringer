@@ -90,8 +90,8 @@ await session(async page=>{
 // pass measured, 4x resolve cost 33.2 -> 26 ms a frame, so a weak GPU gets 0.
 await session(async page=>{
   const r=await page.evaluate(async()=>{
-    const {detectSync,weakGpu}=await import('./js/caps.js'), G=window.__game;
-    return {msaa:G.q.msaa, expect:weakGpu(detectSync())?0:4, tier:weakGpu(detectSync())?'weak':'strong'};
+    const {detectSync,highMsaa}=await import('./js/caps.js'), G=window.__game;
+    return {msaa:G.q.msaa, expect:highMsaa(detectSync())};
   });
   assert.equal(r.msaa,r.expect,'QUAL.high.msaa does not follow the GPU: '+JSON.stringify(r));
   console.log('PASS high tier MSAA follows the detected GPU '+JSON.stringify(r));

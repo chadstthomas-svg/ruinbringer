@@ -14,7 +14,7 @@ export function bufferSize(w,h,dpr,q,res) {
 }
 export class Pipeline {
   constructor(renderer, q) {
-    this.r = renderer; this.q = q; this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.tri = new THREE.Mesh(new THREE.BufferGeometry()); this.tri.frustumCulled = false;
+    this.r = renderer; this.q = q; this.floatColor = !!(renderer.extensions?.has?.('EXT_color_buffer_float') || renderer.extensions?.has?.('EXT_color_buffer_half_float')); this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.tri = new THREE.Mesh(new THREE.BufferGeometry()); this.tri.frustumCulled = false;
     this.tri.geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); this.tri.geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2)); this.qs = new THREE.Scene(); this.qs.add(this.tri);
     const nf = { value: new THREE.Vector2(1, 6000) }, mk = (u, f) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: VS, fragmentShader: f, depthTest: false, depthWrite: false, toneMapped: false });
     this.nf = nf; const pi = { value: new THREE.Matrix4() }, cm = { value: new THREE.Matrix4() }; this.pi = pi; this.cm = cm; const px = () => ({ value: new THREE.Vector2() });
@@ -96,8 +96,8 @@ if(uBreak.w>.0001){
     if (this.rts.length && w === this.w && h === this.h && !!this.aoT === !!this.q.ao && this.sc.samples === (this.q.msaa ?? 0)) return;
     this.w = w; this.h = h;
     this.rts.forEach(r => r.dispose()); this.rts.length = 0;
-    const HF = { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false }, rt = (a, b, o = HF) => { const r = new THREE.WebGLRenderTarget(Math.max(1, a | 0), Math.max(1, b | 0), o); this.rts.push(r); return r; };
-    this.sc = rt(w, h, { type: THREE.HalfFloatType, samples: this.q.msaa }); this.sc.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+    const type = this.floatColor ? THREE.HalfFloatType : THREE.UnsignedByteType, HF = { type, depthBuffer: false, generateMipmaps: false }, rt = (a, b, o = HF) => { const r = new THREE.WebGLRenderTarget(Math.max(1, a | 0), Math.max(1, b | 0), o); this.rts.push(r); return r; };
+    this.sc = rt(w, h, { type, samples: this.q.msaa }); this.sc.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
     this.fx = rt(w * .5, h * .5); this.aoT = this.q.ao ? rt(w * .5, h * .5, { depthBuffer: false }) : null; this.full = rt(w, h); this.ldr = rt(w, h, { depthBuffer: false }); this.bl = []; let a = w / 2, b = h / 2; for (let i = 0; i < 6 && b > 6; i++) { this.bl.push(rt(a, b)); a /= 2; b /= 2; }
   }
   pass(m, rt, clear = false) { this.tri.material = m; this.r.setRenderTarget(rt); this.r.autoClear = clear; this.r.render(this.qs, this.cam); }

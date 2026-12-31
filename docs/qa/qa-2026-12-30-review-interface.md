@@ -1,14 +1,14 @@
 # Interface and accessibility review — working notes
 
 Reviewer: Interface and accessibility reviewer (subagent, review-only pass).
-Game: `C:/Users/chads/Documents/Codex/2026-12-27/le/work/Ruinbringer-physics`
+Game: `the repository root`
 Branch `qa/hardware-quality-pass`, commit `9de49918` (`git log --oneline -3` printed `9de4991 Item 33: cap surface array textures at 512 (144->36 MiB level 0, 192->48 with mips)`).
 Date: 2026-12-30. **Nothing was modified in the repository.** Scratch scripts and screenshots live in
-`C:/Users/chads/.zcode/workspace/draft-09740a85-78c9-42bc-97af-d2301ff5295f/qa-run/` (`sizes.mjs`, `a1.mjs`–`a6.mjs`, `b1.mjs`, `c1.mjs`–`c3.mjs`, `d1.mjs`, `e1.mjs`–`e2.mjs`, `f1.mjs`, `g1.mjs`, `h1.mjs`–`h3.mjs`, `i1.mjs`, `shots/`).
+`qa-run/` (`sizes.mjs`, `a1.mjs`–`a6.mjs`, `b1.mjs`, `c1.mjs`–`c3.mjs`, `d1.mjs`, `e1.mjs`–`e2.mjs`, `f1.mjs`, `g1.mjs`, `h1.mjs`–`h3.mjs`, `i1.mjs`, `shots/`).
 
 Live-game method: the ask allowed `node serve.mjs`. Port 5178 was **already in use** (`EADDRINUSE` printed when I tried to start it), and I verified it serves this checkout before using it:
 `curl -s http://localhost:5178/index.html | grep -c "msaanote"` → `1`; `curl -s http://localhost:5178/js/main.js | grep -c "highMsaa"` → `2`.
-Driven with `playwright-core` (imported by absolute path `file:///C:/Users/chads/Documents/Codex/2026-12-27/le/work/node_modules/playwright-core/index.mjs`, since the scratch dir has no `node_modules`), Edge channel, `--ignore-gpu-blocklist --enable-unsafe-swiftshader --mute-audio`, against `http://localhost:5178/`. The whole test suite was **not** run.
+Driven with `playwright-core` (imported by absolute path `file:///node_modules/playwright-core/index.mjs`, since the scratch dir has no `node_modules`), Edge channel, `--ignore-gpu-blocklist --enable-unsafe-swiftshader --mute-audio`, against `http://localhost:5178/`. The whole test suite was **not** run.
 
 ---
 

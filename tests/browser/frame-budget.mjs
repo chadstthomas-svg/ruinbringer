@@ -44,7 +44,9 @@ const RECORD = process.argv.includes('--record');
 
 // Tolerances. Tight where the measurement is an exact integer, loose where it is a duration.
 const COUNT_TOLERANCE = 0.03;   // draw calls and triangles: within 3%
-const MEMORY_TOLERANCE = 4;     // geometries, textures, programs: within 4 objects
+const MEMORY_TOLERANCE = 4;     // geometries, textures: within 4 objects
+// The forms link in idle time, before or after the count is taken: 47 to 62 for the same code.
+const PROGRAM_TOLERANCE = 14;
 const TIME_FACTOR = 1.4;        // frame time: within 1.4x of baseline, best of three samples
 const SAMPLES = 3;
 const WARMUP = 30, FRAMES = 90;
@@ -151,7 +153,7 @@ for (const quality of QUALITIES) {
   near(quality + ' shadow draw calls', got.kinds.sCalls, want.kinds.sCalls, COUNT_TOLERANCE, true);
   near(quality + ' geometries', got.memory.geometries, want.memory.geometries, MEMORY_TOLERANCE, false);
   near(quality + ' textures', got.memory.textures, want.memory.textures, MEMORY_TOLERANCE, false);
-  near(quality + ' programs', got.memory.programs, want.memory.programs, MEMORY_TOLERANCE, false);
+  near(quality + ' programs', got.memory.programs, want.memory.programs, PROGRAM_TOLERANCE, false);
   // What is on screen: a change here is a quality regression, and it is exact.
   assert.deepEqual(got.drawingBuffer, want.drawingBuffer, quality + ': the drawing buffer changed from ' + want.drawingBuffer + ' to ' + got.drawingBuffer);
   assert.equal(got.msaa, want.msaa, quality + ': msaa changed from ' + want.msaa + ' to ' + got.msaa);

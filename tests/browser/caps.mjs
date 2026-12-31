@@ -23,6 +23,7 @@ const EXT = {
   WEBGL_debug_renderer_info: { UNMASKED_RENDERER_WEBGL: 0x9246, UNMASKED_VENDOR_WEBGL: 0x9245 },
   WEBGL_provoking_vertex: {},
   EXT_color_buffer_float: {},
+  EXT_color_buffer_half_float: {},
   EXT_texture_filter_anisotropic: {},
   WEBGL_lose_context: { loseContext() { lost++; } },
 };
@@ -60,73 +61,77 @@ assert.equal(lost, 1, 'throwaway context released');
 assert.equal(caps.detectSync(), sync, 'second read is the cached one');
 assert.equal(lost, 1, 'cached read opens no context');
 
-// The tier mapping, including the low rules beating a discrete renderer.
-const { gpuTier, weakGpu } = caps;
-assert.equal(gpuTier({ cores: 4, deviceMemory: 8, renderer: 'NVIDIA GeForce RTX 4090' }), 'low');
+// GPU class, not CPU core count, decides the graphics tier. Low reported system
+// memory still wins; integrated graphics never inherit the discrete-GPU match.
+const { gpuTier, gpuTierReason, highMsaa } = caps;
+assert.equal(gpuTier({ cores: 4, deviceMemory: 8, renderer: 'NVIDIA GeForce RTX 4090' }), 'high');
 assert.equal(gpuTier({ cores: 16, deviceMemory: 2, renderer: 'NVIDIA GeForce RTX 4090' }), 'low');
 assert.equal(gpuTier({ cores: 8, deviceMemory: 8, renderer: 'ANGLE (Qualcomm, Qualcomm Adreno (TM) 740, OpenGL ES 3.2)' }), 'medium');
 assert.equal(gpuTier({ cores: 8, deviceMemory: 8, renderer: 'Mali-G715 MC10' }), 'medium');
-assert.equal(gpuTier({ cores: 8, deviceMemory: 8, renderer: 'PowerVR Rogue GE8320' }), 'medium');
+assert.equal(gpuTier({ cores: 8, deviceMemory: 8, renderer: 'PowerVR Rogue GE8320' }), 'low');
 assert.equal(gpuTier({ cores: 8, deviceMemory: 8, renderer: 'Intel(R) UHD Graphics 630' }), 'medium');
 assert.equal(gpuTier({ cores: 8, deviceMemory: 8, renderer: 'Intel(R) HD Graphics 530' }), 'medium');
 assert.equal(gpuTier({ cores: 16, deviceMemory: 32, renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)' }), 'high');
 assert.equal(gpuTier({ cores: 8, deviceMemory: 8, renderer: 'AMD Radeon RX 6800 XT' }), 'high');
 assert.equal(gpuTier({ cores: 10, deviceMemory: 16, renderer: 'Apple M2 Pro' }), 'high');
 assert.equal(gpuTier({ cores: 16, deviceMemory: 16, renderer: 'Intel(R) Arc(TM) A770 Graphics' }), 'high');
-assert.equal(gpuTier({ cores: 8, deviceMemory: 8, renderer: 'SwiftShader Device' }), 'medium');
+assert.equal(gpuTier({ cores: 8, deviceMemory: 16, renderer: 'Intel(R) Arc(TM) Graphics (0x7D55)' }), 'medium');
+assert.equal(gpuTier({ cores: 8, deviceMemory: 8, renderer: 'SwiftShader Device' }), 'low', 'drawn by the processor');
 assert.equal(gpuTier({ cores: 8, deviceMemory: 8 }), 'medium', 'unknown renderer is medium');
 assert.equal(gpuTier(), 'medium', 'no caps at all is medium');
-// weakGpu is what F9's msaa clamp reads: only a roomy discrete GPU clears it.
-assert.equal(weakGpu({ cores: 16, deviceMemory: 32, renderer: 'NVIDIA GeForce RTX 3080' }), false);
-assert.equal(weakGpu({ cores: 8, deviceMemory: 8, renderer: 'Adreno (TM) 740' }), true);
-assert.equal(weakGpu(sync), true);
+assert.match(gpuTierReason({ cores: 4, deviceMemory: 8, renderer: 'NVIDIA GeForce RTX 4090' }), /^High:/);
+assert.match(gpuTierReason({ cores: 8, deviceMemory: 16, renderer: 'Intel Arc Graphics' }), /^Medium:/);
 
-// The whole mapping in one table. Each row pins four things together for one
-// renderer string: the tier, whether F9's clamp fires, and so the sample count
-// the high preset may ask for — they are one decision and must not drift apart.
-// The first row is this machine as measured on 2026-12-30: an Adreno X1-45 with
-// 8 cores and 16 GB. It is the reason high runs at msaa 0 here — the 4x resolve
-// measured ~8 ms a frame on a high preset already past its budget.
+// The tier and MSAA rules travel together for each renderer. Four samples are
+// allowed only for recognized discrete GPUs that report a four-sample path.
 const X145 = 'ANGLE (Qualcomm, Qualcomm(R) Adreno(TM) X1-45 GPU (0x37314430) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+const RTX3080 = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)';
+const RTX4090 = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0, D3D11)';
+const ARCIGPU = 'ANGLE (Intel, Intel(R) Arc(TM) Graphics (0x7D55), D3D11)';
 const ROWS = [
-  // renderer                                                            cores  mem   tier      weak   msaa  why
-  [X145,                                                                  8,   16,  'medium', true,   0],  // mobile part, MOBILE matches adreno
-  ['ANGLE (Qualcomm, Qualcomm Adreno (TM) 740, OpenGL ES 3.2)',            8,   16,  'medium', true,   0],  // MOBILE matches adreno
-  ['Mali-G715 MC10',                                                       8,   16,  'medium', true,   0],  // MOBILE matches mali
-  ['PowerVR Rogue GE8320',                                                 8,    8,  'medium', true,   0],  // MOBILE matches powervr
-  ['Intel(R) UHD Graphics 630',                                            8,   16,  'medium', true,   0],  // integrated, no DISCRETE match
-  ['Intel(R) HD Graphics 530',                                             8,    8,  'medium', true,   0],  // MOBILE matches intel.*hd
-  ['Intel(R) Arc(TM) A770 Graphics',                                      16,   16,  'high',  false,  4],  // DISCRETE matches arc
-  ['ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)', 16, 32, 'high', false, 4], // DISCRETE matches geforce
-  ['AMD Radeon RX 6800 XT',                                               16,   32,  'high',  false,  4],  // DISCRETE matches radeon rx
-  ['Apple M2 Pro',                                                        10,   16,  'high',  false,  4],  // DISCRETE matches apple m
-  ['SwiftShader Device',                                                   8,    8,  'medium', true,   0],  // software rasteriser, no match
-  // Documented as the mapping stands, not endorsed: a 4-core 4090 and the
-  // integrated Arc parts both land somewhere the words "discrete GPU with room
-  // to spare" do not describe. See the report for why this pass did not change
-  // them — the first of these is pinned by the assertions above it.
-  ['ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0, D3D11)', 4,  8,  'low',   true,   0],  // cores<=4 rule beats the card
-  ['ANGLE (Intel, Intel(R) Arc(TM) Graphics (0x7D55), D3D11)',             8,   16,  'high',  false,  4],  // DISCRETE matches arc, though it is an iGPU
+  {renderer: X145, cores: 8, deviceMemory: 16, maxSamples: 8, tier: 'medium', msaa: 0},
+  {renderer: 'ANGLE (Qualcomm, Qualcomm Adreno (TM) 740, OpenGL ES 3.2)', cores: 8, deviceMemory: 16, maxSamples: 8, tier: 'medium', msaa: 0},
+  {renderer: 'Mali-G715 MC10', cores: 8, deviceMemory: 16, maxSamples: 8, tier: 'medium', msaa: 0},
+  {renderer: 'PowerVR Rogue GE8320', cores: 8, deviceMemory: 8, maxSamples: 8, tier: 'low', msaa: 0},
+  {renderer: 'Intel(R) UHD Graphics 630', cores: 8, deviceMemory: 16, maxSamples: 8, tier: 'medium', msaa: 0},
+  {renderer: 'Intel(R) HD Graphics 530', cores: 8, deviceMemory: 8, maxSamples: 8, tier: 'medium', msaa: 0},
+  {renderer: 'Intel(R) Arc(TM) A770 Graphics', cores: 16, deviceMemory: 16, maxSamples: 8, tier: 'high', msaa: 4},
+  {renderer: RTX3080, cores: 16, deviceMemory: 32, maxSamples: 8, tier: 'high', msaa: 4},
+  {renderer: 'AMD Radeon RX 6800 XT', cores: 16, deviceMemory: 32, maxSamples: 8, tier: 'high', msaa: 4},
+  {renderer: 'Apple M2 Pro', cores: 10, deviceMemory: 16, maxSamples: 8, tier: 'high', msaa: 0},
+  {renderer: 'SwiftShader Device', cores: 8, deviceMemory: 8, maxSamples: 8, tier: 'low', msaa: 0},
+  {renderer: 'ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0)', cores: 16, deviceMemory: 16, maxSamples: 8, tier: 'low', msaa: 0},
+  {renderer: 'llvmpipe (LLVM 15.0.7, 256 bits)', cores: 16, deviceMemory: 16, maxSamples: 4, tier: 'low', msaa: 0},
+  {renderer: 'Intel(R) HD Graphics 520', cores: 4, deviceMemory: 8, maxSamples: 8, tier: 'low', msaa: 0},
+  {renderer: 'ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11)', cores: 16, deviceMemory: 16, maxSamples: 8, tier: 'medium', msaa: 0},
+  {renderer: 'Adreno (TM) 618', cores: 8, deviceMemory: 6, maxSamples: 4, tier: 'low', msaa: 0},
+  {renderer: 'Mali-G57 MC2', cores: 8, deviceMemory: 6, maxSamples: 4, tier: 'low', msaa: 0},
+  {renderer: 'Mali-G710 MC10', cores: 8, deviceMemory: 8, maxSamples: 4, tier: 'medium', msaa: 0},
+  {renderer: 'Samsung Xclipse 940', cores: 8, deviceMemory: 8, maxSamples: 4, tier: 'medium', msaa: 0},
+  {renderer: 'Apple GPU', cores: 6, maxSamples: 4, tier: 'medium', msaa: 0}, // Safari hides the model and the memory
+  {renderer: 'V3D 7.1 VideoCore', cores: 4, deviceMemory: 8, maxSamples: 4, tier: 'low', msaa: 0},
+  {renderer: RTX4090, cores: 4, deviceMemory: 8, maxSamples: 8, tier: 'high', msaa: 4},
+  {renderer: RTX4090, cores: 16, deviceMemory: 2, maxSamples: 8, tier: 'low', msaa: 0},
+  {renderer: ARCIGPU, cores: 8, deviceMemory: 16, maxSamples: 8, tier: 'medium', msaa: 0},
+  {renderer: RTX3080, cores: 16, deviceMemory: 32, maxSamples: 2, tier: 'high', msaa: 0},
 ];
-const { highMsaa } = caps;
-for (const [renderer, cores, deviceMemory, tier, weak, msaa] of ROWS) {
-  const c = { cores, deviceMemory, renderer };
-  assert.equal(gpuTier(c), tier, `${renderer} on ${cores} cores / ${deviceMemory} GB is ${tier}`);
-  assert.equal(weakGpu(c), weak, `${renderer} on ${cores} cores / ${deviceMemory} GB weakGpu=${weak}`);
-  assert.equal(highMsaa(c), msaa, `${renderer} on ${cores} cores / ${deviceMemory} GB may ask for ${msaa}x MSAA on high`);
+for (const c of ROWS) {
+  assert.equal(gpuTier(c), c.tier, `${c.renderer} on ${c.cores} cores / ${c.deviceMemory} GB is ${c.tier}`);
+  assert.equal(highMsaa(c), c.msaa, `${c.renderer} may ask for ${c.msaa}x MSAA on high`);
 }
-// The real machine's own record, end to end: the string the probe returned on
-// 2026-12-30 plus the cores and memory it reported.
-const MEASURED = { cores: 8, deviceMemory: 16, renderer: X145 };
-assert.equal(gpuTier(MEASURED), 'medium', 'the measured Adreno X1-45 machine maps to medium, not high');
-assert.notEqual(gpuTier(MEASURED), 'high', 'auto-detect does not reach high on this class of hardware');
-assert.equal(weakGpu(MEASURED), true, 'F9 clamps the measured machine');
-assert.equal(highMsaa(MEASURED), 0, 'the high preset on the measured machine is msaa 0');
-assert.equal(highMsaa({ cores: 16, deviceMemory: 32, renderer: 'NVIDIA GeForce RTX 3080' }), 4, 'a roomy discrete GPU keeps the 4x resolve on high');
-// QUAL.high.msaa is exactly this rule applied to whatever detectSync() returned:
-// 4 only where the detected GPU is not weak, 0 everywhere else.
-assert.equal(highMsaa(sync), weakGpu(sync) ? 0 : 4, 'the high preset sample count is the clamp rule applied to the detected caps');
-assert.equal(highMsaa(), 0, 'no caps at all is a weak GPU, so high stays at msaa 0');
+const MEASURED = { cores: 8, deviceMemory: 16, maxSamples: 8, renderer: X145 };
+assert.equal(gpuTier(MEASURED), 'medium', 'the measured Adreno X1-45 machine maps to medium');
+assert.equal(highMsaa(MEASURED), 0, 'the measured integrated GPU does not use 4x MSAA');
+assert.equal(highMsaa(sync), 0, 'the detected Adreno does not use 4x MSAA');
+assert.equal(highMsaa(), 0, 'unknown hardware keeps the high preset at msaa 0');
+
+// The faster chip a dual-GPU laptop left idle is named, and nothing else is.
+const both = (renderer, vendor) => caps.idleGpu({ renderer, webgpu: { vendor } });
+assert.equal(both('Intel(R) UHD Graphics 630', 'nvidia'), 'NVIDIA');
+assert.equal(both('NVIDIA GeForce RTX 3080', 'nvidia'), '');
+assert.equal(both('Intel(R) UHD Graphics 630', 'intel'), '');
+assert.equal(both(X145, 'qualcomm'), '');
+assert.equal(caps.idleGpu(), '');
 
 // settings() with nothing stored falls back to the detected tier, and a stored
 // choice still wins over it.
@@ -134,6 +139,10 @@ const { settings } = await import(js('options.js'));
 const base = { roster: { titan: {} }, quality: { low: {}, medium: {}, high: {} }, scenes: [{ id: 'free' }], missions: [], cities: {}, newSeed: () => 7 };
 assert.equal(settings({}, {}, base).opt.quality, 'low', 'no stored quality takes the tier');
 assert.equal(settings({ quality: 'high' }, {}, base).opt.quality, 'high', 'stored quality wins');
+assert.equal(settings({}, {}, base).opt.auto, true, 'a new player starts on Auto');
+assert.equal(settings({ quality: 'high' }, {}, base).opt.auto, false, 'a preset stored before Auto existed stays fixed');
+assert.equal(settings({ quality: 'low', auto: true }, {}, base).opt.auto, true);
+assert.deepEqual([30, '60', 45, null].map(fps => settings({ fps }, {}, base).opt.fps), [30, 60, 0, 0]);
 assert.equal(settings({ quality: 'toString' }, {}, base).opt.quality, 'low', 'damaged quality falls back to the tier');
 
 // No WebGPU and no ML: presence recorded as false, no throw.

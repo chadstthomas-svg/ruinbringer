@@ -100,6 +100,8 @@ button:disabled{opacity:.5;cursor:default}#scenes button:disabled:hover{backgrou
 .settings-body>section{display:grid;gap:16px}
 .settings-body .set{align-items:center}
 .settings-body .credit{margin:0}
+#hwinfo{display:grid;gap:6px;padding:10px 12px;background:#2c2320;border-left:3px solid var(--bone);border-radius:3px;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+#hwinfo p{margin:0}
 #replay{justify-self:start}
 @media(max-height:740px),(max-width:1080px){
   #tnum,#trole,#blurb{display:none}

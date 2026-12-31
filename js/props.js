@@ -22,20 +22,27 @@ function pose(p,rot) {
   p.mesh.setMatrixAt(p.i,m);
 }
 
+// Made while the world loads, so its shader is linked with the others. Built on
+// first use it stopped the fight for about 200 ms at the first broken lamp. The
+// color buffer has to exist too: it selects a different shader.
+const REMNANTS = 192;
+export function prepareBases(W) {
+  if (W.bases) return W.bases;
+  const geometry = new THREE.CylinderGeometry(.85,1,1,7);
+  const mesh = new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.86}),REMNANTS);
+  mesh.setColorAt(0,color.setHex(0xffffff));
+  mesh.count=0; mesh.frustumCulled=false; mesh.receiveShadow=mesh.castShadow=true;
+  W.group.add(mesh);
+  return W.bases={mesh,slots:[],cursor:0};
+}
+
 // A single instanced mesh for stumps, sheared posts and broken collars. Cap
 // both total and local density. These marks never add bodies or grant credit.
 function remnant(W,p,dx,dz) {
   const tree = p.name==='tree', lamp = pole(p);
   if (!tree && !lamp && p.name!=='hydrant') return;
-  const cap = 192;
-  if (!W.bases) {
-    const geometry = new THREE.CylinderGeometry(.85,1,1,7);
-    const mesh = new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.86}),cap);
-    mesh.count=0; mesh.frustumCulled=false; mesh.receiveShadow=mesh.castShadow=true;
-    W.group.add(mesh);
-    W.bases={mesh,slots:[],cursor:0};
-  }
-  const {mesh,slots}=W.bases;
+  const cap = REMNANTS;
+  const {mesh,slots}=prepareBases(W);
   const x=p.x,z=p.z, block=Math.floor(x/64)*4096+Math.floor(z/64);
   let count=0, first=-1;
   for (let i=0;i<slots.length;i++) if (slots[i].block===block) {
