@@ -125,7 +125,12 @@ export class Herd {
 }
 
 // ---------- what the camera can see ----------
-const BINS = 512, TAU = Math.PI * 2, RING = 28, RINGS = 46;
+const BINS = 512, TAU = Math.PI * 2, RING = 28, RINGS = 46, SC = new Float64Array(4);
+// The two corners of a box whose bearings bound the box as seen from a camera at the origin, written to
+// out[0..3] as (x,z,x,z). skyline() never puts the camera inside a box (the 6 m test below drops those),
+// so a box subtends less than half a turn and exactly two of its four corners bound it. Which two depends
+// only on which side of the box the camera is on. Same lo/hi as the four-corner scan it replaces, with
+// two atan2 instead of four; tests/destruction/skyline-bake.mjs proves the two agree.
 // Frustum test plus a skyline test: from the camera, the nearer buildings form a skyline, and anything lower behind them cannot be seen.
 export class Sight {
   constructor(W) { this.W = W; this.x = this.y = this.z = 0; this.F = new THREE.Frustum(); this.pl = new Float32Array(24); this.sky = new Float32Array(BINS * RINGS); this.on = false; this.q = new THREE.Quaternion(); this.p = new THREE.Vector3(1e9, 0, 0); this.dead = -1; this.age = 0; this.hid = 0; }
@@ -153,14 +158,31 @@ export class Sight {
   sees(x, y, z, r) { const p = this.pl, m = r + 2.5; for (let i = 0; i < 20; i += 4) if (p[i] * x + p[i + 1] * y + p[i + 2] * z + p[i + 3] < -m) return false; return true; }
   skyline(P) {
     const s = this.sky.fill(-1e9), { x: cx, y: cy, z: cz } = this, px = P ? P.pos.x - cx : 0, pz = P ? P.pos.z - cz : 0, pl = Math.hypot(px, pz) || 1, cut = P ? 46 * P.sc : 0;
+    // Only rings some volume actually landed in need the carry pass below, and every ring above the
+    // highest of them is already uniform after it, so the rest is one copyWithin each. Both are exact:
+    // an untouched ring is still -1e9 from the fill, and copying the merged row over the rings above it
+    // is what the per-bin loop would have produced.
+    let lo = RINGS, hi = -1;
     for (const b of this.W.buildings) { if (b.down) continue; for (const v of b.vols) {
       if (v.hurt || v.sculpt || v.hide || v.body || !v.base || v.H < 8) continue; const x0 = v.x - v.W / 2 - cx, x1 = v.x + v.W / 2 - cx, z0 = v.z - v.D / 2 - cz, z1 = v.z + v.D / 2 - cz; if (x0 < 6 && x1 > -6 && z0 < 6 && z1 > -6) continue;
       const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, far = Math.hypot(Math.max(-x0, x1), Math.max(-z0, z1)), ring = Math.ceil(far / RING); if (ring >= RINGS) continue;
-      if (P) { const t = Math.max(0, Math.min(1, (mx * px + mz * pz) / (pl * pl))), e = Math.hypot(mx - px * t, mz - pz * t); if (e < cut + Math.hypot(v.W, v.D) / 2) continue; } // walls that open up to show the titan hide nothing
-      const top = v.y + v.H - 1 - cy, nx = Math.max(0, x0, -x1), nz = Math.max(0, z0, -z1), e = top / (top > 0 ? far : Math.max(1, Math.hypot(nx, nz))), mid = Math.atan2(mx, mz); let lo = 0, hi = 0; for (let c = 0; c < 4; c++) { let a = Math.atan2(c & 1 ? x1 : x0, c & 2 ? z1 : z0) - mid; a -= Math.round(a / TAU) * TAU; if (a < lo) lo = a; if (a > hi) hi = a; }
-      const i0 = Math.ceil((mid + lo) / TAU * BINS), i1 = Math.floor((mid + hi) / TAU * BINS) - 1, o = ring * BINS; for (let i = i0; i <= i1; i++) { const k = o + (i & BINS - 1); if (e > s[k]) s[k] = e; }
+      if (P) { const t = Math.max(0, Math.min(1, (mx * px + mz * pz) / (pl * pl))), e = Math.hypot(mx - px * t, mz - pz * t); if (e < cut + (v.W + v.D) / 2 && e < cut + Math.hypot(v.W, v.D) / 2) continue; } // walls that open up to show the titan hide nothing. (W+D)/2 >= hypot(W,D)/2 always, so the cheap test can only skip a volume the exact test would also have skipped.
+      const top = v.y + v.H - 1 - cy, nx = Math.max(0, x0, -x1), nz = Math.max(0, z0, -z1), e = top / (top > 0 ? far : Math.max(1, Math.hypot(nx, nz))), mid = Math.atan2(mx, mz);
+      { const X0 = x0, X1 = x1, Z0 = z0, Z1 = z1, C = SC;
+        if (X0 <= 0 && X1 >= 0) { if (Z0 > 0) { C[0] = X0; C[1] = Z0; C[2] = X1; C[3] = Z0; } else { C[0] = X1; C[1] = Z1; C[2] = X0; C[3] = Z1; } }
+        else if (Z0 <= 0 && Z1 >= 0) { if (X0 > 0) { C[0] = X0; C[1] = Z1; C[2] = X0; C[3] = Z0; } else { C[0] = X1; C[1] = Z0; C[2] = X1; C[3] = Z1; } }
+        else if (X0 > 0) { if (Z0 > 0) { C[0] = X0; C[1] = Z1; C[2] = X1; C[3] = Z0; } else { C[0] = X1; C[1] = Z1; C[2] = X0; C[3] = Z0; } }
+        else if (Z0 > 0) { C[0] = X0; C[1] = Z0; C[2] = X1; C[3] = Z1; } else { C[0] = X1; C[1] = Z0; C[2] = X0; C[3] = Z1; }
+        let a1 = Math.atan2(C[0], C[1]) - mid; a1 -= Math.round(a1 / TAU) * TAU;
+        let a2 = Math.atan2(C[2], C[3]) - mid; a2 -= Math.round(a2 / TAU) * TAU;
+        const l = a1 < a2 ? a1 : a2, h = a1 < a2 ? a2 : a1, i0 = Math.ceil((mid + l) / TAU * BINS), i1 = Math.floor((mid + h) / TAU * BINS) - 1, o = ring * BINS;
+        if (ring < lo) lo = ring; if (ring > hi) hi = ring;
+        for (let i = i0; i <= i1; i++) { const k = o + (i & BINS - 1); if (e > s[k]) s[k] = e; } }
     } }
-    for (let r = 1; r < RINGS; r++) for (let i = 0, o = r * BINS; i < BINS; i++, o++) if (s[o - BINS] > s[o]) s[o] = s[o - BINS];
+    if (hi >= 0) {
+      for (let r = lo + 1; r <= hi; r++) { const o = r * BINS, p = o - BINS; for (let i = 0; i < BINS; i++) { const w = s[p + i]; if (w > s[o + i]) s[o + i] = w; } }
+      const hb = hi * BINS; for (let r = hi + 1; r < RINGS; r++) s.copyWithin(r * BINS, hb, hb + BINS);
+    }
   }
   hides(x, y, z, r) {
     if (!this.on) return false; const dx = x - this.x, dz = z - this.z, d = Math.hypot(dx, dz); r += 1 + d * .012; const n = d - r; if (n < RING) return false; const ring = Math.min(RINGS - 1, Math.floor(n / RING)), top = y + r - this.y, e = top / (top > 0 ? n : d + r), a = Math.atan2(dx, dz) / TAU * BINS, w = r / d / TAU * BINS * 1.02, s = this.sky, o = ring * BINS;
