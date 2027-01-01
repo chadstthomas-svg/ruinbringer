@@ -125,7 +125,7 @@ export function markers(g) {
     const x = Math.round(clamp(behind ? (point.x>0 ? 0 : innerWidth) : (.5+.5*point.x)*innerWidth,12,innerWidth-12));
     const y = Math.round(clamp(behind ? innerHeight : (.5-.5*point.y)*innerHeight,12,innerHeight-12));
     const covered = areas.some(b=>x+10>=b.left && x-10<=b.right && y+10>=b.top && y-10<=b.bottom);
-    e.className = (m[3]?'sm ':'')+(rival?'rival ':'')+(off?'off ':'')+(covered?'covered':'');
+    e.className = (m[3]?'sm ':'')+(rival?'rival ':'')+(rival&&g.track?'held ':'')+(off?'off ':'')+(covered?'covered':'');
     e.style.transform = 'translate('+x+'px,'+y+'px)';
     const tag=e.firstElementChild, p=!m[3] && place(areas,x,y,rival && covered);
     tag.hidden = !p;

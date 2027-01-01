@@ -11,6 +11,7 @@ const TIPS = [
   { id: 'strike', when: () => true, did: P => P.meleeT > 0, text: k => `${k('Right click', 'melee')} strike, hold to grab` },
   { id: 'power', urgent: true, when: P => P.energy < 22, did: P => P.pw > .3, text: k => `${k('Q', 'power')} hold to power up and refill energy` },
   { id: 'moves', when: P => P.energy > 60, did: P => !!P.tech?.active, text: k => `${k('Z', 'signature')} signature ${k('X', 'special')} special` },
+  { id: 'lock', when: (P, G) => G.levelTime > 8 && G.rival && !G.rival.dead, did: (P, G) => G.track, text: k => `${k('Tab', 'lock')} lock on to your rival` },
   { id: 'travel', when: (P, G) => G.levelTime > 20, did: P => P.air, text: k => `${k('Shift', 'run')} run ${k('Space', 'up')} leap or fly` },
 ];
 
@@ -27,7 +28,7 @@ export class Tips {
   }
   step(G, dt) {
     const P = G.player;
-    for (const t of TIPS) if (!this.done.has(t.id) && t.did(P)) this.done.add(t.id);
+    for (const t of TIPS) if (!this.done.has(t.id) && t.did(P, G)) this.done.add(t.id);
     if (this.now) {
       if ((this.left -= dt) > 0 && !this.done.has(this.now.id)) return;
       this.now = null; this.wait = GAP; this.show(false); return;

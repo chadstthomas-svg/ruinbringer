@@ -74,7 +74,7 @@
   <div class="settings-body">
   <section id="keyboard" hidden><h2>Controls</h2>
   <div class="set"><label>Look speed <input id="sens" type="range" min=".3" max="2.5" step=".1"></label><label><input id="inv" type="checkbox"> Invert vertical look</label></div>
-  <dl><dt>W A S D</dt><dd>Move. Walk into buildings to crush them</dd><dt>Mouse</dt><dd>Look and aim</dd><dt>Left click</dt><dd>Tap for an energy bolt. Hold to charge, release to fire a beam</dd><dt>Right click</dt><dd>Strike. Keep striking for a string whose last blow sends its target flying. Hold to grab a titan and throw it, or to draw back for a breaker that splits the ground</dd><dt>Z / X</dt><dd>Your fighter's signature attack and special. Each fighter has its own pair, and both grow with every form</dd><dt>E</dt><dd>Shockwave</dd><dt>F</dt><dd>Hold to grow a giant bomb, release to throw</dd><dt>G</dt><dd>Hold, then release: Earthbreaker. Blasts a deep pit where you aim, breaking the mains and tunnels below</dd><dt>Q</dt><dd>Hold to power up energy fast</dd><dt>T</dt><dd>Transform, once the display says a new form is ready. It heals you, refills your energy and blasts everything close by, so pick your moment</dd><dt>R</dt><dd>Ascend, once the meter is full</dd><dt>Space / C</dt><dd>Leap or fly up / fly down. Leap also recovers when you are sent flying</dd><dt>Shift</dt><dd>Run or fly fast</dd><dt>P / H</dt><dd>Pause / hide the display</dd></dl>
+  <dl><dt>W A S D</dt><dd>Move. Walk into buildings to crush them</dd><dt>Mouse</dt><dd>Look and aim</dd><dt>Left click</dt><dd>Tap for an energy bolt. Hold to charge, release to fire a beam</dd><dt>Right click</dt><dd>Strike. Keep striking for a string whose last blow sends its target flying. Hold to grab a titan and throw it, or to draw back for a breaker that splits the ground</dd><dt>Z / X</dt><dd>Your fighter's signature attack and special. Each fighter has its own pair, and both grow with every form</dd><dt>E</dt><dd>Shockwave</dd><dt>F</dt><dd>Hold to grow a giant bomb, release to throw</dd><dt>G</dt><dd>Hold, then release: Earthbreaker. Blasts a deep pit where you aim, breaking the mains and tunnels below</dd><dt>Q</dt><dd>Hold to power up energy fast</dd><dt>T</dt><dd>Transform, once the display says a new form is ready. It heals you, refills your energy and blasts everything close by, so pick your moment</dd><dt>R</dt><dd>Ascend, once the meter is full</dd><dt>Space / C</dt><dd>Leap or fly up / fly down. Leap also recovers when you are sent flying</dd><dt>Shift</dt><dd>Run or fly fast</dd><dt>Tab</dt><dd>Lock on to a rival, and again to let go. A rival behind a building shows as an orange outline</dd><dt>Chain</dt><dd>Buildings, units, groups of cars and blows on a rival, one after another. Longer chains multiply your score</dd><dt>P / H</dt><dd>Pause / hide the display</dd></dl>
   <p>Everything you destroy raises your power level. At three marks on the way a new form is ready: bigger, tougher and hitting harder. You decide when to transform.</p>
   <p>In the campaign, each win opens the next mission and pays destruction points for permanent upgrades. Bosses carry weapons you can break off. Each one lost makes the armour weaker, so go for those first.</p>
   <h2>Combos</h2><p>These work with any strike button. Each titan has its own string of blows.</p>
@@ -114,7 +114,7 @@
   <div class="goal"><b id="obj"></b><div class="bar"><i id="pr"></i></div><span id="dmg"></span></div><div id="clock"></div>
   <div id="rivalbar" hidden><b id="rname"></b><div class="bar"><i id="rhp"></i></div><span id="rsub"></span></div>
   <div class="me"><div id="lvl"><b id="who"></b><span id="pips"><i></i><i></i><i></i><i></i></span><div class="bar"><i id="xp"></i></div><p>Power level <b id="pl"></b></p><p id="morph"></p></div><div class="bar hp"><i id="hp"></i></div><div class="bar en"><i id="en"></i></div><div id="ascend"><div class="bar"><i id="rg"></i></div><span id="rgt"></span></div></div>
-  <div id="combo"><b id="combon"></b><span>chain</span></div><div id="ring"></div><div id="rush"><b id="rushn"></b><span id="rusht"></span><i id="surge" hidden><u id="sgf"></u></i></div><b id="cue"></b><div id="marks"></div>
+  <div id="combo"><b id="combon"></b><span id="combot">chain</span></div><div id="ring"></div><div id="rush"><b id="rushn"></b><span id="rusht"></span><i id="surge" hidden><u id="sgf"></u></i></div><b id="cue"></b><div id="marks"></div>
   <div id="clash" hidden><b id="clasht">Click fast</b><div class="bar"><i id="cl"></i></div></div>
   <div id="keys"></div>
   <div id="padkeys"></div>
@@ -134,7 +134,7 @@
   <div id="powers" role="group" aria-label="More powers" hidden>
     <button data-action="KeyE">Shockwave</button>
     <button data-hold="KeyQ">Power up</button><button data-hold="KeyF">Bomb</button><button data-hold="KeyG">Earthbreak</button>
-    <button data-action="KeyT">Transform</button><button data-action="KeyR">Ascend</button><button data-action="KeyY">Refill</button>
+    <button data-action="KeyT">Transform</button><button data-action="KeyR">Ascend</button><button data-action="Tab">Lock on</button><button data-action="KeyY">Refill</button>
   </div>
 </div>
 <div id="layoutBounds" aria-hidden="true"></div>

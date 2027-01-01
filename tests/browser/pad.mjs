@@ -14,7 +14,7 @@ for(const [id,key] of [['melee',14],['fire',15]]) {
     assert.equal(pad.map[id],key);
     assert.equal(pad.style,'sony');
     assert(!pad.rumbleOn);
-    assert.equal(new Set(Object.values(pad.map)).size,15);
+    assert.equal(new Set(Object.values(pad.map)).size,16);
     for(const [action,b] of Object.entries(pad.map)) {
       p.buttons[b].pressed=true;
       pad.poll(.02);
@@ -33,6 +33,6 @@ for(const [id,key] of [['melee',14],['fire',15]]) {
   }
 }
 const short=Object.values(bindings(def,10));
-assert.equal(short.filter(x=>x<0).length,5);
+assert.equal(short.filter(x=>x<0).length,6);
 assert.equal(new Set(short).size,11);
-console.log('PASS 60 distinct actions, reconnect, migration, reset and short pads');
+console.log('PASS 64 distinct actions, reconnect, migration, reset and short pads');

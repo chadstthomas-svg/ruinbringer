@@ -93,7 +93,7 @@ await session(async(p,ready)=>{
     g.sc.goal={type:'rival'};g.sc.time=300;
     g.rival={title:'The Hollow King',machine:true,parts:[],hp:80,maxHp:100,what:'weapons',left:3,
       center(q){return q.copy(window.target).setY(target.y-34);}};
-    g.prac=true;g.comboN=200;g.callN='Continental Rift';g.callT=g.time+30;
+    g.prac=true;g.chain.reset();g.chain.add(30);g.callN='Continental Rift';g.callT=g.time+30;
     g.levelTime=20;P.hits=6;P.hitsT=1;P.hitDmg=100;P.energy=4;P.form=3;
     P.tech={attackCd:3,specialCd:0};
     for (const id of ['toast','combo','keys','rush']) document.getElementById(id).classList.add('on');
@@ -103,7 +103,7 @@ await session(async(p,ready)=>{
     window.readHud=(pad,key,combo)=>{
       P.key=key;
       P.form=3;
-      g.comboN=combo ? 1800 : 0;
+      g.chain.reset();g.chain.add(combo ? 180 : 0);
       g.callT=combo ? g.time+30 : 0;
       P.hitsT=combo ? 1 : 0;
       document.body.classList.toggle('pad',pad);

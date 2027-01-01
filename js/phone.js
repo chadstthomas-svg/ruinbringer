@@ -158,6 +158,7 @@ export function installPhone(g,canvas,opt,pause) {
     const p=g.player;
     for(const b of $('powers').querySelectorAll('[data-action]')) {
       if(b.dataset.action==='KeyY') b.hidden=!g.prac;
+      if(b.dataset.action==='Tab') {b.hidden=!g.rival||g.rival.dead;b.textContent=g.track?'Let go':'Lock on';b.setAttribute('aria-pressed',!!g.track);}
       if(b.dataset.action==='KeyT') b.disabled=!p.ripe && !(g.prac && p.form<3);
       if(b.dataset.action==='KeyR') b.disabled=p.rage<100;
     }

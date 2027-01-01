@@ -1,6 +1,6 @@
 // Close combat: strings of blows, launchers, dives, homing rushes, grabs, vanishing strikes, bursts and Surge.
 // MOVES holds the numbers, POSES the acting, Brawl the rules (mixed into Fighter).
-import { bodyGap, verticalGap, contact, lowAim, protectedTarget } from './melee.js';
+import { bodyGap, verticalGap, contact, even, lowAim, protectedTarget } from './melee.js';
 import { clamp, lerp, rand, V3 } from './util.js';
 
 const _p = V3(), _q = V3(), _d = V3(), _w = V3(), _v = V3();
@@ -75,10 +75,10 @@ export const Brawl = {
     const h0 = f.hp, count = this.hitsT > 0 ? this.hits : 0;
     const s = Math.max(.42, 1 - .06 * Math.max(0, count - 3));
     // Launch is owned by the move, including the last hit of a normal string.
-    f.hurt(d * s * (this.surge > 0 ? 1.15 : 1) * (f.ai ? 1 : .6), dir ? dir.clone() : null, heavy, false);
+    f.hurt(d * s * even(this, f) * (this.surge > 0 ? 1.15 : 1) * (f.ai ? 1 : .6), dir ? dir.clone() : null, heavy, false);
     if (f.hp >= h0) return;
     this.hitDmg = (count ? this.hitDmg : 0) + h0 - f.hp;
-    this.hits = count + 1; this.hitsT = 1.9;
+    this.hits = count + 1; this.blows++; this.hitsT = 1.9;
     if (!this.ai) this.G.stopT = Math.max(this.G.stopT, .035);
   },
   landed(f, d, dir, heavy) {

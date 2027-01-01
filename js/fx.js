@@ -29,7 +29,7 @@ export class FX {
         void main(){float r2=dot(vU,vU);if(r2>1.)discard;float dz=sceneZ()-vZ;if(dz<-1.)discard;float kind=vM.x,age=vM.y,seed=vM.z;
           if(kind>1.5){float a=exp(-r2*(kind>2.5?3.2:4.))*(1.-r2);if(kind>2.5)a=a*a;a*=smoothstep(-1.,1.,dz);gl_FragColor=vec4(vC.rgb*a*vC.a,0.);return;}
           vec2 uv=vU*.19+seed*vec2(7.3,3.1);float n=texture2D(tNoise,uv+age*.03).r*.62+texture2D(tNoise,uv*2.7-age*.05).g*.38;
-          float body=smoothstep(1.,.15,sqrt(r2)+(n-.5)*1.15);float a=body*smoothstep(0.,1.,body+.1);a*=vC.a*smoothstep(0.,1.,dz/9.)*smoothstep(3.,22.,vZ);if(a<.004)discard;
+          float body=smoothstep(1.,.15,sqrt(r2)+(n-.5)*1.15);float a=body*smoothstep(0.,1.,body+.1);a*=vC.a*smoothstep(0.,1.,dz/9.)*(.25+.75*smoothstep(30.,120.,vZ))*smoothstep(3.,30.,vZ);if(a<.004)discard;
           float z=sqrt(max(0.,1.-r2));vec2 b=vU*.85+(n-.5)*1.3;vec3 V=normalize(cameraPosition-vP),N=normalize(vRt*b.x+vUp*b.y+V*z*.8);
           float l=clamp(dot(N,uSunDir)*.62+.38,0.,1.);l*=l;float bk=pow(max(0.,dot(-V,uSunDir)),6.)*(1.-a)*.7;
           vec3 c=vC.rgb*(uSunCol*(l*.42+bk)+uAmb*(.85+.45*N.y))*(.62+.6*n);

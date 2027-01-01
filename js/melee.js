@@ -26,6 +26,11 @@ export function separateFighters(a, b) {
   a.pos.x -= x; a.pos.z -= z; b.pos.x += x; b.pos.z += z;
 }
 
+// The three small fighters land more often than the giants they face, so their
+// blows on a giant are evened out form by form. Measured with duel-gate.mjs; the
+// numbers are in tests/combat/duel-results.md. Everything else they hit is unchanged.
+export const EVEN = { orren: [.87, .8, .6, .74], kest: [.86, .93, 1, .96], lyra: [.81, .95, 1, 1] };
+export const even = (f, u) => f.ratio < 1 && !u.machine && !(u.ratio < 1) ? EVEN[f.key]?.[f.form] ?? 1 : 1;
 export function canTransform(f) {
   return !f.dead && !f.morph && !f.seized && !f.grab && !f.fling && !f.dash &&
     !f.rush && f.stag < .5 && !f.G.clashS && !f.G.over && !f.G.payout;

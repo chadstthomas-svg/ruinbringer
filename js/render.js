@@ -43,6 +43,8 @@ export class Pipeline {
         float guard=uGuard*(1.-.62*smoothstep(.14,.62,length(vUv-.5)));
         float k=guard*smoothstep(.35,2.,pk);
         f.rgb*=mix(1.,.65/(.65+pk),k);
+        // Whatever is left above the cap keeps its own hue instead of going white.
+        if(uGuard>0.){float top=max(f.r,max(f.g,f.b)),cap=2.6+.9*(top/(top+4.));f.rgb*=min(1.,cap/max(top,1e-3));float y=dot(f.rgb,vec3(.3,.59,.11));f.rgb=max(vec3(0.),mix(vec3(y),f.rgb,1.+.45*smoothstep(1.,2.6,top)));}
         f.a*=1.-guard*.56;
         gl_FragColor=vec4(min(c*(1.-min(f.a,1.))+f.rgb,vec3(60.)),1.);}`);
     this.dn = mk({ t: { value: null }, px: px(), th: { value: 0 } }, `uniform sampler2D t;uniform vec2 px;uniform float th;varying vec2 vUv;vec3 s(vec2 o){return texture2D(t,vUv+o*px).rgb;}void main(){vec3 c=s(vec2(0.))*.25+(s(vec2(-1.))+s(vec2(1.))+s(vec2(1.,-1.))+s(vec2(-1.,1.)))*.125+(s(vec2(2.,0.))+s(vec2(-2.,0.))+s(vec2(0.,2.))+s(vec2(0.,-2.)))*.0625;
@@ -107,7 +109,7 @@ if(uBreak.w>.0001){
     fx.sh.tDepth.value = sc.depthTexture; fx.sh.uRes.value.set(F.width, F.height); fx.sh.uNF.value.copy(this.nf.value); r.setRenderTarget(F); r.setClearColor(0, 0); r.clear(); r.autoClear = false; r.render(fx.scene, cam);
     if (this.aoT) { const u = this.ao.uniforms; u.tDepth.value = sc.depthTexture; u.px.value.set(1 / this.w, 1 / this.h); u.uF.value = .5 / Math.tan(cam.fov * Math.PI / 360); this.pass(this.ao, this.aoT); }
     const c = this.comb.uniforms; c.tScene.value = sc.texture; c.tFx.value = F.texture; c.tAo.value = this.aoT && this.aoT.texture; c.uAoOn.value = this.aoT ? 1 : 0; c.tDepth.value = sc.depthTexture; c.apx.value.set(2 / this.w, 2 / this.h); c.uAsp.value = this.w / this.h;
-    for (let i = 0; i < 4; i++) { const s = fx.shocks[i], v = c.uSh.value[i]; if (!s) { v.set(0, 0, 0, 0); continue; } this._v.copy(s.p).project(cam); const d = cam.position.distanceTo(s.p), k = 1 - (1 - s.t) ** 2; if (this._v.z > 1) { v.set(0, 0, 0, 0); continue; } v.set(this._v.x * .5 + .5, this._v.y * .5 + .5, k * s.size / d * 1.1, (1 - s.t) * .05 * s.str); }
+    for (let i = 0; i < 4; i++) { const s = fx.shocks[i], v = c.uSh.value[i]; if (!s) { v.set(0, 0, 0, 0); continue; } this._v.copy(s.p).project(cam); const d = cam.position.distanceTo(s.p), k = 1 - (1 - s.t) ** 2; if (this._v.z > 1) { v.set(0, 0, 0, 0); continue; } v.set(this._v.x * .5 + .5, this._v.y * .5 + .5, k * s.size / d * 1.1, (1 - s.t) * .05 * Math.min(s.str, 1.5)); }
     { let n = 0; for (const b of fx.beams) { if (n > 1 || !b.grp.visible) continue; const u = b.u; c.uBa.value[n].set(...u.uO.value.toArray(), u.uR.value); c.uBb.value[n].set(...u.uE.value.toArray(), u.uPow.value * 3.2); c.uBc.value[n++].copy(b.col); } for (; n < 2; n++) c.uBb.value[n].w = 0; }
     this.pass(this.comb, full);
     let src = full; bl.forEach((t, i) => { const u = this.dn.uniforms; u.t.value = src.texture; u.px.value.set(1 / src.width, 1 / src.height); u.th.value = i ? 0 : 1.1; this.pass(this.dn, t); src = t; }); for (let i = bl.length - 1; i > 0; i--) { const u = this.up.uniforms; u.t.value = bl[i].texture; u.px.value.set(1 / bl[i].width, 1 / bl[i].height); this.pass(this.up, bl[i - 1]); }

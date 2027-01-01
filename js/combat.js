@@ -7,7 +7,7 @@ import { Brawl } from './moves.js';
 import { newHit } from './strike.js';
 import { meet, clearLine, machineContact, dropOrb } from './rays.js';
 import { hostileShot, height as stature, evading } from './lineage.js';
-import { canTransform, contact, lowAim, protectedTarget } from './melee.js';
+import { canTransform, contact, even, lowAim, protectedTarget } from './melee.js';
 import { stepTech, absorbTech, disposeTech } from './techniques.js';
 import { paintSkill, clearSkill } from './skill-fx.js';
 import { rupture } from './direction.js';
@@ -23,7 +23,7 @@ const HELD = { mx: 0, mz: 0, fire: false, power: false, bomb: false, up: false, 
 const _hl = new THREE.Vector3(); // the left hand's own scratch: emit() is called with _a still in use
 export class Fighter {
   constructor(G, key, o = {}) {
-    this.G = G; this.key = key; const k = this.k = boosts(o.up), q = PLANS[key]; this.base = { ...q, hp: q.hp * k.hide, melee: q.melee * k.might, speed: q.speed * k.speed, run: q.run * k.speed, air: q.air && q.air * k.speed }; this.plan = { ...this.base }; this.sc = 1; this.xp = 0; this.form = 0; this.at = [0, 1e9, 1e9, 1e9]; this.morph = null; this.deep = 0; this.body = new Body(key, o.tint); /* small fighters: built at titan size, shown smaller */ this.ratio = (stature[key] || q.h) / q.h; if (stature[key]) { for (const k of ['h', 'rad', 'hover']) if (q[k]) this.plan[k] = this.base[k] = q[k] * this.ratio; this.size(1); } this.col = new THREE.Color(o.tint ?? this.plan.col); this.baseCol = this.col.clone(); this.rageCol = new THREE.Color(this.plan.rage);
+    this.G = G; this.key = key; const k = this.k = boosts(o.up), q = PLANS[key]; this.base = { ...q, hp: q.hp * k.hide, melee: q.melee * k.might, speed: q.speed * k.speed, run: q.run * k.speed, air: q.air && q.air * k.speed }; this.plan = { ...this.base }; this.sc = 1; this.xp = this.owed = this.blows = 0; this.form = 0; this.at = [0, 1e9, 1e9, 1e9]; this.morph = null; this.deep = 0; this.body = new Body(key, o.tint); /* small fighters: built at titan size, shown smaller */ this.ratio = (stature[key] || q.h) / q.h; if (stature[key]) { for (const k of ['h', 'rad', 'hover']) if (q[k]) this.plan[k] = this.base[k] = q[k] * this.ratio; this.size(1); } this.col = new THREE.Color(o.tint ?? this.plan.col); this.baseCol = this.col.clone(); this.rageCol = new THREE.Color(this.plan.rage);
     this.pos = V3(); this.vel = V3(); this.yaw = 0; this.maxHp = this.hp = this.plan.hp * (o.hp || 1); this.power = o.power || 1; this.energy = 100; this.rage = 0; this.rageT = 0; this.air = false; this.ai = !!o.ai;
     this.charge = 0; this.held = 0; this.beam = null; this.meleeT = 0; this.meleeHit = true; this.side = 1; this.stompT = 0; this.novaCd = 0; this.bomb = 0; this.stag = 0; this.roarT = 0; this.hitT = 0; this.sinceHit = 9; this.dead = false; this.dir = V3(0, 0, 1); this.turn = 0; this.move = 0; this.runA = 0; this.stepT = 0; this.crushT = 0; this.slow = 1; this.dashCd = 0; this.combo = 0; this.comboT = 0; this.fling = null; this.dash = null; this.tilt = 0; this.mv = 'jab'; this.rush = this.grab = this.seized = null; this.wind = this.gripT = this.pull = this.hits = this.hitsT = this.hitDmg = this.surge = this.surgeCd = this.surgeW = this.burstCd = 0;
     this.bm = G.fx.beam(this.col, { titan: 0, harbinger: 2, nhalos: 2, hrimnar: 0 }[key] ?? 1); this.orb = G.fx.orb(this.col); this.lamp = new THREE.PointLight(this.col, 0, 260, 1.3); G.scene.add(this.body.group, this.lamp);
@@ -39,12 +39,19 @@ export class Fighter {
   get pl() { return Math.round(powerLevel(this.xp) * (this.rageT > 0 ? 1.7 : 1) * (this.deep || this.charge ? 1 + .25 * Math.max(this.deep, this.charge) : 1)); }
   gain(n) { if (this.G.outcome || this.G.duel) return; this.xp += n * this.k.grow; }
   // Strong enough for the next form. When to change is up to whoever is playing.
+  // What falls is banked and flows in at a steady rate, so one great collapse fills
+  // the bar over several seconds instead of handing over a whole form at once.
+  bank(n) { this.owed += n; }
+  absorb(dt) { if (!this.owed || this.morph) return; const n = Math.min(this.owed, this.at[1] / 16 * dt); this.owed -= n; this.gain(n); }
   get ripe() { return !this.morph && !this.dead && this.form < 3 && this.xp >= this.at[this.form + 1]; }
   big = 1; // a titan larger than its kind
   size(s) { s *= this.big; this.sc = s; const p = this.plan, b = this.base; for (const k of ['h', 'rad']) p[k] = b[k] * s; if (b.hover) p.hover = b.hover * s; const v = 1 + (s - 1) * .7; for (const k of ['speed', 'run', 'air']) if (b[k]) p[k] = b[k] * v; this.body.group.scale.setScalar(s * this.ratio); }
   // One place for clearing a fighter's held input: the seven fields an input source can keep down.
   resetHeld() { this.held = this.charge = this.bomb = this.deep = this.wind = this.gripT = this.wantHit = 0; }
+  // A form earned in a rush still gets its own stretch of the fight before the next.
+  space(n) { const a = this.at; if (n < 3) a[n + 1] = Math.max(a[n + 1], this.xp + (a[n + 1] - a[n]) * .6); }
   transform(n) {
+    this.space(n);
     const G = this.G, F = FORMS[this.key][n]; this.morph = { t: 0, from: this.sc / this.big, to: F.sc, n, next: 0 }; this.beam = null; this.charge = this.held = this.bomb = this.deep = 0; this.stag = 0; G.audio.roar(this.key, 1); G.audio.beam(1); if (!this.ai) { if(!quiet)G.slowT = Math.max(G.slowT, .19); G.toast(F.name, 'Power level ' + this.pl.toLocaleString()); }
   }
   // The change itself: the ground shakes, rubble lifts off the street, then the new form bursts out.
@@ -266,7 +273,7 @@ export class Fighter {
         if (hitKind === 1) { W.strike(H, _c, R, hard, _b, touched); _a.copy(_c).addScaledVector(d, R * .6); W.damage(_a, R * .85, hard * .8, _b, null, touched); }
         if (hitKind === 2) { W.crater(_c.x, _c.z, R * .8, .55 + B.pow * .9); W.damage(_c, R, 50 * pw, _b, null, touched); }
         if (hitKind === 4) { for (let i = 0; i < 5; i++) fx.add(_c.x + rand(-R, R) * .6, -2, _c.z + rand(-R, R) * .6, R * .3, rand(-20, 20), rand(26, 64), rand(-20, 20), 4, rand(.8, 1.5), .5, -30, .62, .68, .72, .5, 0); fx.smoke(_c, R * 1.5, 2, .7, 3); }
-        if (foe) { foe.hurt((4.5 + 7 * B.pow) * pw * (foe.ai ? 1 : .28), d); foe.vel.addScaledVector(d, 3.5 + 4 * B.pow); }
+        if (foe) { foe.hurt((4.5 + 7 * B.pow) * pw * (foe.ai ? 1 : .28) * even(this, foe), d); foe.vel.addScaledVector(d, 3.5 + 4 * B.pow); }
         W.hitProps(_c, R * 1.3, _b, 60); if (hitKind !== 4) fx.heat(_c, R * 1.25, 1, 1); fx.flash(_a.copy(_c).addScaledVector(d, -r * 1.6), hot, (900 + 1700 * B.pow) * clamp(len / 90, .3, 1), .14); fx.spray(_c, d, 4 + Math.round(7 * B.pow), 55 + 60 * B.pow, sp, .55 + r * .06);
         if (hitKind === 1 || hitKind === 2) { fx.fire(_c, R * .8, 1, 24); if (Math.random() < .5) fx.dust(_c, R * 1.1, 1, 20); if (Math.random() < .3) fx.smoke(_c, R, 1, .09); }
       } else if (H.thin.length) W.strike(H, _c, 0, 0, _b);
@@ -316,7 +323,7 @@ export const Combat = {
       }
     }
   },
-  hitFighters(p, r, dmg, own, dir) { let h = false; for (const f of this.fighters) { if (f === own || f.dead || (f.machine && own && own.kind)) continue; const d = f.near(p) - f.plan.rad; if (d < r) { h = true; const q = dir || _b.copy(f.pos).sub(p).setY(0).normalize(); f.hurt(dmg * (1 - clamp(d / r) * .6) * (f.ai ? 1 : .6), q.clone(), dmg > 60); } } return h; },
+  hitFighters(p, r, dmg, own, dir) { let h = false; for (const f of this.fighters) { if (f === own || f.dead || (f.machine && own && own.kind)) continue; const d = f.near(p) - f.plan.rad; if (d < r) { h = true; const q = dir || _b.copy(f.pos).sub(p).setY(0).normalize(); f.hurt((own ? even(own, f) : 1) * dmg * (1 - clamp(d / r) * .6) * (f.ai ? 1 : .6), q.clone(), dmg > 60); } } return h; },
   // Expanding pressure wave: damages in rings so walls fail from the inside out
   wave(p, r0, r1, dmg, own, dur, touched = null) { this.jobs.push({ touched: touched ?? new Map(), p: p.clone(), r0, r1, dmg, own, dur, t: 0, last: 0, hit: new Set() }); },
   blast(p, r, dmg, own, o = {}) {
@@ -327,7 +334,7 @@ export const Combat = {
   },
   stepCombat(dt) {
     const W = this.world, fx = this.fx; this.stepQuakes(dt);
-    for (let i = this.jobs.length - 1; i >= 0; i--) { const j = this.jobs[i]; j.t += dt / j.dur; const r = j.r0 + (j.r1 - j.r0) * Math.sqrt(Math.min(1, j.t)); if (r - j.last > 5 || j.t >= 1) { j.last = r; W.damage(j.p, r, j.dmg * (1.15 - .75 * Math.min(1, j.t)), null, null, j.touched); this.army && this.army.area(j.p, r, 200, j.own); for (const f of this.fighters) if (f !== j.own && !j.hit.has(f) && !(f.machine && j.own && j.own.kind) && f.near(j.p) < r + f.plan.rad) { j.hit.add(f); f.hurt(j.dmg * (1.1 - .4 * Math.min(1, j.t)) * (f.ai ? 1 : .6), _b.copy(f.pos).sub(j.p).setY(.2).normalize().clone(), true); } } if (j.t >= 1) this.jobs.splice(i, 1); }
+    for (let i = this.jobs.length - 1; i >= 0; i--) { const j = this.jobs[i]; j.t += dt / j.dur; const r = j.r0 + (j.r1 - j.r0) * Math.sqrt(Math.min(1, j.t)); if (r - j.last > 5 || j.t >= 1) { j.last = r; W.damage(j.p, r, j.dmg * (1.15 - .75 * Math.min(1, j.t)), null, null, j.touched); this.army && this.army.area(j.p, r, 200, j.own); for (const f of this.fighters) if (f !== j.own && !j.hit.has(f) && !(f.machine && j.own && j.own.kind) && f.near(j.p) < r + f.plan.rad) { j.hit.add(f); f.hurt((j.own ? even(j.own, f) : 1) * j.dmg * (1.1 - .4 * Math.min(1, j.t)) * (f.ai ? 1 : .6), _b.copy(f.pos).sub(j.p).setY(.2).normalize().clone(), true); } } if (j.t >= 1) this.jobs.splice(i, 1); }
     for (let i = this.domes.length - 1; i >= 0; i--) { const d = this.domes[i]; d.t += dt / 1.5; if (d.o) { d.o.visible = true; d.o.position.copy(d.p); d.o.scale.setScalar(d.r * (.25 + .8 * Math.sqrt(Math.min(1, d.t * 1.6)))); d.o.material.uniforms.uPow.value = clamp(1.3 - d.t * 1.3); } if (d.t >= 1) { dropOrb(d.o); this.domes.splice(i, 1); } }
     for (let i = this.plumes.length - 1; i >= 0; i--) { const q = this.plumes[i]; q.t += dt; if (Math.random() < dt * 34) { const a = rand(6.28), u = q.t < 2.4, h = q.t * 34; fx.add(q.p.x + Math.cos(a) * q.r * .16, q.p.y + rand(0, 14), q.p.z + Math.sin(a) * q.r * .16, q.r * .22, Math.cos(a) * 4, rand(30, 52), Math.sin(a) * 4, q.r * .06, rand(3.4, 5.5), .28, 0, .14, .12, .11, .85, u ? 1 : 0); if (q.t > .6) { const R = q.r * .25 + q.t * 7; fx.add(q.p.x + Math.cos(a) * R, q.p.y + Math.min(140, 30 + h), q.p.z + Math.sin(a) * R, q.r * .3, Math.cos(a) * 9, rand(3, 10), Math.sin(a) * 9, q.r * .07, rand(3, 5), .3, 0, .15, .13, .12, .8, u ? 1 : 0); } } if (q.t > 4.5) this.plumes.splice(i, 1); }
     for (let i = this.shots.length - 1; i >= 0; i--) {

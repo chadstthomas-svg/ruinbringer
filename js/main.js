@@ -25,6 +25,8 @@ import { Title, TITLE } from './title.js';
 import { CHAPTERS, MISSIONS, UPGRADES, MAX, Progress, cloud, browserCampaign, mission, stage } from './campaign.js';
 import { makeBoss } from './boss.js';
 import { showTech, practice, rivalMove } from './loadout.js';
+import { Chain } from './chain.js';
+import { outline } from './outline.js';
 import { morphCam, projectPulse } from './direction.js';
 import { quiet } from './ascent.js';
 import { installPhone, phoneSummary, phoneHud, toggleDisplay } from './phone.js';
@@ -82,7 +84,7 @@ class Game {
     this.sun = new THREE.DirectionalLight(0xffffff, 1); this.sun.castShadow = true; const s = this.sun.shadow; s.mapSize.set(this.q.shadow, this.q.shadow); s.camera.left = s.camera.bottom = -330; s.camera.right = s.camera.top = 330; s.camera.near = 10; s.camera.far = 1700; s.bias = -.0006; s.normalBias = .9; this.scene.add(this.sun, this.sun.target);
     this.fx = new FX(this.q); this.fx.addLights(this.scene); this.fx.onBoom = (p, rr) => this.audio.boom(clamp(rr / 26, .15, .9)); this.pipe = new Pipeline(r, this.q);
     this.time = 0; this.levelTime = 0; this.shakeA = 0; this.flash = 0; this.fighters = []; this.shots = []; this.quakes = []; this.jobs = []; this.domes = []; this.plumes = []; this.menu = true; this.state = 'menu'; this.over = false; this.armor = 1; this.diff = 1; this.god = false; this.res = 1; this.ft = 16; this.raw = 16; this.resT = 0; this.gpuFrame = null; this.shadowDirty = false; this.slowT = 0; this.stopT = 0; this.white = 0; this.rush = 0; this.rushC = new THREE.Color(); this.impC = new THREE.Color(); this.imp = null;
-    this.yaw = 0; this.pitch = .08; this.camD = 100; this.keys = {}; this.edge = {}; this.mouse = [false, false, false]; this.aim = V3(); this.aimOrigin = V3(); this.score = 0; this.comboN = 0; this.comboT = 0; this.resize();
+    this.yaw = 0; this.pitch = .08; this.camD = 100; this.keys = {}; this.edge = {}; this.mouse = [false, false, false]; this.aim = V3(); this.aimOrigin = V3(); this.score = 0; this.chain = new Chain(); this.comboT = 0; this.resize();
   }
   shake(a, cont) { this.shakeA = cont ? Math.max(this.shakeA, a) : Math.min(3.6, this.shakeA + a); }
   // The name of the move that just landed, with the combo so far
@@ -118,7 +120,7 @@ class Game {
     this.campaignTicket = !menu && sc.camp ? camp.ticket() : null;
     this.outcome = this.payout = null; this.attemptTick = 0;
     if (bio) { await setNature(this.renderer, bio.nat, bio.rock); sc.fluid = bio.fluid; } else await setNature(this.renderer, sc.kind === 'alien' ? 'soil' : 'grass', 'rock'); this.nature(bio, sc.look, sc.kind); this.look(sc.look, sc.kind === 'city', await this.sky.load(chooseSky(sc.look, sc.seed ?? 0))); this.audio.city = sc.kind === 'city'; const keep = menu ? null : this.keepSeed; this.keepSeed = null; this.seed = sc.seed ?? keep ?? (Math.random() * 1e9) | 0; await tick('Reading the map', 33); const real = await gather(sc, this.seed); await tick(real.city ? 'Raising ' + real.city.name : 'Raising the world', 35); const W = this.world = buildWorld(this.scene, sc, this.seed, this.q, this.renderer, real); this.bindWorld(W); await tick('Laying pipes', 56); if (id === 'title') this.title = new Title(this, calm()); if (joltReady()) try { W.startPhysics(); } catch (e) { console.warn('Physics failed to start; using the simple solver.', e); W.phys = null; }
-    await tick('Waking the titan', 62); await loadCast(opt.body, opt.quality); this.player = new Fighter(this, opt.body, { up: this.title || this.duel ? {} : camp.s.up }); this.fighters = [this.player]; this.player.spawn(W.spawn, 0); this.player.at = [0, clamp(W.total * .032, 700, 2200), clamp(W.total * .115, 2600, 8000), clamp(W.total * .24, 6000, 17000)].map(v => v * (sc.camp ? 1.6 : 1)); this.o9k = false; this._rp = false; this.ripeN = 0; if (this.title) this.title.crown();
+    await tick('Waking the titan', 62); await loadCast(opt.body, opt.quality); this.player = new Fighter(this, opt.body, { up: this.title || this.duel ? {} : camp.s.up }); this.fighters = [this.player]; this.player.spawn(W.spawn, 0); { const t = W.total, old = [0, clamp(t * .032, 700, 2200), clamp(t * .115, 2600, 8000), clamp(t * .24, 6000, 17000)]; this.player.at = [0, clamp(t * .05, 1500, 6500), clamp(t * .115, 4200, 14500), clamp(t * .23, 9000, 28000)].map((v, i) => sc.camp ? Math.max(v, old[i] * 1.6) : v); } /* the campaign's marks never drop below what its missions were built around */ this.o9k = false; this._rp = false; this.ripeN = 0; if (this.title) this.title.crown();
     if (this.duel) {
       await loadCast(this.duel.opponent, opt.quality);
       const f = this.rival = new Fighter(this, this.duel.opponent, { ai: true });
@@ -129,7 +131,8 @@ class Game {
     if (sc.boss) { // the chapter's boss takes the rival's place
       const h = [.75, 1, 1.35][opt.diff]; let f; if (sc.boss === 'king') { const key = opt.body === 'harbinger' ? 'astral' : 'harbinger'; await loadCast(key, opt.quality); f = new Fighter(this, key, { ai: true, tint: 0xe9e4ff, hp: 1.35 * h, power: [.45, .6, .95][opt.diff] }); f.boss = true; f.title = 'The Hollow King'; f.big = 1.3; f.size(1); f.body.group.traverse(m => { if (m.material && m.material.userData.grow) m.material.color.setRGB(5.2, 4.9, 4.6); }); /* a paler skin */ f.spawn(W.rivalSpawn, Math.PI); f.brain = new RivalAI(f); f.I0 = { mx: 0, mz: 0, aim: W.spawn.clone().setY(40) }; } else { W.fx = this.fx; f = makeBoss(this, sc.boss, { hp: h, pow: 1 }); W.killedNow = 0; } this.rival = f; this.fighters.push(f);
     }
-    if (W.phys) for (const f of this.fighters) if (!f.machine) W.phys.titan(f); this.army = this.duel ? null : new Army(this, sc.army); this.armor = [.6, 1, 1.45][opt.diff] * (sc.hit || 1); this.diff = [.7, 1, 1.35][opt.diff]; this.yaw = this.duel ? this.player.yaw : 0; this.pitch = .13; this.levelTime = 0; this.over = false; this.score = 0; this.maxCombo = 1; this.comboN = this.comboT = this.slowT = 0; this.ending = null; $('combo').classList.remove('on'); $('combon').textContent = ''; $('combon')._v = ''; this.kills = 0; this.menu = menu; await tick('Lighting the sky', 84); { if (!W.org && W.buildings.length) W.streets = new StreetLight(W); for (const h of W.herds) h.board(this.renderer); W.cull(this.camera, null); // draw every hidden effect once now, so the first blast does not stall while shaders build
+    if (this.rival?.body && !menu) this.ghost = outline(this.rival, this.fx);
+    if (W.phys) for (const f of this.fighters) if (!f.machine) W.phys.titan(f); this.army = this.duel ? null : new Army(this, sc.army); this.armor = [.6, 1, 1.45][opt.diff] * (sc.hit || 1); this.diff = [.7, 1, 1.35][opt.diff]; this.yaw = this.duel ? this.player.yaw : 0; this.pitch = .13; this.levelTime = 0; this.over = false; this.score = 0; this.chain.reset(); this.track = false; this.slowT = 0; this.ending = null; $('combo').classList.remove('on'); $('combon').textContent = ''; $('combon')._v = ''; this.kills = 0; this.menu = menu; await tick('Lighting the sky', 84); { if (!W.org && W.buildings.length) W.streets = new StreetLight(W); for (const h of W.herds) h.board(this.renderer); W.cull(this.camera, null); // draw every hidden effect once now, so the first blast does not stall while shaders build
       prepareBases(W); await this.warmShaders(); // link every program the warm render below would otherwise build on the spot
       const hid = []; for (const s of [this.scene, this.fx.scene]) s.traverse(o => { if (!o.visible) { hid.push(o); o.visible = true; } }); const cn = []; this.scene.traverse(o => { if (o.isInstancedMesh && o.count === 0) { cn.push(o); o.count = 1; } }); this.shadowDirty = true; this.renderer.shadowMap.needsUpdate = true; this.pipe.render(this.scene, this.camera, this.fx); hid.forEach(o => o.visible = false); cn.forEach(o => o.count = 0); }
     this.frame(.016, true); await tick('Ready', 100); $('load').hidden = true; this.last = performance.now();
@@ -171,10 +174,10 @@ class Game {
     await link();
     for (const [o, m] of held) o.material = m;
   }
-  clear() { this.title = null; this.audio.quiet(); this.fighters.forEach(f => f.dispose()); this.fighters = []; this.player = this.rival = null; if (this.army) { this.army.dispose(); this.army = null; } if (this.world) { this.world.dispose(); this.world = null; } for (const s of this.shots) dropOrb(s.orb); for (const d of this.domes) dropOrb(d.o); this.quakes.length = this.shots.length = this.jobs.length = this.domes.length = this.plumes.length = 0; this.clashS = null; this.callT = 0; this.fx.clear(); this.shakeA = this.flash = this.white = this.rush = this.stopT = 0; this.imp = null; }
+  clear() { this.ghost?.dispose(); this.ghost = null; this.title = null; this.audio.quiet(); this.fighters.forEach(f => f.dispose()); this.fighters = []; this.player = this.rival = null; if (this.army) { this.army.dispose(); this.army = null; } if (this.world) { this.world.dispose(); this.world = null; } for (const s of this.shots) dropOrb(s.orb); for (const d of this.domes) dropOrb(d.o); this.quakes.length = this.shots.length = this.jobs.length = this.domes.length = this.plumes.length = 0; this.clashS = null; this.callT = 0; this.fx.clear(); this.shakeA = this.flash = this.white = this.rush = this.stopT = 0; this.imp = null; }
 
   // How fierce things are right now, for the music
-  heat() { const P = this.player, R = this.rival; if (!P) return 0; let h = clamp(this.comboN / 260) * .75 + clamp(this.shakeA / 2) * .3 + (P.beam || P.morph ? .5 : 0) + (P.rageT > 0 ? .4 : 0); if (R && !R.dead) h += .3 + (R.pos.distanceTo(P.pos) < 220 ? .4 : 0); if (this.sc.time && this.sc.time - this.levelTime < 45) h += .35; return clamp(h); }
+  heat() { const P = this.player, R = this.rival; if (!P) return 0; let h = clamp(this.chain.n / 20) * .75 + clamp(this.shakeA / 2) * .3 + (P.beam || P.morph ? .5 : 0) + (P.rageT > 0 ? .4 : 0); if (R && !R.dead) h += .3 + (R.pos.distanceTo(P.pos) < 220 ? .4 : 0); if (this.sc.time && this.sc.time - this.levelTime < 45) h += .35; return clamp(h); }
   // Lightning in bad weather and over volcanoes
   storm(dt) {
     const L = this.sc.look, on = L.wet || this.sc.biome === 'volcanic' || this.sc.rival; this.bolt = (this.bolt || 0) * Math.exp(-dt * 7); if (on && this.state === 'play') { if (Math.random() < dt * (L.wet ? .16 : .07)) { this.boltN = 2 + (Math.random() * 3 | 0); this.boltT = 0; this.audio.thunder(rand(.15, 1)); } if (this.boltN > 0 && (this.boltT -= dt) <= 0) { this.boltN--; this.boltT = rand(.05, .2); this.bolt = rand(.5, 1) * (L.night ? .5 : .8); } }
@@ -184,7 +187,7 @@ class Game {
 
   // ---------- rules ----------
   onKillUnit(u) { if (this.outcome) return; this.kills = this.army.kills; this.addScore(400); if (this.sc.camp && this.player) this.player.gain(50); }
-  addScore(n) { if (this.outcome) return; this.comboT = 3; this.score += n * (1 + Math.min(4, Math.floor(this.comboN / 60) * .25)); }
+  addScore(n) { if (this.outcome) return; this.chain.hold(); this.score += n * this.chain.times; }
   onDown(f) {
     // The sinking animation and its secondary blast must not alter the grade.
     if (this.state==='play') this.lockResult(f!==this.player,f.machine ? 7 : 2.6);
@@ -207,7 +210,7 @@ class Game {
       : value>.82?'S':value>.7?'A':value>.58?'B':'C';
     this.outcome = Object.freeze({
       tick:this.attemptTick, win, time, hp, rank, pct, dead:W.dead, towers:W.levelled,
-      fell:!!P.dead, score:Math.round(this.score), kills:this.kills, combo:this.maxCombo,
+      fell:!!P.dead, score:Math.round(this.score), kills:this.kills, combo:this.chain.best,
       form:FORMS[P.key][P.form].name, xp:P.xp
     });
     this.ending = {t:delay,win};
@@ -260,6 +263,11 @@ class Game {
     const p = this.player;
     if (p) p.resetHeld();
   }
+  // Hold the view on the rival until it is pressed again or one of them falls.
+  lockOnto(on) {
+    const R = this.rival; on = !!on && !!R && !R.dead;
+    if (on !== this.track) { this.track = on; this.audio.ui(1); }
+  }
   input(dt) {
     const touch=this.gestures?.read();
     const vertical=this.altitude?.read(dt);
@@ -267,13 +275,14 @@ class Game {
     if (this.phoneHold?.size) for (const code of this.phoneHold.values()) k[code]=true;
     const e = this.edge, m = this.mouse, f = V3(Math.sin(this.yaw), 0, Math.cos(this.yaw)); let a = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), s = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0); const l = Math.hypot(a, s) || 1; a /= l; s /= l;
     const p = pad, h = p.held, t = p.hit; if (p.pad) { // controller: left stick moves by as much as it is pushed, right stick aims
-      const mg = Math.hypot(p.lx, p.ly); if (mg > 0) { a = -p.ly; s = p.lx; } if (t.run) this.padRun = !this.padRun; if (mg < .3) this.padRun = false; const cv = v => v * (.35 + .65 * Math.abs(v)), sl = opt.sens * (this.player.beam ? .55 : 1) * (this.lockOn ? .6 : 1); this.yaw -= cv(p.rx) * 2.9 * sl * dt; this.pitch = clamp(this.pitch + cv(p.ry) * 1.9 * sl * dt * (opt.inv ? -1 : 1), -.85, 1.3); if (t.fire) e.m0 = true; if (t.melee) e.m2 = true; if (t.nova) e.KeyE = true; if (t.rage) e.KeyR = true; if (t.change) e.KeyT = true; if (t.signature) e.KeyZ = true; if (t.special) e.KeyX = true; }
+      const mg = Math.hypot(p.lx, p.ly); if (mg > 0) { a = -p.ly; s = p.lx; } if (t.run) this.padRun = !this.padRun; if (mg < .3) this.padRun = false; const cv = v => v * (.35 + .65 * Math.abs(v)), sl = opt.sens * (this.player.beam ? .55 : 1) * (this.lockOn ? .6 : 1); this.yaw -= cv(p.rx) * 2.9 * sl * dt; this.pitch = clamp(this.pitch + cv(p.ry) * 1.9 * sl * dt * (opt.inv ? -1 : 1), -.85, 1.3); if (t.fire) e.m0 = true; if (t.melee) e.m2 = true; if (t.nova) e.KeyE = true; if (t.rage) e.KeyR = true; if (t.change) e.KeyT = true; if (t.signature) e.KeyZ = true; if (t.special) e.KeyX = true; if (t.lock) e.Tab = true; }
     if (touch) {
       if (touch.x || touch.z) { s=touch.x; a=touch.z; }
       if (touch.tap) e.m0=true;
       if (touch.melee) e.m2=true;
     }
     if (this.freeLook && !p.active && !this.phone) { const x = this.mx / innerWidth, y = this.my / innerHeight; if (x < .1 || x > .9) this.yaw -= Math.sign(x - .5) * dt * 1.7; if (y < .08 || y > .92) this.pitch = clamp(this.pitch + Math.sign(y - .5) * dt * .8, -.8, 1.25); }
+    if (e.Tab) this.lockOnto(!this.track);
     practice(this, e); const I = { signature: !!e.KeyZ, special: !!e.KeyX, mx: f.x * a - f.z * s, mz: f.z * a + f.x * s, run: !!(k.ShiftLeft || k.ShiftRight || this.padRun || touch?.run), up: !!(vertical===1 || this.phoneRecover || k.Space || h.up), down: !!(vertical===-1 || k.KeyC || h.down), fire: !!(e.m0 || m[0] || h.fire || touch?.fire), melee: !!e.m2, meleeHold: !!(m[2] || h.melee || touch?.meleeHold), nova: !!e.KeyE, power: !!(k.KeyQ || h.power), bomb: !!(k.KeyF || h.bomb), deep: !!(k.KeyG || h.deep), rage: !!e.KeyR, change: !!e.KeyT, aim: this.aim }; if (this.clashS && e.m0) this.mash = Math.min(2.6, (this.mash || 0) + .55); if (this.clashS) I.fire = false; this.phoneRecover=false; this.edge = {}; return I;
   }
   frame(dt, still) {
@@ -296,7 +305,9 @@ class Game {
       if (this.army && play && !(this.sc.id === 'free' && !opt.army)) this.army.update(dt); this.stepCombat(dt);
       for (const f of this.fighters) f.refreshGround?.();
       W.update(dt);
-      if (W.killedNow) { const n = W.killedNow; W.killedNow = 0; if (this.state==='play' && !this.outcome) { this.comboN += n; this.maxCombo = Math.max(this.maxCombo, this.comboN); this.addScore(n * 10); P.gain(n); if (!this.o9k && P.pl > 9000) { this.o9k = true; if (!P.morph) this.toast("It's over 9,000", 'Power level ' + P.pl.toLocaleString()); } if (P.rageT <= 0) P.rage = Math.min(100, P.rage + n * .0065); } } if (this.comboT > 0) { this.comboT -= dt; if (this.comboT <= 0) this.comboN = 0; }
+      if (this.state === 'play' && !this.outcome) P.absorb(dt);
+      if (W.killedNow) { const n = W.killedNow; W.killedNow = 0; if (this.state==='play' && !this.outcome) { this.addScore(n * 10); P.bank(n); if (!this.o9k && P.pl > 9000) { this.o9k = true; if (!P.morph) this.toast("It's over 9,000", 'Power level ' + P.pl.toLocaleString()); } if (P.rageT <= 0) P.rage = Math.min(100, P.rage + n * .0065); } }
+      if (this.state === 'play' && !this.outcome && this.chain.step(dt, { towers: W.levelled, cars: W.killedProps || 0, kills: this.kills, blows: P.blows || 0, rival: this.rival })) { this.audio.ui(1); pad.rumble(.2, .5, 160); }
       if (Math.random() < dt * .8 * Math.min(1, W.levelled / 6)) { const b = W.buildings[(Math.random() * W.buildings.length) | 0]; if (b.down) this.fx.smoke(_a.set((b.x0 + b.x1) / 2, 8, (b.z0 + b.z1) / 2), 20, 2, .12, 9); }
       if (this.state==='play' && !this.over) {
         if (!this.outcome) {
@@ -312,7 +323,7 @@ class Game {
         }
       }
     } else { P.update(.016, { mx: 0, mz: 0, aim: V3(P.pos.x, 60, P.pos.z + 100) }); if (this.rival && this.rival.machine) this.rival.update(.016, false); else if (this.rival) this.rival.update(.016, { mx: 0, mz: 0, aim: this.rival.I0.aim }); W.update(.016); }
-    this.cam(dt); this.fx.update(dt, cam); if (opt.dim) for (const light of this.fx.lights) light.l.intensity*=.16; this.audio.hold('leak', !!W.under && W.under.loud > .04 && this.state === 'play', W.under ? W.under.loud : 0); this.audio.hold('rain', !!this.sc.look.wet && this.state === 'play', 1); this.audio.hold('wind', this.state === 'play', .8); this.storm(dt); this.audio.mood(dt, this.state === 'menu' || this.title ? 1 : this.heat());
+    this.cam(dt); this.ghost?.step(dt, P.pos); this.fx.update(dt, cam); if (opt.dim) for (const light of this.fx.lights) light.l.intensity*=.16; this.audio.hold('leak', !!W.under && W.under.loud > .04 && this.state === 'play', W.under ? W.under.loud : 0); this.audio.hold('rain', !!this.sc.look.wet && this.state === 'play', 1); this.audio.hold('wind', this.state === 'play', .8); this.storm(dt); this.audio.mood(dt, this.state === 'menu' || this.title ? 1 : this.heat());
     if (this.state === 'menu' || this.title) U.uCut.value.w = 0; else U.uCut.value.set(P.pos.x, P.pos.y + P.plan.h * .5, P.pos.z, (P.morph ? 40 : 24) * P.sc);
     // when the camera is squeezed inside a building, hide that building
     if (this.state !== 'menu' && !this.title && W.solid(cam.position.x, cam.position.y, cam.position.z)) { const v = W.hit.v; U.uIn.value.set(v.x, v.z, v.W / 2 + 3.5, v.D / 2 + 3.5); } else U.uIn.value.z = -1;
@@ -377,10 +388,11 @@ class Game {
     if (this.state!=='menu' && this.camera.view?.enabled) this.camera.clearViewOffset();
     if (this.title) return this.title.cam(dt); const P = this.player, cam = this.camera, h = P.plan.h; this.shakeA = Math.max(0, this.shakeA - dt * (1.5 + this.shakeA * 1.6));
     if (this.state==='menu') return portrait(this,P,cam,quiet);
-    { const R = this.rival, f = P.dash ? P.dash.foe : R && R.fling && R.fling.by === P && R.fling.t < 1.2 ? R : null; if (f && this.state === 'play') { const y = Math.atan2(f.pos.x - P.pos.x, f.pos.z - P.pos.z), D = Math.hypot(f.pos.x - P.pos.x, f.pos.z - P.pos.z); this.yaw += wrapAngle(y - this.yaw) * (1 - Math.exp(-(P.dash ? 14 : 5) * dt)); this.pitch = damp(this.pitch, clamp(Math.atan2(P.pos.y + h * .8 - f.pos.y - 20, D), -.7, .8), 4, dt); } }
+    if (this.track && (!this.rival || this.rival.dead || P.dead)) this.track = false;
+    { const R = this.rival, f = P.dash ? P.dash.foe : R && R.fling && R.fling.by === P && R.fling.t < 1.2 ? R : this.track ? R : null; if (f && this.state === 'play') { const y = Math.atan2(f.pos.x - P.pos.x, f.pos.z - P.pos.z), D = Math.hypot(f.pos.x - P.pos.x, f.pos.z - P.pos.z); this.yaw += wrapAngle(y - this.yaw) * (1 - Math.exp(-(P.dash ? 14 : 5) * dt)); this.pitch = damp(this.pitch, clamp(Math.atan2(P.pos.y + h * .8 - f.pos.y - 20, D), -.7, .8), 4, dt); } }
     const cast=P.tech?.active, reach=cast&&!quiet?smooth(0,.27,cast.t)*(1-smooth(cast.duration-.27,cast.duration,cast.t)):0, groundCast=P.key==="hrimnar"&&cast?.kind==="attack", look=clamp(this.pitch+reach*(groundCast?.305:P.ratio<1?.187:.088),-.8,1.33);const flank=reach*(groundCast?1.02:cast?.kind==="attack"?.79:P.key==="nhalos"?.71:.38),lens=this.yaw+flank;const cp=Math.cos(look), d=_d.set(Math.sin(lens)*cp,-Math.sin(look),Math.cos(lens)*cp), ch = Math.max(P.charge, P.bomb, P.deep, P.morph ? 1.4 : 0), want = (P.ratio<1?h*(2.08+reach*2.13):h*1.42) * (1 + reach*(groundCast?.34:.224) + (P.beam ? .22 : 0) + ch * .16 + (P.air && P.plan.fly ? .12 : 0) + P.bomb * .35);
     this.over1 = damp(this.over1 ?? .32, P.beam ? .5 : P.charge > .1 ? .41 : .32, 5, dt); /* step aside so the beam can be seen past the titan */ const t = _a.set(P.pos.x - Math.cos(this.yaw) * h * this.over1, P.pos.y + h * (.86 + (P.ratio<1?.35:0) + reach*(groundCast?.16:.07) + P.bomb * .2), P.pos.z + Math.sin(this.yaw) * h * this.over1); if(cast&&reach>0){const ext=reach*Math.max(h,65)*(groundCast?.49:cast.kind==="attack"||P.key==="nhalos"?.33:0);t.x+=ext*Math.sin(this.yaw);t.z+=ext*Math.cos(this.yaw)}this.ct = this.ct || t.clone(); if (this.ct.distanceTo(t) > 200) this.ct.copy(t); this.ct.x = damp(this.ct.x, t.x, 11, dt); this.ct.y = damp(this.ct.y, t.y, 8, dt); this.ct.z = damp(this.ct.z, t.z, 11, dt);
-    _b.copy(d).negate(); let D = this.world.ray(this.ct, _b, want, 3, 12); if (D < want) D = Math.max(34, D - 5); this.camD = damp(this.camD, D, D < this.camD ? 14 : 3, dt); cam.position.copy(this.ct).addScaledVector(d, -this.camD); const g = this.world.height(cam.position.x, cam.position.z) + (this.sc.boss === 'fortress' ? 17 : 3.5) /* above the trees when the fight is overhead */; if (cam.position.y < g) cam.position.y = g; if (this.world.coast && cam.position.y < 2) cam.position.y = 2; this.aimOrigin.copy(cam.position);
+    _b.copy(d).negate(); let D = this.world.ray(this.ct, _b, want, 3, 12); const tight = D < want ? 1 - D / want : 0; /* Stay back at least this far: the walls in between fade, and a building around the camera is hidden. Rise over what is in the way too. */ if (D < want) D = Math.max(34, want * .66, D - 5); this.lift = damp(this.lift || 0, tight, tight > (this.lift || 0) ? 5 : 2, dt); this.camD = damp(this.camD, D, D < this.camD ? 14 : 4.5, dt); cam.position.copy(this.ct).addScaledVector(d, -this.camD); cam.position.y += this.lift * h * .22; const g = this.world.height(cam.position.x, cam.position.z) + (this.sc.boss === 'fortress' ? 17 : 3.5) /* above the trees when the fight is overhead */; if (cam.position.y < g) cam.position.y = g; if (this.world.coast && cam.position.y < 2) cam.position.y = 2; this.aimOrigin.copy(cam.position);
     const s = quiet ? 0 : this.shakeA, q = this.time * 31; cam.position.x += Math.sin(q * 1.1) * s * .9; cam.position.y += Math.sin(q * 1.37 + 2) * s * .9; _c.copy(cam.position).add(d); cam.up.set(Math.sin(q * .9) * s * .008, 1, 0); cam.lookAt(_c); cam.up.set(0, 1, 0); cam.updateMatrixWorld();
     // Keep chase, manual bearing and the occlusion spring alive under the reveal.
     if (P.morph && !quiet && this.state === 'play') morphCam(this,P,cam,h);
@@ -396,7 +408,7 @@ class Game {
     const P = this.player, R = this.rival, W = this.world, set = (id, v) => { const e = $(id); if (e._v !== v) { e._v = v; e.style.transform = `scaleX(${v})`; } }, txt = (id, v) => { const e = $(id); if (e._v !== v) { e._v = v; e.textContent = v; } }; const f2 = v => Math.round(clamp(v) * 250) / 250;
     set('hp', f2(P.hp / P.maxHp)); set('en', f2(P.energy / 100)); set('rg', f2(P.rageT > 0 ? P.rageT / 20 : P.rage / 100)); $('ascend').classList.toggle('ready', P.rage >= 100 || P.rageT > 0); txt('rgt', P.rageT > 0 ? 'Ascended' : P.rage >= 100 ? 'Press ' + (pad.active ? pad.label('rage') : 'R') + ' to ascend' : 'Ascension');
     const [p, t] = this.progress(); set('pr', f2(p)); txt('obj', t); txt('dmg', this.money()); if (this.sc.time) { const s = Math.max(0, Math.ceil(this.sc.time - this.levelTime)); txt('clock', `${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`); $('clock').classList.toggle('low', s < 30); } else txt('clock', '');
-    const cb = this.comboN; $('combo').classList.toggle('on', cb > 20); if (cb > 20) txt('combon', cb.toLocaleString()); const c = Math.max(P.charge, P.bomb, P.deep), a = $('ring'); const F = FORMS[P.key][P.form]; txt('who', F.name); { const rp = P.ripe; if (rp !== this._rp) { this._rp = rp; $('lvl').classList.toggle('ready', rp); if (rp) { this.ripeT = this.levelTime; this.ripeN++; this.audio.ui(1); pad.rumble(.3, .7, 260); } } txt('morph', rp ? `Press ${pad.active ? pad.label('change') : 'T'} to become ${FORMS[P.key][P.form + 1].name}` : ''); } txt('pl', P.pl.toLocaleString()); set('xp', P.form > 2 ? 1 : f2((P.xp - P.at[P.form]) / (P.at[P.form + 1] - P.at[P.form]))); if (this._pf !== P.form) { this._pf = P.form; [...$('pips').children].forEach((e, i) => e.classList.toggle('on', i <= P.form)); $('lvl').style.setProperty('--f', '#' + new THREE.Color(F.col).getHexString()); } a.style.setProperty('--c', c.toFixed(2)); a.classList.toggle('full', c > .97); a.classList.toggle('lock', !!this.lockOn); $('ring').style.opacity = this.clashS ? 0 : 1;
+    const cb = this.chain.n; $('combo').classList.toggle('on', cb > 1); if (cb > 1) { txt('combon', String(cb)); txt('combot', this.chain.name ? (this.phone ? '' : this.chain.name + ' ') + 'x' + this.chain.times : 'chain'); } const c = Math.max(P.charge, P.bomb, P.deep), a = $('ring'); const F = FORMS[P.key][P.form]; txt('who', F.name); { const rp = P.ripe; if (rp !== this._rp) { this._rp = rp; $('lvl').classList.toggle('ready', rp); if (rp) { this.ripeT = this.levelTime; this.ripeN++; this.audio.ui(1); pad.rumble(.3, .7, 260); } } txt('morph', rp ? `Press ${pad.active ? pad.label('change') : 'T'} to become ${FORMS[P.key][P.form + 1].name}` : ''); } txt('pl', P.pl.toLocaleString()); set('xp', P.form > 2 ? 1 : f2((P.xp - P.at[P.form]) / (P.at[P.form + 1] - P.at[P.form]))); if (this._pf !== P.form) { this._pf = P.form; [...$('pips').children].forEach((e, i) => e.classList.toggle('on', i <= P.form)); $('lvl').style.setProperty('--f', '#' + new THREE.Color(F.col).getHexString()); } a.style.setProperty('--c', c.toFixed(2)); a.classList.toggle('full', c > .97); a.classList.toggle('lock', !!this.lockOn); $('ring').style.opacity = this.clashS ? 0 : 1;
     { const cl = this.callT > this.time, h = P.hitsT > 0 ? P.hits : 0, on = cl || h > 1; $('rush').classList.toggle('on', on); if (on) { txt('rushn', cl ? this.callN : 'Combo'); txt('rusht', h > 1 ? `${h} hits, ${Math.round(P.hitDmg)} damage` : ''); } $('surge').hidden = P.surge <= 0; if (P.surge > 0) set('sgf', f2(P.surge / 12)); }
     let cue='', action='';
     const finger = this.phone && !pad.active;

@@ -73,7 +73,7 @@ await session(async(page,ready)=>{
   await page.evaluate(()=>{
     const g=__game;
     g.god=true;g.player.xp=30000;g.player.rage=100;g.sc.time=600;
-    g.comboN=85;g.comboT=9;g.toast('First Steps','A close-range attack');g.frame(1/60);
+    g.chain.reset();g.chain.add(85);g.toast('First Steps','A close-range attack');g.frame(1/60);
   });
   const hud=['.goal','#clock','#phonePause','#toggleDisplay','#rivalbar','#toast','#combo','.me','#cue','#tattack','#tspecial','#morePowers','#liftLabel','#diveButton'];
   const footprint=[];

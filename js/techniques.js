@@ -1,3 +1,4 @@
+import {even} from './melee.js';
 import {lineage,pacing,score,perform,intercept,evading,hostileShot,homingTarget} from './lineage.js';
 // Techniques share the native damage, projectiles, targets and cooldown clock. Rivals cast them too (rival.js).
 import { Vector3 } from 'three';
@@ -119,7 +120,7 @@ function impact(f,p,r,dmg,opts={}){
       if(opts.outward&&d.lengthSq()<1e-6)d.copy(opts.outward);
       d.normalize();
     }
-    u.hurt(dmg*power*toll(u,f),d.clone(),false);
+    u.hurt(dmg*power*toll(u,f)*even(f,u),d.clone(),false);
     if(!alive(u)||u.machine||u.morph)continue;
     if(opts.chill)chill(u,1.4);
     if(opts.groundOnly&&(!u.grounded||u.pos.y-G.world.height(u.pos.x,u.pos.z)>.5))continue;
@@ -201,7 +202,7 @@ function siphon(f,A){
         taken.add(u);
         const before=u.hp,dmg=(23+3*n)*f.mul()*f.k.beam;
         if(u.p){u.hp-=dmg;if(u.hp<=0)f.G.army.kill(u,f)}
-        else u.hurt(dmg*toll(u,f),dir,false);
+        else u.hurt(dmg*toll(u,f)*even(f,u),dir,false);
         const lost=Math.max(0,before-Math.max(0,u.hp));
         drained+=lost;
         // Only unshielded HP loss permits a transfer. One shared allowance

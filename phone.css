@@ -35,9 +35,9 @@
 .phone #phonePlay .altitude.held {background:#ffda83;color:#1c120b}
 .phone #phonePlay .altitude.held::before {color:inherit}
 .phone #powers {position:absolute;right:var(--rp);bottom:calc(var(--bp) + 104px);width:min(290px,87vw);display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:5px;background:#19110eed;border-radius:6px;pointer-events:auto}
-.phone #powers:has([data-action="KeyY"]:not([hidden])){grid-template-columns:repeat(4,1fr);width:min(365px,100vw - var(--lp) - var(--rp))}
-.phone #powers [data-action="KeyY"] {grid-column:span 2}
-.phone #powers:has([data-action="KeyY"]:not([hidden])) button {font-size:13px}
+.phone #powers:has(:is([data-action="KeyY"],[data-action="Tab"]):not([hidden])){grid-template-columns:repeat(4,1fr);width:min(365px,100vw - var(--lp) - var(--rp))}
+.phone #powers:has([data-action="Tab"][hidden]) [data-action="KeyY"] {grid-column:span 2}
+.phone #powers:has(:is([data-action="KeyY"],[data-action="Tab"]):not([hidden])) button {font-size:13px}
 .phone #powers button {font-size:14px;font-weight:700;background:#42342e}
 .phone #powers button:active,.phone #phonePlay #morePowers[aria-expanded=true] {background:#bb3725}
 .phone #morePowers[aria-expanded=true] svg {transform:rotate(45deg)}

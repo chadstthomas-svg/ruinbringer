@@ -117,3 +117,24 @@ Each fighter is counted once at the highest tier reached. Both duel pilots can c
 | Close pressure with trial values | 432 | 11 | 57 | 86 | 278 |
 | Rival AI with chain test | 864 | 1 | 98 | 199 | 566 |
 | Close pressure with chain test | 864 | 19 | 129 | 133 | 583 |
+
+## Evened small fighters, 31 December 2026
+
+`EVEN` in `js/melee.js` scales what Orren, Kest and Lyra deal to a giant, form by form. Share of decisive rounds won against the six giants, `mixed` set at 30 Hz. Before: seeds 0-1 and 6-7. After: seeds 12-17, which were not used to choose the numbers.
+
+| Pilot | Fighter | Base | I | II | III | Growing |
+|---|---|---|---|---|---|---|
+| Rival AI, before | Orren | 59% | 60% | 85% | 81% | 63% |
+| Rival AI, after | Orren | 64% | 55% | 65% | 62% | 47% |
+| Rival AI, before | Kest | 74% | 66% | 58% | 70% | 54% |
+| Rival AI, after | Kest | 64% | 64% | 46% | 58% | 57% |
+| Rival AI, before | Lyra | 72% | 50% | 48% | 56% | 46% |
+| Rival AI, after | Lyra | 64% | 55% | 54% | 61% | 60% |
+| Close pressure, before | Orren | 69% | 79% | 85% | 77% | 75% |
+| Close pressure, after | Orren | 67% | 67% | 68% | 72% | 58% |
+| Close pressure, before | Kest | 67% | 54% | 48% | 38% | 46% |
+| Close pressure, after | Kest | 64% | 68% | 53% | 51% | 47% |
+| Close pressure, before | Lyra | 69% | 73% | 65% | 54% | 47% |
+| Close pressure, after | Lyra | 77% | 67% | 58% | 56% | 49% |
+
+The small fighters still win somewhat more than half under close pressure. Scripted pilots cannot establish parity for people, so the remaining gap waits for human play.

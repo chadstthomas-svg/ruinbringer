@@ -30,6 +30,7 @@ Pick a fighter and drop into a city built to come apart. Slice through a landmar
 | Shoot or charge a beam | Tap or hold the right side | Tap or hold left click | Right trigger |
 | Signature and special | Tap a move by name | **Z** and **X** | D-pad left and right |
 | Transform | **+ → Transform** | **T** | D-pad up |
+| Lock on to a rival | **+ → Lock on** | **Tab** | D-pad down |
 
 **Meet the nine.** Gorrath, Vael, Ixion, Hrimnar, Vespera and Nhalos tower over the streets. Orren, Kest and Lyra fight at a smaller scale. Each has four forms and two moves per form, for **72 signature and special attacks**.
 
