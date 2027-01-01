@@ -80,7 +80,9 @@ await session(async(page,ready)=>{
   for(const [w,h] of views){
     await fit(w,h);
     const area=await check(hud,'hud');
-    footprint.push([w,h,area]);assert.ok(area<31);
+    footprint.push([w,h,area]);assert.ok(area<31,`display covers ${area}% at ${w}x${h}`);
+    const cue=await page.evaluate(()=>{const c=getComputedStyle(document.querySelector('#cue')),l=v=>{const [r,g,b]=v.match(/[\d.]+/g).map(Number);return .2126*r+.7152*g+.0722*b};return Math.abs(l(c.color)-l(c.backgroundColor))});
+    assert.ok(cue>110,'the touch cue blends into its button: '+cue);
     if(w===412||w===915)await snap(w+'-combat');
     await tap('#morePowers');await check(['#powers','#morePowers','#phonePause','#liftLabel','#diveButton']);
     if(w===915)await snap(w+'-actions');
@@ -92,7 +94,7 @@ await session(async(page,ready)=>{
     if(w===412||w===915)await snap(w+'-clear');
     if(w===915){await tap('#phonePause');await tap('#resume');await check(['#toggleDisplay','#phonePause']);}
     await tap('#toggleDisplay');
-    await tap('#phonePause');await check(['#resume','#quit','#restart']);
+    await tap('#phonePause');await check(['#resume','#psettings','#quit','#restart']);
     if(w===412||w===915||w===780)await snap(w+'-pause');
     await tap('#resume');
   }

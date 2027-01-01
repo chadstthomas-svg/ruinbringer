@@ -11,6 +11,7 @@ import { buildWorld } from './worldgen.js';
 import { loadSurfaces, setNature } from './surfaces.js';
 import { loadJolt, joltReady } from './physics.js';
 import { Under } from './underground.js';
+import { Tips } from './tips.js';
 import { BIOMES, rollWorld, newSeed, toCode, fromCode } from './worlds.js';
 import { dropOrb } from './rays.js';
 import { Fighter, Combat, powerLevel } from './combat.js';
@@ -116,8 +117,8 @@ class Game {
     });
     this.campaignTicket = !menu && sc.camp ? camp.ticket() : null;
     this.outcome = this.payout = null; this.attemptTick = 0;
-    if (bio) { await setNature(this.renderer, bio.nat, bio.rock); sc.fluid = bio.fluid; } else await setNature(this.renderer, sc.kind === 'alien' ? 'soil' : 'grass', 'rock'); this.nature(bio, sc.look, sc.kind); this.look(sc.look, sc.kind === 'city', await this.sky.load(chooseSky(sc.look, sc.seed ?? 0))); this.audio.city = sc.kind === 'city'; this.seed = sc.seed ?? (Math.random() * 1e9) | 0; await tick('Reading the map', 33); const real = await gather(sc, this.seed); await tick(real.city ? 'Raising ' + real.city.name : 'Raising the world', 35); const W = this.world = buildWorld(this.scene, sc, this.seed, this.q, this.renderer, real); this.bindWorld(W); await tick('Laying pipes', 56); if (id === 'title') this.title = new Title(this, calm()); if (joltReady()) try { W.startPhysics(); } catch (e) { console.warn('Physics failed to start; using the simple solver.', e); W.phys = null; }
-    await tick('Waking the titan', 62); await loadCast(opt.body, opt.quality); this.player = new Fighter(this, opt.body, { up: this.title || this.duel ? {} : camp.s.up }); this.fighters = [this.player]; this.player.spawn(W.spawn, 0); this.player.at = [0, clamp(W.total * .032, 700, 2200), clamp(W.total * .115, 2600, 8000), clamp(W.total * .24, 6000, 17000)].map(v => v * (sc.camp ? 1.6 : 1)); this.o9k = false; if (this.title) this.title.crown();
+    if (bio) { await setNature(this.renderer, bio.nat, bio.rock); sc.fluid = bio.fluid; } else await setNature(this.renderer, sc.kind === 'alien' ? 'soil' : 'grass', 'rock'); this.nature(bio, sc.look, sc.kind); this.look(sc.look, sc.kind === 'city', await this.sky.load(chooseSky(sc.look, sc.seed ?? 0))); this.audio.city = sc.kind === 'city'; const keep = menu ? null : this.keepSeed; this.keepSeed = null; this.seed = sc.seed ?? keep ?? (Math.random() * 1e9) | 0; await tick('Reading the map', 33); const real = await gather(sc, this.seed); await tick(real.city ? 'Raising ' + real.city.name : 'Raising the world', 35); const W = this.world = buildWorld(this.scene, sc, this.seed, this.q, this.renderer, real); this.bindWorld(W); await tick('Laying pipes', 56); if (id === 'title') this.title = new Title(this, calm()); if (joltReady()) try { W.startPhysics(); } catch (e) { console.warn('Physics failed to start; using the simple solver.', e); W.phys = null; }
+    await tick('Waking the titan', 62); await loadCast(opt.body, opt.quality); this.player = new Fighter(this, opt.body, { up: this.title || this.duel ? {} : camp.s.up }); this.fighters = [this.player]; this.player.spawn(W.spawn, 0); this.player.at = [0, clamp(W.total * .032, 700, 2200), clamp(W.total * .115, 2600, 8000), clamp(W.total * .24, 6000, 17000)].map(v => v * (sc.camp ? 1.6 : 1)); this.o9k = false; this._rp = false; this.ripeN = 0; if (this.title) this.title.crown();
     if (this.duel) {
       await loadCast(this.duel.opponent, opt.quality);
       const f = this.rival = new Fighter(this, this.duel.opponent, { ai: true });
@@ -391,10 +392,11 @@ class Game {
   }
   hud() {
     showTech(this, pad);
+    if (!this.phone) tips.step(this, this.raw ? Math.min(.05, this.raw / 1000) : 0);
     const P = this.player, R = this.rival, W = this.world, set = (id, v) => { const e = $(id); if (e._v !== v) { e._v = v; e.style.transform = `scaleX(${v})`; } }, txt = (id, v) => { const e = $(id); if (e._v !== v) { e._v = v; e.textContent = v; } }; const f2 = v => Math.round(clamp(v) * 250) / 250;
     set('hp', f2(P.hp / P.maxHp)); set('en', f2(P.energy / 100)); set('rg', f2(P.rageT > 0 ? P.rageT / 20 : P.rage / 100)); $('ascend').classList.toggle('ready', P.rage >= 100 || P.rageT > 0); txt('rgt', P.rageT > 0 ? 'Ascended' : P.rage >= 100 ? 'Press ' + (pad.active ? pad.label('rage') : 'R') + ' to ascend' : 'Ascension');
     const [p, t] = this.progress(); set('pr', f2(p)); txt('obj', t); txt('dmg', this.money()); if (this.sc.time) { const s = Math.max(0, Math.ceil(this.sc.time - this.levelTime)); txt('clock', `${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`); $('clock').classList.toggle('low', s < 30); } else txt('clock', '');
-    const cb = this.comboN; $('combo').classList.toggle('on', cb > 20); if (cb > 20) txt('combon', cb.toLocaleString()); const c = Math.max(P.charge, P.bomb, P.deep), a = $('ring'); const F = FORMS[P.key][P.form]; txt('who', F.name); { const rp = P.ripe; if (rp !== this._rp) { this._rp = rp; $('lvl').classList.toggle('ready', rp); if (rp) { this.ripeT = this.levelTime; this.audio.ui(1); pad.rumble(.3, .7, 260); } } txt('morph', rp ? `Press ${pad.active ? pad.label('change') : 'T'} to become ${FORMS[P.key][P.form + 1].name}` : ''); } txt('pl', P.pl.toLocaleString()); set('xp', P.form > 2 ? 1 : f2((P.xp - P.at[P.form]) / (P.at[P.form + 1] - P.at[P.form]))); if (this._pf !== P.form) { this._pf = P.form; [...$('pips').children].forEach((e, i) => e.classList.toggle('on', i <= P.form)); $('lvl').style.setProperty('--f', '#' + new THREE.Color(F.col).getHexString()); } a.style.setProperty('--c', c.toFixed(2)); a.classList.toggle('full', c > .97); a.classList.toggle('lock', !!this.lockOn); $('ring').style.opacity = this.clashS ? 0 : 1;
+    const cb = this.comboN; $('combo').classList.toggle('on', cb > 20); if (cb > 20) txt('combon', cb.toLocaleString()); const c = Math.max(P.charge, P.bomb, P.deep), a = $('ring'); const F = FORMS[P.key][P.form]; txt('who', F.name); { const rp = P.ripe; if (rp !== this._rp) { this._rp = rp; $('lvl').classList.toggle('ready', rp); if (rp) { this.ripeT = this.levelTime; this.ripeN++; this.audio.ui(1); pad.rumble(.3, .7, 260); } } txt('morph', rp ? `Press ${pad.active ? pad.label('change') : 'T'} to become ${FORMS[P.key][P.form + 1].name}` : ''); } txt('pl', P.pl.toLocaleString()); set('xp', P.form > 2 ? 1 : f2((P.xp - P.at[P.form]) / (P.at[P.form + 1] - P.at[P.form]))); if (this._pf !== P.form) { this._pf = P.form; [...$('pips').children].forEach((e, i) => e.classList.toggle('on', i <= P.form)); $('lvl').style.setProperty('--f', '#' + new THREE.Color(F.col).getHexString()); } a.style.setProperty('--c', c.toFixed(2)); a.classList.toggle('full', c > .97); a.classList.toggle('lock', !!this.lockOn); $('ring').style.opacity = this.clashS ? 0 : 1;
     { const cl = this.callT > this.time, h = P.hitsT > 0 ? P.hits : 0, on = cl || h > 1; $('rush').classList.toggle('on', on); if (on) { txt('rushn', cl ? this.callN : 'Combo'); txt('rusht', h > 1 ? `${h} hits, ${Math.round(P.hitDmg)} damage` : ''); } $('surge').hidden = P.surge <= 0; if (P.surge > 0) set('sgf', f2(P.surge / 12)); }
     let cue='', action='';
     const finger = this.phone && !pad.active;
@@ -409,7 +411,9 @@ class Game {
     } else if (R && R.fling && R.fling.by === P && R.fling.n < P.links && !R.dead && P.can(8)) {
       action='m2';
       cue=finger ? 'Chase' : (pad.active ? pad.label('melee') : 'Right click') + ' to chase';
-    } else if (P.ripe && this.levelTime - this.ripeT < 6) {
+    } else if (P.ripe && this.levelTime - this.ripeT < 6 && (finger || this.ripeN < 2)) {
+      // The button beside the bars says this for as long as it holds. The large
+      // line is for the first time in a fight, and on touch it is the button.
       action='KeyT';
       cue=finger ? 'Transform' : 'Press ' + (pad.active ? pad.label('change') : 'T') + ' to transform';
     }
@@ -486,15 +490,17 @@ function drawPad() {
   $('padst').setAttribute('role','status');
   $('padst').textContent = [pad.title(),pad.notice,Object.values(pad.map).includes(-1) ? 'Unbound actions need a button. Select an action below.' : ''].join(' ');
    $('padmap').innerHTML = ACTIONS.map(([k, n]) => `<button data-a="${k}"><span>${n}</span><b>${pad.wait === k ? 'Press a button' : pad.label(k)}</b></button>`).join(''); $('rum').checked = pad.rumbleOn; $('pnames').value = pad.names; $('padhint').textContent = `Left stick moves, right stick aims. In menus, ${pad.name(0)} selects and ${pad.name(1)} goes back. To change a button, pick an action, then press the button you want.`; $('padpic').hidden = pad.style !== 'lite'; const K = k => `<kbd>${pad.label(k)}</kbd>`;
-  $('padkeys').innerHTML = `<p>${K('fire')} hold for a beam, let go to fire</p><p>${K('melee')} strike, hold to grab ${K('nova')} shockwave ${K('bomb')} hold for bomb</p><p>${K('melee')} with ${K('run')} to rush, ${K('up')} to launch, ${K('down')} to slam, ${K('power')} to vanish</p><p>${K('deep')} hold, then release to blow the ground open</p><p>${K('change')} transform when ready ${K('rage')} ascend</p><p>${K('signature')} signature ${K('special')} special</p><p>${K('power')} power up ${K('run')} run ${K('up')} leap or fly ${K('down')} down</p>`;
+  tips.draw();
 }
+const tips = new Tips(pad);
 let G, hardwareCaps = null, hardwareProbe = null, hardwareProbeFailed = false;
 const screens = ['title', 'menu', 'help', 'ups', 'pause', 'end'], calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Letters that arrive behind three sliding shutters
 function shutter(e, t) { if (e._t === t) return; e._t = t; e.setAttribute('aria-label', t); e.innerHTML = [...t].map((c, i) => `<span aria-hidden="true" style="--i:${i}" data-c="${c}"><b data-c="${c}">${c === ' ' ? '&nbsp;' : c}</b></span>`).join(''); }
 function show(id) {
   G?.screenChanged?.(id);
-  if (id==='help') { drawSettings(); drawPad(); settingsPanel('graphics',false); }
+  // Opened from a paused fight: nothing here may leave it without asking.
+  if (id==='help') { $('replay').hidden = G.state === 'pause'; drawSettings(); drawPad(); settingsPanel('graphics',false); }
   else if (pad.wait) { pad.cancelBinding(); drawPad(); }
   for (const s of screens) $(s).hidden = s !== id; $('hud').hidden = !!id && id !== 'end'; document.body.dataset.s = id || 'play'; if (id === 'end') $('hud').hidden = true;
   if (id==='help') $('settingtabs').firstElementChild.focus({preventScroll:true});
@@ -599,7 +605,7 @@ function upgrades(back) { from = back; sure = false; drawUps(); show('ups'); $('
 let ahead = '';
 function endUI(win, first) {
   const c = G.sc.camp, m = c && mission(G.sc.id), nx = c && win && MISSIONS[MISSIONS.findIndex(x => x.id === m.id) + 1]; ahead = nx ? nx.id : ''; const last = c && win && m.n === CHAPTERS[m.ch].list.length - 1; $('endp').textContent = !last ? '' : nx ? `Chapter ${m.ch + 1} complete. Next: ${CHAPTERS[nx.ch].name}` : first ? 'The calling has stopped. You are the last titan standing, and the campaign is complete.' : 'Campaign complete.';
-  $('next').hidden = !nx; $('next').className = nx ? 'main' : 'alt'; $('retry').className = nx ? 'alt' : 'main'; $('retry').textContent = !c ? 'Play again in a new world' : win ? 'Play it again' : 'Try again'; $('eups').hidden = !c;
+  $('next').hidden = !nx; $('next').className = nx ? 'main' : 'alt'; $('retry').className = nx ? 'alt' : 'main'; $('retry').textContent = !c ? 'Play again in a new world' : win ? 'Play it again' : 'Try again'; $('eups').hidden = !c; $('same').hidden = !!c;
 }
 let busy = false, again = false;
 async function loadScene(id, menu) {
@@ -628,7 +634,7 @@ async function start() {
     G.audio.start(); lock();
     if (!await loadScene(sceneId(), false)) return;
   } finally { busy = false; }
-  G.god = !G.duel && !inCamp() && opt.scene === 'free' && opt.god; G.prac = !G.duel && !inCamp() && opt.scene === 'free' && opt.prac; G.state = 'play'; show(null); G.audio.heat = .5; G.audio.music(tune(G.sc)); G._pf = -1; $('restart').textContent = inCamp() ? 'Restart this mission' : opt.scene === 'random' ? 'Restart this world' : 'Restart in a new world'; G.toast(G.sc.name, G.sc.text); G.audio.roar(opt.body, 1); G.player.roarT = 1.2; $('keys').classList.add('on'); clearTimeout(G.kt); G.kt = setTimeout(() => $('keys').classList.remove('on'), 14000); if (!document.pointerLockElement) G.freeLook = true; }
+  G.god = !G.duel && !inCamp() && opt.scene === 'free' && opt.god; G.prac = !G.duel && !inCamp() && opt.scene === 'free' && opt.prac; G.state = 'play'; show(null); G.audio.heat = .5; G.audio.music(tune(G.sc)); G._pf = -1; $('restart').textContent = inCamp() ? 'Restart this mission' : opt.scene === 'random' ? 'Restart this world' : 'Restart in a new world'; $('again').hidden = inCamp() || opt.scene === 'random'; G.toast(G.sc.name, G.sc.text); G.audio.roar(opt.body, 1); G.player.roarT = 1.2; tips.reset(); if (!document.pointerLockElement) G.freeLook = true; }
 function lock() { if (G.phone) { G.freeLook=true; return; } if (pad.active) { G.freeLook = true; return; } try { const p = canvas.requestPointerLock && canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { G.freeLook = true; }); } catch { G.freeLook = true; } }
 function pause() { if (G.state !== 'play') return; if (G.outcome) { G.finish(G.outcome.win); return; } G.state = 'pause'; G.cancelInput(); if (document.pointerLockElement) document.exitPointerLock(); G.audio.quiet(); G.audio.suspend(true); show('pause'); }
 function resume() { G.cancelInput(); G.audio.suspend(false); G.state = 'play'; show(null); lock(); G.last = performance.now(); }
@@ -725,11 +731,11 @@ function wireMenus() {
   connectCampaign();
   window.addEventListener('online',connectCampaign);
   window.addEventListener('focus',connectCampaign);
-  $('go').onclick = start; const anew = random => { if (busy) return; if (!inCamp() && (opt.scene === 'free' || random && opt.scene === 'random')) { opt.seed = newSeed(); save(); } start(); }; /* free play keeps its seed, so a new world has to be asked for */ $('retry').onclick = () => anew(true); $('roll').onclick = () => roll(newSeed()); $('code').onchange = e => { const n = fromCode(e.target.value); if (n >= 0) roll(n); else e.target.value = toCode(opt.seed); }; $('code').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); }; $('resume').onclick = resume; $('restart').onclick = () => anew(false); $('quit').onclick = $('back').onclick = toMenu; $('helpb').onclick = () => show('help'); $('helpx').onclick = () => { show(G.title ? 'title' : 'menu'); $(G.title ? 'enter' : 'helpb').focus(); }; $('thelp').onclick = () => show('help'); $('replay').onclick = opening; $('title').onclick = e => { if (!e.target.closest('#thelp')) onTitle(); };
+  $('go').onclick = start; const anew = random => { if (busy) return; if (!inCamp() && (opt.scene === 'free' || random && opt.scene === 'random')) { opt.seed = newSeed(); save(); } start(); }; /* free play keeps its seed, so a new world has to be asked for */ $('retry').onclick = () => anew(true); $('roll').onclick = () => roll(newSeed()); $('code').onchange = e => { const n = fromCode(e.target.value); if (n >= 0) roll(n); else e.target.value = toCode(opt.seed); }; $('code').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); }; $('resume').onclick = resume; $('again').onclick = $('same').onclick = () => { if (busy) return; G.keepSeed = G.seed; start(); }; $('psettings').onclick = () => show('help'); $('restart').onclick = () => anew(false); $('quit').onclick = $('back').onclick = toMenu; $('helpb').onclick = () => show('help'); $('helpx').onclick = () => { const held = G.state === 'pause'; show(held ? 'pause' : G.title ? 'title' : 'menu'); $(held ? 'psettings' : G.title ? 'enter' : 'helpb').focus(); }; $('thelp').onclick = () => show('help'); $('replay').onclick = opening; $('title').onclick = e => { if (!e.target.closest('#thelp')) onTitle(); };
   $('place').onchange = e => { opt.place = e.target.value; save(); drawMenu(); preview(); }; $('god').onchange = e => { opt.god = e.target.checked; save(); }; $('army').onchange = e => { opt.army = e.target.checked; save(); }; $('riv').onchange = e => { opt.riv = e.target.checked; save(); }; $('prac').onchange = e => { opt.prac = e.target.checked; save(); }; $('diff').onchange = e => { opt.diff = +e.target.value; save(); }; $('inv').onchange = e => { opt.inv = e.target.checked; save(); };
   for (const id of ['clean','dim']) $(id).onchange=e=>{opt[id]=e.target.checked;save();};
   $('fps').onchange = e => { opt.fps = +e.target.value; save(); };
-  $('quality').onchange = e => { opt.auto = e.target.value === 'auto'; opt.quality = opt.auto ? gpuTier(detectSync()) : e.target.value; save(); try { sessionStorage.setItem('ruin.direct', '1'); sessionStorage.setItem('ruin.graphics','1'); } catch { /* private mode */ } location.reload(); }; $('vol').oninput = e => { opt.vol = +e.target.value; G.audio.volume(opt.vol); save(); }; $('sens').oninput = e => { opt.sens = +e.target.value; save(); };
+  $('quality').onchange = e => { if (G.state === 'pause' && !window.confirm('Changing quality reloads the game and ends this fight. Change it now?')) { e.target.value = opt.auto ? 'auto' : opt.quality; return; } opt.auto = e.target.value === 'auto'; opt.quality = opt.auto ? gpuTier(detectSync()) : e.target.value; save(); try { sessionStorage.setItem('ruin.direct', '1'); sessionStorage.setItem('ruin.graphics','1'); } catch { /* private mode */ } location.reload(); }; $('vol').oninput = e => { opt.vol = +e.target.value; G.audio.volume(opt.vol); save(); }; $('sens').oninput = e => { opt.sens = +e.target.value; save(); };
   try {
     if (sessionStorage.getItem('ruin.graphics')==='1') {
       sessionStorage.removeItem('ruin.graphics');
@@ -748,7 +754,7 @@ function wireMenus() {
   addEventListener('keydown', e => {
     if (!$('help').hidden && e.code==='Escape') { e.preventDefault(); $('helpx').click(); return; }
     if (G.state === 'play') {
-      if (e.repeat && !G.keys[e.code]) return; if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat) G.edge[e.code] = true; G.keys[e.code] = true; if (e.code === 'KeyP' || e.code === 'Escape') pause(); if (e.code === 'KeyH') toggleDisplay(G); } else if (G.state === 'pause' && (e.code === 'KeyP') && !e.repeat) resume(); });
+      if (e.repeat && !G.keys[e.code]) return; if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat) G.edge[e.code] = true; G.keys[e.code] = true; if (e.code === 'KeyP' || e.code === 'Escape') pause(); if (e.code === 'KeyH') toggleDisplay(G); } else if (G.state === 'pause' && (e.code === 'KeyP') && !e.repeat && $('help').hidden) resume(); });
   addEventListener('keydown', e => { if (e.defaultPrevented || !G.title || $('title').hidden || e.repeat || e.ctrlKey || e.altKey || e.metaKey || ['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key) || /^F\d+$/.test(e.key)) return; if (!$('tmenu').hidden && (e.key === 'Enter' || e.key === ' ') && document.activeElement.closest('#tmenu button')) return; e.preventDefault(); onTitle(e.key === 'Escape' && $('tmenu').hidden); });
   addEventListener('keyup', e => { G.keys[e.code] = false; });
   canvas.addEventListener('mousedown', e => { if (e.sourceCapabilities?.firesTouchEvents) return; if (G.state !== 'play') return; e.preventDefault(); if (!document.pointerLockElement && !G.freeLook) { lock(); return; } G.mouse[e.button] = true; G.edge['m' + e.button] = true; }); addEventListener('mouseup', e => { G.mouse[e.button] = false; }); addEventListener('contextmenu', e => { if (G.state === 'play') e.preventDefault(); });

@@ -35,7 +35,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:6px 18px}dt{font-weight:700;w
 #hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 5px rgba(0,0,0,.85)}#hud.off>*:not(#ring){opacity:0}
 .bar{height:10px;background:rgba(15,10,8,.62);overflow:hidden}.bar i{display:block;height:100%;background:var(--bone);transform-origin:0 50%}
 .goal{position:absolute;left:24px;top:20px;width:min(300px,44vw)}.goal b{font-size:20px;display:block;line-height:1.2}.goal .bar{margin:6px 0 4px}.goal i{background:var(--red)}
-#clock{position:absolute;right:24px;top:16px;font-size:46px;font-variant-numeric:tabular-nums}#clock.low{color:#ff6a55}
+#clock{position:absolute;right:24px;top:16px;font-size:46px;font-variant-numeric:tabular-nums}#clock.low{color:#ff9a88}
 #rivalbar{position:absolute;top:20px;left:50%;width:min(420px,34vw);transform:translateX(-50%);text-align:center}#rivalbar i{background:var(--red)}
 .me{position:absolute;left:24px;bottom:22px;width:min(340px,56vw);display:grid;gap:5px}.me b{font-size:20px}#lvl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;--f:#5cc8ff}#lvl .bar,#lvl p{grid-column:1/-1}#lvl .bar{height:6px}#lvl .bar i{background:var(--f)}#lvl p{font-size:15px;font-weight:600}#lvl p b{font:400 26px/1 Anton,Impact,sans-serif;margin-left:6px;font-variant-numeric:tabular-nums}#lvl #morph{justify-self:start;background:var(--f);color:#120b08;text-shadow:none;padding:4px 12px 5px;font-size:18px;font-weight:700}#lvl #morph:empty{display:none}#lvl.ready .bar{outline:2px solid var(--f);outline-offset:2px}#pips{display:flex;gap:5px}#pips i{width:14px;height:14px;transform:rotate(45deg) scale(.72);background:rgba(15,10,8,.62)}#pips i.on{background:var(--f)}.hp{height:18px}.hp i{background:#e5311d}.en i{background:#5cc8ff}#ascend i{background:#ffd05a}#ascend .bar{height:7px}#ascend span{font-size:15px}#ascend.ready span{font-weight:700;color:#ffd97a}
 #combo{position:absolute;right:28px;top:42%;text-align:right;opacity:0;transition:opacity .3s}#combo.on{opacity:1}#combon{display:block;font-size:52px}#combo span{font-size:18px}
@@ -166,9 +166,9 @@ button:disabled{opacity:.5;cursor:default}#scenes button:disabled:hover{backgrou
 #marks i.rival::before,#marks i.rival.covered span::before{content:"";position:absolute;left:-1px;width:20px;height:18px;margin:0;border:0;background:var(--chevrons) center / contain no-repeat;transform:rotate(var(--turn))}
 #marks i.rival.covered::before{display:none}
 #marks i.rival.covered span::before{left:18px;top:-17px}
-#hud:has(#combo.on,#rush.on,#toast.on,#clash:not([hidden])) :is(#keys,#padkeys){display:none}
-#keys,#padkeys{width:min(36vw,465px);font-size:14px;line-height:1.24}
-#keys p,#padkeys p{margin-top:6px}
+#hud:has(#clash:not([hidden])) :is(#keys,#padkeys){display:none}
+#keys,#padkeys{max-width:min(36vw,465px);font-size:15px;line-height:1.3;padding:8px 12px}
+#keys p,#padkeys p{margin:0}
 #padkeys kbd,#keys kbd{font-size:13px}
 #toast,#toast.ascension{left:50%;width:min(610px,74vw);top:max(112px,15vh)}
 #toast b,#toast.ascension b{font-size:clamp(22px,min(4vw,5.7vh),52px);line-height:1.08}
@@ -245,3 +245,15 @@ button:disabled{opacity:.5;cursor:default}#scenes button:disabled:hover{backgrou
   #hud:has(#tech:not([hidden])) .me{bottom:142px}
   #lvl #morph{font-size:12px}
 }
+
+/* Every line of the fight display sits on the same dark chip as the technique
+   panel, so it reads over snow, fire and white towers alike. The chip is the
+   box plus a shadow of the same colour around it, which leaves the layout and
+   the touch targets exactly where they were. */
+#hud :is(.goal,#clock:not(:empty),#rivalbar,.me,#combo,#rush,#toast b:not(:empty),#toast span:not(:empty)){background:var(--dim);box-shadow:0 0 0 var(--chip,7px) var(--dim);border-radius:1px}
+#hud #toast :is(b,span){width:fit-content;max-width:100%;margin-inline:auto;--chip:5px}
+#toast span{display:block}
+#hud #toast span{margin-top:10px}
+/* On touch the cue is a button with its own colour, so this stays weaker than phone.css. */
+#cue{background:var(--dim);box-shadow:0 0 0 6px var(--dim)}
+@media(max-width:900px),(max-height:650px){#hud{--chip:5px}#hud #toast :is(b,span){--chip:2px}#hud #toast span{margin-top:4px}}

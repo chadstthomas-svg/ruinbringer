@@ -6,6 +6,7 @@ await session(async page=>{
   await page.setViewportSize({width:1366,height:768});
   const chips=await page.evaluate(()=>{
     document.getElementById('hud').hidden=false;
+    for(const id of ['keys','padkeys'])document.getElementById(id).innerHTML='<p>A tip</p>';
     document.getElementById('keys').classList.add('on');
     document.getElementById('padkeys').classList.add('on');
     return Object.fromEntries(['keys','padkeys'].map(id=>{

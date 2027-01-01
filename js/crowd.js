@@ -16,9 +16,23 @@ export function simplify(g, cell) {
     let m = ids.get(p); if (!m) ids.set(p, m = new Map()); let k = m.get(t); if (k === undefined) { k = first.length; m.set(t, k); first.push(i); cnt.push(0); at.push(p); sum.push(0, 0, 0); nor.push(0, 0, 0); }
     to[i] = k; cnt[k]++; sum[k * 3] += x; sum[k * 3 + 1] += y; sum[k * 3 + 2] += z; nor[k * 3] += a; nor[k * 3 + 1] += b; nor[k * 3 + 2] += c;
   }
-  const M = first.length, I = [], seen = new Set(), ix = g.index, T = ix ? ix.count : n; for (let i = 0; i < T; i += 3) { const a = to[ix ? ix.getX(i) : i], b = to[ix ? ix.getX(i + 1) : i + 1], c = to[ix ? ix.getX(i + 2) : i + 2]; if (at[a] === at[b] || at[b] === at[c] || at[a] === at[c]) continue; const lo = Math.min(a, b, c), hi = Math.max(a, b, c), key = lo + M * (a + b + c - lo - hi + M * hi); if (seen.has(key)) continue; seen.add(key); I.push(a, b, c); }
+  const M = first.length, I = [], seen = new Set(), ix = g.index, T = ix ? ix.count : n; for (let i = 0; i < T; i += 3) { const a = to[ix ? ix.getX(i) : i], b = to[ix ? ix.getX(i + 1) : i + 1], c = to[ix ? ix.getX(i + 2) : i + 2]; if (at[a] === at[b] || at[b] === at[c] || at[a] === at[c]) continue; const lo = Math.min(a, b, c), hi = Math.max(a, b, c), key = (lo + M * (a + b + c - lo - hi + M * hi)) * ((a < b) === (b < c) === (a < c) ? 1 : -1) /* two sides of a folded sliver both stay */; if (seen.has(key)) continue; seen.add(key); I.push(a, b, c); }
   const o = new THREE.BufferGeometry(); for (const [k, s] of Object.entries(g.attributes)) { const w = s.itemSize, arr = new s.array.constructor(M * w); for (let i = 0; i < M; i++) for (let j = 0; j < w; j++) arr[i * w + j] = s.array[first[i] * w + j]; o.setAttribute(k, new s.constructor(arr, w, s.normalized)); }
-  const op = o.attributes.position, on = o.attributes.normal; for (let i = 0; i < M; i++) { op.setXYZ(i, sum[i * 3] / cnt[i], sum[i * 3 + 1] / cnt[i], sum[i * 3 + 2] / cnt[i]); V.set(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]).normalize(); on.setXYZ(i, V.x, V.y, V.z); }
+  // A cell can hold several corners, split by facing, bone or colour. Triangles that shrink inside one
+  // cell are dropped above, so the corners they joined have to end up in the same place, moved by the
+  // same bones, or the surface is left with pinholes along horns, spikes and seams.
+  const up = Uint32Array.from({ length: M }, (_, i) => i), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, join = (a, b) => { if (at[a] !== at[b]) return; a = root(a); b = root(b); if (a !== b) up[Math.max(a, b)] = Math.min(a, b); };
+  for (let i = 0; i < T; i += 3) { const a = to[ix ? ix.getX(i) : i], b = to[ix ? ix.getX(i + 1) : i + 1], c = to[ix ? ix.getX(i + 2) : i + 2]; join(a, b); join(b, c); join(a, c); }
+  let size = 1; while (size < n * 2) size *= 2; const spots = new Int32Array(size).fill(-1), bits = new DataView(new ArrayBuffer(12)); // corners that started in exactly the same place
+  for (let i = 0; i < n; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i); bits.setFloat32(0, x); bits.setFloat32(4, y); bits.setFloat32(8, z); let h = Math.imul(bits.getInt32(0), 73856093) ^ Math.imul(bits.getInt32(4), 19349663) ^ Math.imul(bits.getInt32(8), 83492791); h = (h ^ h >>> 15) & size - 1;
+    for (let j; (j = spots[h]) >= 0; h = h + 1 & size - 1) if (P.getX(j) === x && P.getY(j) === y && P.getZ(j) === z) break; if (spots[h] < 0) spots[h] = i; else if (to[spots[h]] !== to[i]) join(to[spots[h]], to[i]);
+  }
+  const lead = Uint32Array.from({ length: M }, (_, i) => root(i)); // the busiest corner of each joined set lends its bones
+  for (let i = 0; i < M; i++) { const r = root(i); if (r !== i) { for (let j = 0; j < 3; j++) sum[r * 3 + j] += sum[i * 3 + j]; } if (cnt[i] > cnt[lead[r]]) lead[r] = i; }
+  const all = new Float64Array(M); for (let i = 0; i < M; i++) all[root(i)] += cnt[i];
+  for (const k of ['skinIndex', 'skinWeight', 'aRoot']) { const e = o.attributes[k]; if (!e) continue; const w = e.itemSize, src = e.array.slice(); for (let i = 0; i < M; i++) { const l = lead[root(i)]; for (let j = 0; j < w; j++) e.array[i * w + j] = src[l * w + j]; } }
+  const op = o.attributes.position, on = o.attributes.normal; for (let i = 0; i < M; i++) { const r = root(i); op.setXYZ(i, sum[r * 3] / all[r], sum[r * 3 + 1] / all[r], sum[r * 3 + 2] / all[r]); V.set(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]).normalize(); on.setXYZ(i, V.x, V.y, V.z); }
   o.setIndex(new THREE.BufferAttribute(M > 65535 ? new Uint32Array(I) : new Uint16Array(I), 1)); return o;
 }
 // Numbers stored in as few bytes as they need. Weights still add up to exactly one, so nothing shifts.

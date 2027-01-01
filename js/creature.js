@@ -120,10 +120,10 @@ export class Body {
     const plan = this.plan = PLANS[key]; this.u = { wing: {value:new THREE.Vector2()}, uCol: { value: new THREE.Color(tint ?? plan.col) }, uChg: { value: 0 }, uAura: { value: 0 }, uHit: { value: 0 }, uCrack: { value: plan.crack || 0 }, uSkin: { value: new THREE.Color(1, 1, 1) }, uGrow: { value: 0 } }; this.key = key; this.form = 0; this.extras = [];
     const skinMat = this.skinMat = grow => { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: plan.rough || .72, metalness: plan.metal || 0 }), uGrow = { value: 0 }; m.userData.grow = uGrow;
     m.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, this.u, { uGrow }, { uTime: U.uTime, tNoise: U.tNoise, uWet: U.uWet, uSunDir: U.uSunDir, uSunCol: U.uSunCol, tC: U.tC, tD: U.tD, uAV: U.uAV }); const SK = 'S_' + (plan.skinTex || 'scales').toUpperCase(), ss = (plan.skinScale || .06).toFixed(4);
+      Object.assign(sh.uniforms, this.u, { uGrow }, { uTime: U.uTime, tNoise: U.tNoise, uWet: U.uWet, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uAmb: U.uAmb, tC: U.tC, tD: U.tD, uAV: U.uAV }); const SK = 'S_' + (plan.skinTex || 'scales').toUpperCase(), ss = (plan.skinScale || .06).toFixed(4);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGlow;attribute vec4 aBake;varying float vG;varying vec4 vBk;varying vec3 vR,vRN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvG=aGlow;vBk=aBake;vR=position;vRN=normal;');
       drape(sh,key,grow?uGrow:null,this.u.wing);
-      const rep = { common: `#include <common>\nvarying float vG;varying vec4 vBk;varying vec3 vR,vRN;uniform vec3 uCol,uSkin,uSunDir,uSunCol;uniform float uChg,uAura,uHit,uCrack,uWet;${GLSL.common}${SURF_GLSL}
+      const rep = { common: `#include <common>\nvarying float vG;varying vec4 vBk;varying vec3 vR,vRN;uniform vec3 uCol,uSkin,uSunDir,uSunCol,uAmb;uniform float uChg,uAura,uHit,uCrack,uWet;${GLSL.common}${SURF_GLSL}
           // Skin read from three sides; the slope comes back as a direction in the body's own space.
           Surf skin(float s,out vec3 dn){vec3 w=abs(normalize(vRN));w=pow(w,vec3(5.));w/=w.x+w.y+w.z;Surf a=surfAt(${SK},vR.zy*s),b=surfAt(${SK},vR.xz*s),c=surfAt(${SK},vR.xy*s);dn=vec3(0.,a.n.y,a.n.x)*w.x+vec3(b.n.x,0.,b.n.y)*w.y+vec3(c.n.x,c.n.y,0.)*w.z;return Surf(a.c*w.x+b.c*w.y+c.c*w.z,a.r*w.x+b.r*w.y+c.r*w.z,vec2(0.),a.ao*w.x+b.ao*w.y+c.ao*w.z);}
           vec3 bend(vec3 N,vec3 P,vec3 d){vec3 e=dFdx(vR),f=dFdy(vR),x=dFdx(P),y=dFdy(P);float E=dot(e,e),F=dot(e,f),G=dot(f,f),p=dot(d,e),q=dot(d,f),D=E*G-F*F;if(D<1e-16)return N;return normalize(N+((p*G-q*F)*x+(q*E-p*F)*y)/D*sqrt(E/max(dot(x,x),1e-12)));}
@@ -169,6 +169,16 @@ export class Body {
           float deficit = 1.-smoothstep(.009,.14,dot(outgoingLight,vec3(.21,.72,.07)));
           float gain = deficit*(1.-smoothstep(140.,500.,length(vViewPosition)));
           outgoingLight += gain*min(vec3(.085),.087*diffuseColor.rgb+vec3(.013,.019,.024)*(.25+rim));
+          #include <opaque_fragment>`);
+      } else {
+      // A soft fill and an edge light in the colour of the sky, for fighters only and only where
+      // they would otherwise be a black shape. Sunlit skin, far fighters and glow are untouched.
+        sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+          {vec3 sky=uAmb/max(max(uAmb.r,uAmb.g),max(uAmb.b,.001));sky=mix(vec3(dot(sky,vec3(.21,.72,.07))),sky,.7);
+          float up=.5+.5*dot(normalize(vNormal),normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz));
+          float deficit=(1.-smoothstep(.02,.20,dot(outgoingLight,vec3(.21,.72,.07))))*(1.-smoothstep(160.,520.,length(vViewPosition)));
+          float edge=pow(1.-clamp(dot(normalize(vNormal),normalize(vViewPosition)),0.,1.),3.);
+          outgoingLight+=deficit*sky*Ao_*(min(vec3(.10),diffuseColor.rgb*(.12+.26*up)+.004)+edge*(.3+.7*up)*.26);}
           #include <opaque_fragment>`);
       }
     }; m.customProgramCacheKey = () => 'body' + key + grow; return m; }, m = skinMat(false);
